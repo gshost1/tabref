@@ -124,31 +124,41 @@ fn bound_scroll(
     }
     let label = bound.label();
     let report = bound.call(session, |engine, tab, id| {
-        let outcome = engine
-            .act(
-                tab,
-                Target::Id(id),
-                Action::Scroll(scroll(id)),
-                ActOptions {
-                    follow_late_navigation: false,
-                    report_navigation_event: false,
-                },
-                deadline,
-            )
-            .map_err(|failure| {
-                failure
-                    .legacy
-                    .unwrap_or_else(|| AppError::internal("Legacy scroll refused without an error"))
-            })?;
-        let mut report = outcome
-            .legacy
-            .ok_or_else(|| AppError::internal("Legacy scroll returned no receipt"))?;
-        if let Some(error) = report.error.take() {
-            return Err(error);
-        }
-        Ok(report)
+        engine_scroll(engine, tab, Target::Id(id), scroll(id), deadline)
     })?;
     Ok(Some((label, report)))
+}
+
+fn engine_scroll(
+    engine: &mut impl Engine,
+    tab: &tabref_core::contract::TabId,
+    target: Target,
+    scroll: ScrollTo,
+    deadline: Deadline,
+) -> Result<LegacyReport, AppError> {
+    let outcome = engine
+        .act(
+            tab,
+            target,
+            Action::Scroll(scroll),
+            ActOptions {
+                follow_late_navigation: false,
+                report_navigation_event: false,
+            },
+            deadline,
+        )
+        .map_err(|failure| {
+            failure
+                .legacy
+                .unwrap_or_else(|| AppError::internal("Legacy scroll refused without an error"))
+        })?;
+    let mut report = outcome
+        .legacy
+        .ok_or_else(|| AppError::internal("Legacy scroll returned no receipt"))?;
+    if let Some(error) = report.error.take() {
+        return Err(error);
+    }
+    Ok(report)
 }
 
 fn step_outcome(

@@ -348,7 +348,12 @@ Runtime.releaseObject
 
 ## 3. Scroll until: cap versus end of scroll
 
-**Cap receipt resolved by E1h; CLI routing remains direct.** On a normal
+**Resolved for page and eligible main-target ref loops.** E1h fixed the cap
+receipt. E1k (#218) isolated the live trace differences to deadline timing;
+the scripted tests now compare the CLI route against direct 0.2 for both
+normal stop modes and the removed-anchor time cap.
+
+In the original live probes, on a normal
 element-container run, the experimental adapter printed the same receipt
 but omitted one `Page.getFrameTree → DOM.resolveNode →
 Runtime.callFunctionOn → Runtime.releaseObject` group before
