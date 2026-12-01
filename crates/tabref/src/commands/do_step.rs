@@ -6,12 +6,13 @@ use super::act_target::{ActTarget, resolve_target};
 use super::action_report::step_report;
 use super::batch_step::BatchStep;
 use super::do_read_steps::{expect_step, find_step, js_step, open_step, read_step, snap_step};
-use super::page_url::short_url;
+use super::page_url::shown_url;
 use super::page_view::{record_unread, unread_note};
 use super::step_done::StepDone;
 use super::step_echo::{hidden_target_error, names_aim_plainly};
 use super::target_spec::TargetSpec;
 use super::{check, click, fill, focus, hover, press, scroll, select, type_text};
+use crate::output::url_secrets::shown_title;
 use crate::session::Session;
 use crate::view::node_line::quote_text;
 
@@ -107,8 +108,8 @@ pub(crate) fn run_step(
             summary_end,
             &format!(
                 " -> {} {} (after the step settled)",
-                short_url(&before, &page.url),
-                quote_text(&page.title)
+                shown_url(&before, &page.url),
+                quote_text(&shown_title(&page.title, &page.url))
             ),
         );
     }
