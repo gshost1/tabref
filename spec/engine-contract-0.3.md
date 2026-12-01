@@ -266,7 +266,8 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
   `main_text` is dropped; `read` uses the model's main block, picked by the surface [N3].
 - `eval(tab, expr, deadline: Deadline) -> Result<Json, AppError>`;
   `screenshot(tab, Option<NodeId>, deadline: Deadline) -> Result<Screenshot { png: Vec<u8>, device_scale: f64 }, AppError>`.
-- `tabs() -> Result<Vec<TabInfo>, AppError>`, with `TabInfo { id, index, url, title }`;
+- `tabs(deadline: Deadline) -> Result<Vec<TabInfo>, AppError>`, with `TabInfo { id, index, url, title }`
+  in browser order; the surface applies the saved order.
   `open(url, new_tab, deadline: Deadline) -> Result<OpenOutcome, AppError>`, with
   `OpenOutcome { tab, url, title, settle, events }`; `close(tab) -> Result<(), AppError>`.
   Which tab is current is the surface's, per caller [N4].

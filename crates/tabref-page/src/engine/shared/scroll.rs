@@ -61,7 +61,7 @@ pub(in crate::engine) fn scroll_loop(
             Err(error)
                 if deadline.is_expired()
                     && is_timeout(&error)
-                    && connection.input_sends() == before =>
+                    && (!trusted || connection.input_sends() == before) =>
             {
                 head.capped = true;
                 break;

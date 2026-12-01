@@ -7,7 +7,7 @@ use tabref_core::contract::{
 use tabref_core::{AppError, ErrorCode};
 
 use super::super::shared::outcomes::millis;
-use super::{LegacyEngine, default_deadline};
+use super::LegacyEngine;
 use crate::{LoadSettle, LoadWatch, PageInfo, SettleScope, settle_load};
 
 type SearchHit = (
@@ -79,8 +79,8 @@ impl LegacyEngine<'_> {
             .collect())
     }
 
-    pub(super) fn list_tabs(&mut self) -> Result<Vec<TabInfo>, AppError> {
-        Ok(list_page_targets(self.connection, default_deadline()?)?
+    pub(super) fn list_tabs(&mut self, deadline: Deadline) -> Result<Vec<TabInfo>, AppError> {
+        Ok(list_page_targets(self.connection, deadline)?
             .into_iter()
             .enumerate()
             .map(|(index, page)| TabInfo {
@@ -201,7 +201,51 @@ fn open_settle(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+    use tabref_cdp::{CdpTransport, ScriptedTransport};
+    use tabref_core::contract::{Engine, EngineConfig};
+
     use super::*;
+    use crate::CdpConnection;
+
+    struct DeadlineCheckedTransport(ScriptedTransport, Deadline);
+
+    impl CdpTransport for DeadlineCheckedTransport {
+        fn send_text(&mut self, text: &str, deadline: Deadline) -> Result<(), AppError> {
+            assert_eq!(deadline, self.1);
+            self.0.send_text(text, deadline)
+        }
+
+        fn receive_text(&mut self, deadline: Deadline) -> Result<String, AppError> {
+            assert_eq!(deadline, self.1);
+            self.0.receive_text(deadline)
+        }
+    }
+
+    #[test]
+    fn tabs_keep_browser_order_and_ids_and_use_the_callers_deadline() {
+        let transport = ScriptedTransport::new().expect(
+            "Target.getTargets",
+            json!({
+                "targetInfos": [
+                    {"type":"page","targetId":"Z","url":"https://example.org/z","title":"Last"},
+                    {"type":"worker","targetId":"W","url":"https://example.org/w","title":"Worker"},
+                    {"type":"page","targetId":"A","url":"https://example.org/a","title":"First"}
+                ]
+            }),
+        );
+        let deadline = Deadline::after(1_000).unwrap();
+        let mut connection =
+            CdpConnection::new(Box::new(DeadlineCheckedTransport(transport, deadline)));
+        let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+        let tabs = engine.tabs(deadline).unwrap();
+        assert_eq!(
+            tabs.iter()
+                .map(|tab| (tab.index, tab.id.as_str()))
+                .collect::<Vec<_>>(),
+            [(0, "Z"), (1, "A")]
+        );
+    }
 
     #[test]
     fn still_rendering_sets_near_empty_without_making_open_busy() {

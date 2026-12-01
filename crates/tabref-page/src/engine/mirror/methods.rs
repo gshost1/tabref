@@ -337,8 +337,8 @@ impl Engine for MirrorEngine {
         legacy.screenshot(tab, root, deadline)
     }
 
-    fn tabs(&mut self) -> Result<Vec<TabInfo>, AppError> {
-        self.legacy().tabs()
+    fn tabs(&mut self, deadline: Deadline) -> Result<Vec<TabInfo>, AppError> {
+        self.legacy().tabs(deadline)
     }
 
     fn open(

@@ -199,3 +199,7 @@ fn labeled_blocks<'a>(block: &'a Block, label: &str, matches: &mut Vec<&'a Block
         }
     }
 }
+
+#[cfg(test)]
+#[path = "scroll_tests.rs"]
+mod tests;
