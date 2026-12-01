@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use tabref_core::contract::{Block, Change, ChangeSet, Item, NodeId, PageModel, redact_url};
+use tabref_core::contract::{
+    Block, Change, ChangeSet, HIDDEN_VALUE, Item, NodeId, PageModel, redact_url,
+};
 
 use super::super::super::RefBook;
 use super::super::super::metadata::{frames_line, truncation_line};
@@ -244,7 +246,7 @@ impl<'a> RecordContext<'a> {
                     || matches!(self.old.get(id).and_then(|entry| entry.item), Some(Item::Control(control)) if secure(control)))
                     && old.as_ref().is_some_and(|value| !value.is_empty())
                 {
-                    "••••"
+                    HIDDEN_VALUE
                 } else {
                     old.as_deref().unwrap_or("")
                 };

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use tabref_core::contract::{Control, Hit, NodeId, PageModel, redact_url};
+use tabref_core::contract::{Control, HIDDEN_VALUE, Hit, NodeId, PageModel, redact_url};
 
 use super::find::MAX_HITS;
 use super::tokens::has_token;
@@ -156,7 +156,7 @@ fn mask_control(control: &mut Value) {
         .as_str()
         .is_some_and(|value| !value.is_empty())
     {
-        control["value"] = json!("••••");
+        control["value"] = json!(HIDDEN_VALUE);
     }
 }
 

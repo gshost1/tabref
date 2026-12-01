@@ -9,10 +9,11 @@ use crate::view::node_line::quote_text;
 
 /// The step as every result line and error of a batch echoes it, written
 /// over its source before any step runs. A `fill` or `type` step never
-/// shows its text: `fill "Password" ••••••••`, and only `fill ••••••••`
+/// shows its text: it echoes `fill "Password"` with the mask, or only
+/// `fill` with the mask
 /// unless its target is one ref, one quoted name, or a role and one quoted
 /// name, since a bare target may hold words of the text. A `wait` or
-/// `expect` step shows `value=••••••••` for the value it waits for and
+/// `expect` step shows `value=` with the mask for the value it waits for and
 /// nothing after it, since the field may be a password field. The step
 /// still runs with its own words.
 pub(crate) fn with_hidden_text(mut step: BatchStep) -> BatchStep {
@@ -93,7 +94,7 @@ fn holds_value(word: &Word) -> bool {
 }
 
 /// The word that holds the first `value=` token, as far as that token,
-/// with `value=••••••••` in place of the rest.
+/// with `value=` and the mask in place of the rest.
 fn hide_from_value(word: &Word) -> String {
     let mut shown: Vec<&str> = word
         .text

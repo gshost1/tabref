@@ -7,7 +7,8 @@ use std::path::Path;
 
 use serde::Deserialize;
 use tabref_core::contract::{
-    Action, ActionOutcome, Block, Control, Item, Look, NodeId, PageModel, Refusal, Since, TabInfo,
+    Action, ActionOutcome, Block, Control, HIDDEN_VALUE, Item, Look, NodeId, PageModel, Refusal,
+    Since, TabInfo,
 };
 
 #[path = "../src/view/v03/mod.rs"]
@@ -203,12 +204,15 @@ fn replay(replay: Replay, json_golden: &Path, differences: &mut String) -> Reply
             let wire = serde_json::to_string(&json).unwrap();
             if !secrets.is_empty() {
                 let data = serde_json::to_value(&json).unwrap()["data"].clone();
-                assert_eq!(data["view"]["body"]["items"][0]["control"]["value"], "••••");
-                assert_eq!(data["outcome"]["readback"]["field"]["value"], "••••");
+                assert_eq!(
+                    data["view"]["body"]["items"][0]["control"]["value"],
+                    HIDDEN_VALUE
+                );
+                assert_eq!(data["outcome"]["readback"]["field"]["value"], HIDDEN_VALUE);
                 for changes in [&data["changes"], &data["outcome"]["changes"]] {
                     let value = &changes["changes"]["records"][0]["value"];
                     assert_eq!(value["old"], "");
-                    assert_eq!(value["new"], "••••");
+                    assert_eq!(value["new"], HIDDEN_VALUE);
                 }
             }
             for secret in secrets {

@@ -3,6 +3,7 @@ use std::{borrow::Cow, collections::HashSet};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tabref_core::contract::{Action, Block, Change, Control, Item, NodeId, Readback, Since};
+use tabref_page::shown_value;
 
 use super::super::{
     RefBook,
@@ -194,9 +195,7 @@ fn mask(value: &mut Option<String>) {
 }
 
 fn mask_text(value: &mut String) {
-    if !value.is_empty() {
-        *value = "••••".to_owned();
-    }
+    *value = shown_value(true, value);
 }
 
 #[derive(Serialize)]
