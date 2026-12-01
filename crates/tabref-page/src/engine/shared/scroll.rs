@@ -36,7 +36,7 @@ pub(in crate::engine) fn scroll_loop(
     connection: &mut CdpConnection,
     page: &PageSession,
     site: ScrollSite<'_>,
-    (delta, until, found): ((f64, f64), Option<&str>, bool),
+    (delta, until, found, trusted): ((f64, f64), Option<&str>, bool, bool),
     deadline: Deadline,
 ) -> Result<(ScrollOutcome, f64, LegacyScrollHead), AppError> {
     let mut total = ScrollOutcome::default();
@@ -51,7 +51,12 @@ pub(in crate::engine) fn scroll_loop(
             break;
         }
         let before = connection.input_sends();
-        let (next, moved_px) = match settle_step(connection, page, site, (delta, true), deadline) {
+        let step = if trusted {
+            super::wheel::wheel_step(connection, page, site, delta, deadline)
+        } else {
+            settle_step(connection, page, site, (delta, true), deadline)
+        };
+        let (next, moved_px) = match step {
             Ok(next) => next,
             Err(error)
                 if deadline.is_expired()

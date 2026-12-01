@@ -195,7 +195,7 @@ impl LegacyEngine<'_> {
                 self.connection,
                 (&target.page, &target.token),
                 action,
-                &mut report,
+                (&mut report, self.mirror_action),
                 deadline,
             )
         } else if let Action::Press { key, .. } = action {

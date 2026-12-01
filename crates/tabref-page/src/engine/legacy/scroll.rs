@@ -103,14 +103,27 @@ impl LegacyEngine<'_> {
             None => false,
         };
         let before = self.connection.input_sends();
+        if self.mirror_action {
+            self.connection.poll_pending(deadline).map_err(refusal)?;
+            self.mirror_dispatch =
+                Some((Instant::now(), self.connection.take_observed_events(tab).0));
+        }
         let result = match step_loop {
+            None if self.mirror_action => super::super::shared::wheel::wheel_step(
+                self.connection,
+                &page,
+                site,
+                delta,
+                deadline,
+            )
+            .map(|(result, moved)| (result, moved, None)),
             None => settle_step(self.connection, &page, site, (delta, false), deadline)
                 .map(|(result, moved)| (result, moved, None)),
             Some(until) => scroll_loop(
                 self.connection,
                 &page,
                 site,
-                (delta, until, found),
+                (delta, until, found, self.mirror_action),
                 loop_deadline,
             )
             .map(|(result, moved, head)| (result, moved, Some(head))),

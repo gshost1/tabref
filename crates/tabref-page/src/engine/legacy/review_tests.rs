@@ -40,7 +40,7 @@ fn mouse_release_timeout_after_mouse_press_is_uncertain_not_a_refusal() {
         engine.connection,
         (&target.page, &target.token),
         Action::Click { count: 1 },
-        &mut Default::default(),
+        (&mut Default::default(), false),
         deadline(),
     );
     let sent_input = engine.connection.input_sends() > 0;
