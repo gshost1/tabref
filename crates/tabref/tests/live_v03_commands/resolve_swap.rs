@@ -1,5 +1,70 @@
 use super::{harness, live, serve};
 
+pub(super) fn assert_retired_ref(reply: &serde_json::Value) {
+    let code = reply["error"]["code"].as_str().unwrap();
+    assert!(matches!(code, "stale_ref" | "cdp_node_gone"), "{reply}");
+    let message = reply["error"]["message"].as_str().unwrap();
+    assert!(
+        reply["text"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("error {code}: {message}")),
+        "{reply}"
+    );
+}
+
+#[test]
+fn directional_scroll_prefers_the_exact_block_over_a_same_named_button() {
+    if !live() {
+        return;
+    }
+    let rows = (0..75)
+        .map(|i| format!("<li>Row {i}</li>"))
+        .collect::<Vec<_>>()
+        .join("");
+    let page = format!(
+        r#"<button>Rows</button><section id="rows" aria-label="Rows" style="height:120px;overflow:auto;line-height:20px">
+        <ul>{rows}</ul></section>
+        <script>
+        const rows = document.querySelector('#rows');
+        rows.addEventListener('scroll', () => {{
+          if (rows.scrollTop < 1200 || rows.querySelector('#final')) return;
+          rows.querySelector('ul').insertAdjacentHTML('beforeend', '<li id="final">Final marker</li>');
+        }});
+        </script>"#
+    );
+    let port = serve(&[("/", &page)]);
+    let harness = harness("v03-scroll-labelled-block");
+    let run = |args: &[&str]| {
+        harness
+            .ok(&[&["--format", "0.3"][..], args].concat())
+            .stdout
+    };
+    let url = format!("http://127.0.0.1:{port}/");
+    for args in [
+        &["scroll", "down", "Rows", "--until", "Final marker"][..],
+        &["do", r#"scroll down "Rows" --until 'Final marker'"#],
+        &["do", r#"scroll down in "Rows""#],
+    ] {
+        run(&["open", &url]);
+        assert_eq!(
+            run(&["js", "document.querySelector('#rows').scrollTop"]).trim(),
+            "0"
+        );
+        let reply = run(args);
+        let moved = run(&["js", "document.querySelector('#rows').scrollTop"])
+            .trim()
+            .parse::<u32>()
+            .unwrap();
+        let min_pixels = if args.last().unwrap().contains("Final marker") {
+            1_200
+        } else {
+            1
+        };
+        assert!(moved >= min_pixels, "{args:?}: scrolled {moved}px: {reply}");
+    }
+}
+
 #[test]
 fn see_prefers_exact_block_labels_then_heading_sections() {
     if !live() {

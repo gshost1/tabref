@@ -346,7 +346,7 @@ fn ref_errors_show_the_current_view_and_press_keeps_its_key() {
         "{closed}"
     );
     let stale = run(&["see", &reference]).json();
-    assert_eq!(stale["error"]["code"], "stale_ref", "{stale}");
+    super::assert_retired_ref(&stale);
     assert_eq!(
         stale["error"]["message"],
         format!("{reference} is gone (was [{reference} button Save])")

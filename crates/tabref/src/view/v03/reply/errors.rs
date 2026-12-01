@@ -201,7 +201,7 @@ pub(crate) fn display_target_refusal(
             ),
             None,
         ),
-        StaleRef => {
+        StaleRef | CdpNodeGone if refusal.code == StaleRef || target_is_ref => {
             let target = context.target?;
             let (old, number) = token(context, target);
             let reference =

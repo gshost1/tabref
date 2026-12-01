@@ -65,13 +65,19 @@ pub(super) fn view(
     };
     let (mut look, resolved) = with_engine(session, |engine| {
         let mut look = engine.look(&tab, None, since, deadline)?;
-        let resolved = label
-            .and_then(|label| named_section(&mut look.model, label))
-            .or_else(|| {
-                target
-                    .as_ref()
-                    .map(|target| engine.resolve(&tab, target, None, deadline))
-            });
+        let section = label.and_then(|label| {
+            match engine.resolve(&tab, &Target::Block(label.to_owned()), None, deadline) {
+                Err(refusal) if refusal.code == RefusalCode::LocateNotFound => {
+                    heading_root(&mut look.model, label).map(Ok)
+                }
+                result => Some(result),
+            }
+        });
+        let resolved = section.or_else(|| {
+            target
+                .as_ref()
+                .map(|target| engine.resolve(&tab, target, None, deadline))
+        });
         Ok((look, resolved))
     })?;
     let resolved = resolved.transpose().map_err(|refusal| {
@@ -97,12 +103,14 @@ pub(super) fn view(
         Scope::Root(_) | Scope::Text(_) => (resolved, matches!(scope, Scope::Text(_))),
         Scope::Section(label) => {
             let label = unquote(label);
-            let root = match section_root(model, label) {
-                Ok(id) => id,
-                Err(err) if err.kind() == Some("locate_not_found") => {
-                    heading_root(model, label).ok_or(err)?
+            let root = match named_section(model, label) {
+                Some(Ok(id)) => id,
+                Some(Err(refusal)) => {
+                    return Err(refusal.legacy.unwrap_or_else(|| {
+                        AppError::new(ErrorCode::AmbiguousTarget, "Section label is ambiguous")
+                    }));
                 }
-                Err(err) => return Err(err),
+                None => section_root(model, label)?,
             };
             (Some(root), true)
         }
@@ -255,7 +263,8 @@ pub(super) fn ref_failure(
             display.show_update = true;
             display
         }
-        "stale_ref" | "ref_other_tab" => stale_display(reference, &refs),
+        "stale_ref" | "cdp_node_gone" => stale_display(kind, reference, &refs),
+        "ref_other_tab" => stale_display("stale_ref", reference, &refs),
         _ => return None,
     };
     let look = if display.show_update {
@@ -279,6 +288,7 @@ pub(super) fn ref_failure(
 }
 
 pub(super) fn stale_display(
+    code: &str,
     reference: &str,
     refs: &RefBook,
 ) -> crate::view::v03::reply::ErrorDisplay {
@@ -287,7 +297,7 @@ pub(super) fn stale_display(
         message.push_str(&format!(" (was {token})"));
     }
     let mut display = ErrorInput::Code(
-        "stale_ref",
+        code,
         ErrorText {
             message,
             hint: None,
@@ -348,19 +358,22 @@ mod tests {
         };
         let reference = format!("e{}", refs.number(&model.tab, control.id).unwrap());
         assert_eq!(
-            stale_display(&reference, &refs).text.message,
+            stale_display("stale_ref", &reference, &refs).text.message,
             format!("{reference} is gone (was [{reference} button Save])")
         );
         control.name = "Save again".to_owned();
         let latest = render_view(&model, None, &ViewOptions::default(), &mut refs);
         refs.remember_printed(&model, &latest.printed, false);
         let reloaded = RefBook::open(store, &model.tab);
-        let display = stale_display(&reference, &reloaded);
-        assert_eq!(
-            display.text.message,
-            format!("{reference} is gone (was [{reference} button Save again])")
-        );
-        assert!(display.show_update);
+        for code in ["stale_ref", "cdp_node_gone"] {
+            let display = stale_display(code, &reference, &reloaded);
+            assert_eq!(display.code, code);
+            assert_eq!(
+                display.text.message,
+                format!("{reference} is gone (was [{reference} button Save again])")
+            );
+            assert!(display.show_update);
+        }
         std::fs::remove_dir_all(path).unwrap();
     }
 }

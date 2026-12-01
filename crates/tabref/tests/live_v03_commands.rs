@@ -29,6 +29,7 @@ mod saved_order;
 #[cfg(unix)]
 use common::slow_serve::run_env;
 use common::{harness, live, serve};
+use resolve_swap::assert_retired_ref;
 #[cfg(unix)]
 use serde_json::Value;
 
@@ -63,12 +64,13 @@ fn cold_miss_for_a_previously_shown_ref_is_stale() {
     assert!(!refused.ok);
     let json = refused.json();
     assert_eq!(json["version"], "0.3");
-    assert_eq!(json["error"]["code"], "stale_ref");
+    assert_retired_ref(&json);
     assert_eq!(
         json["error"]["message"],
         format!("{reference} is gone (was [{reference} button Save])")
     );
     let see = run(&["see", &reference]).json();
+    assert_retired_ref(&see);
     assert_eq!(see["error"]["message"], json["error"]["message"]);
     let unknown = run(&["do", "click e999"]).json();
     assert_eq!(unknown["error"]["message"], "e999 is gone");
