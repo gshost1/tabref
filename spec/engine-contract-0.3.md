@@ -175,7 +175,7 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 
 ```
 act(tab, Target, Action, ActOptions, Deadline) -> Result<ActionOutcome, Refusal>
-ActOptions { follow_late_navigation: bool } // defaults to true
+ActOptions { follow_late_navigation: bool, report_navigation_event: bool } // both default to true
 Target   = Id(NodeId) | Locate(Locator) | Page | Css(String) | Block(String)
 Action   = Click { count: u8 /* 1..=3 */ } | Fill { text } | Type { text } | Append { text }
          | Select { option: String } | SetChecked(bool) | Press { key, in_target: bool }

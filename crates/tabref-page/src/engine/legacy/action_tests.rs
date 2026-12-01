@@ -10,6 +10,8 @@ use super::LegacyEngine;
 use crate::CdpConnection;
 use crate::act::act_fixture::{deadline, laid_out, proven, resolved, session, token};
 
+#[path = "navigation_event_tests.rs"]
+mod navigation_event;
 #[path = "popup_handoff_tests.rs"]
 mod popup_handoff;
 

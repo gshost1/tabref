@@ -236,6 +236,7 @@ fn direct_action(
             action: &action,
             options: ActOptions {
                 follow_late_navigation: false,
+                ..ActOptions::default()
             },
         },
     )

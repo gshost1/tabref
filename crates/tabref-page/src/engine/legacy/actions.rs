@@ -74,11 +74,14 @@ impl LegacyEngine<'_> {
             _ => {}
         }
         let (already_checked, chosen) = self.action_preflight(&resolved, &action, deadline)?;
-        let follow_late = opts.follow_late_navigation
-            && matches!(
-                action,
-                Action::Click { count: 1 | 2 } | Action::Press { .. }
-            );
+        let opts = ActOptions {
+            follow_late_navigation: opts.follow_late_navigation
+                && matches!(
+                    action,
+                    Action::Click { count: 1 | 2 } | Action::Press { .. }
+                ),
+            ..opts
+        };
         let (target, resolved_page) = match resolved {
             ResolvedTarget::Page(_, page) => (None, Some(page)),
             ResolvedTarget::Element(element) => (Some(element), None),
@@ -192,7 +195,7 @@ impl LegacyEngine<'_> {
                         .and_then(|(settle, page)| {
                             report.settle = settle;
                             report.page = page;
-                            self.action_effects(&watched, &mut report, follow_late, deadline)
+                            self.action_effects(&watched, &mut report, opts, deadline)
                         });
                 match effects {
                     Ok(moved) => {

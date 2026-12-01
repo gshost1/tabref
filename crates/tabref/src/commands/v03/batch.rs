@@ -159,6 +159,7 @@ fn run_step(
             let options = ActOptions {
                 follow_late_navigation: !last
                     && matches!(verb.as_str(), "click" | "double-click" | "press"),
+                ..ActOptions::default()
             };
             action::run(
                 session,
