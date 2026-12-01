@@ -17,6 +17,8 @@ use super::record::Proof;
 mod legacy_actions;
 #[path = "legacy_cli.rs"]
 mod legacy_cli;
+#[path = "legacy_scroll.rs"]
+mod legacy_scroll;
 #[path = "legacy_tabs.rs"]
 mod legacy_tabs;
 #[path = "legacy_wait.rs"]

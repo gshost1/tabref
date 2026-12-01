@@ -10,6 +10,10 @@
 
 ## 1. Popup handoff: ref click and fill
 
+**Resolved in W1d for adopted sessions without a download directory.** The
+actual 0.2 CLI adapter, unlike the raw driver below, matches the ordered trace,
+attachment counts, and receipts for click and fill in both daemon modes.
+
 Page HTML (loaded as one line):
 
 ```html
@@ -261,6 +265,10 @@ Page.setLifecycleEventsEnabled
 
 ## 2. Scroll into view: delivery status and hint
 
+**Resolved in W1d for adopted main-target refs.** The CLI renders the legacy
+error and hint for a node without a rendered box; both daemon modes match
+the direct receipt and CDP trace.
+
 Same page HTML as section 1, with this replacement for the anchor (no popup handler):
 
 ```html
@@ -338,6 +346,16 @@ Runtime.releaseObject
 ```
 
 ## 3. Scroll until: cap versus end of scroll
+
+**Cap receipt resolved by E1h; CLI routing remains direct.** On a normal
+element-container run, the experimental adapter printed the same receipt
+but omitted one `Page.getFrameTree → DOM.resolveNode →
+Runtime.callFunctionOn → Runtime.releaseObject` group before
+`Network.disable`. The same difference occurred for `--to-end`.
+In the removed-anchor cap probe the candidate instead added
+`Runtime.callFunctionOn → Runtime.releaseObject → Page.getFrameTree →
+DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject` before
+`Network.disable`, with the same receipt.
 
 Use the page HTML in section 1 unchanged (no popup handler). Before each side, reinsert the anchor if the previous run removed it, reset `box.scrollTop` to 0, and install the following override via `tabref --cdp "$WS" js`:
 
