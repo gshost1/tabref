@@ -16,6 +16,10 @@ const STATES: &[&str] = &[
     "invalid",
 ];
 
+pub(super) fn has_token(control: &Control) -> bool {
+    !control.role.is_empty() || !control.name.is_empty()
+}
+
 pub(super) fn control_token(control: &Control, number: Option<u32>, page_url: &str) -> String {
     let mut fields = Vec::new();
     if let Some(number) = number {
@@ -108,10 +112,6 @@ fn short_address(page_url: &str, href: &str) -> String {
             .to_owned(),
         None => safe,
     };
-    let short = match short.split_once('?') {
-        Some((base, query)) => format!("{base}?{}", cut_chars(query, 119)),
-        None => short,
-    };
     let mut escaped = String::new();
     for c in short.chars() {
         if matches!(c, '[' | ']' | ' ' | '"' | '|' | '\n' | '\r' | '\t') {
@@ -120,5 +120,5 @@ fn short_address(page_url: &str, href: &str) -> String {
             escaped.push(c);
         }
     }
-    escaped
+    cut_chars(&escaped, 120)
 }

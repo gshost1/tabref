@@ -34,6 +34,9 @@ struct Session {
 #[serde(default)]
 struct Options {
     text: String,
+    page_url: String,
+    json: bool,
+    root: Option<NodeId>,
     #[serde(flatten)]
     view: ViewOptions,
 }
@@ -63,13 +66,26 @@ impl Replay {
     fn render(&self) -> String {
         let mut refs = self.book();
         match self.command.as_str() {
-            "see --find" => {
-                render_find(&self.options.text, self.hits.as_deref().unwrap(), &mut refs)
+            "see --find" if self.options.json => {
+                let reply = find_json(
+                    &self.command,
+                    &self.options.text,
+                    self.hits.as_deref().unwrap(),
+                    &self.options.page_url,
+                    &mut refs,
+                );
+                format!("{reply}\n")
             }
+            "see --find" => render_find(
+                &self.options.text,
+                self.hits.as_deref().unwrap(),
+                &self.options.page_url,
+                &mut refs,
+            ),
             "open" | "see" | "see --rows" => {
                 render_view(
                     self.model.as_ref().unwrap(),
-                    None,
+                    self.options.root,
                     &self.options.view,
                     &mut refs,
                 )
@@ -208,9 +224,16 @@ fn find_json_annotates_controls_and_expanders_only_in_the_printed_rows() {
     let replay = load(&directory().join("find-over-limit.json"));
     let mut book = replay.book();
     let hits = replay.hits.unwrap();
-    let json = find_json(&replay.options.text, &hits, &mut book);
+    let json = find_json(
+        &replay.command,
+        &replay.options.text,
+        &hits,
+        &replay.options.page_url,
+        &mut book,
+    );
     let mut data = json["data"]["hits"].clone();
     assert_eq!(json["version"], "0.3");
+    assert_eq!(json["command"], "see --find");
     assert_eq!(
         data[0]["control"]
             .as_object_mut()

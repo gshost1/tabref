@@ -1,7 +1,7 @@
 use tabref_core::contract::{Block, BlockKind, Item};
 
-use super::body::{Layout, inline_parts};
-use super::lines::{Line, Part, RowCut};
+use super::body::{Layout, inline_parts, label_line};
+use super::lines::{Line, Part, WindowCut, WindowKind};
 
 pub(super) const DEFAULT_ROWS: usize = 20;
 
@@ -12,25 +12,52 @@ enum Omitted {
 
 impl<'a> Layout<'a> {
     pub(super) fn list(&mut self, block: &'a Block, depth: usize) {
-        let items: Vec<_> = blocks(block)
+        let count = blocks(block)
             .filter(|item| item.kind == BlockKind::ListItem)
-            .collect();
-        let count = items.len();
+            .count();
         if count == 0 && !block.items.is_empty() {
             self.children(block, depth);
             return;
         }
         self.lines
-            .push(self.label_line(block, format!("{count} items:"), depth));
+            .push(label_line(block, format!("{count} items:"), depth));
         let range = self.bounds(count);
-        if range.start > 0 {
-            self.marker(depth, "items", count, Omitted::Before(range.start));
-        }
-        for item in &items[range.clone()] {
+        let mut pending = 0;
+        let mut position = 0;
+        for (index, item) in block.items.iter().enumerate() {
+            let Item::Block(item) = item else {
+                continue;
+            };
+            if item.kind != BlockKind::ListItem {
+                continue;
+            }
+            self.items(&block.items[pending..index], depth);
+            pending = index + 1;
+            if position == 0 && range.start > 0 {
+                self.marker(
+                    depth,
+                    WindowKind::Items,
+                    count,
+                    Omitted::Before(range.start),
+                );
+            }
+            if position == range.end {
+                self.marker(
+                    depth,
+                    WindowKind::Items,
+                    count,
+                    Omitted::After(count - range.end),
+                );
+            }
+            let show = range.contains(&position);
+            position += 1;
+            if !show {
+                continue;
+            }
             let before = self.lines.len();
             self.block(item, depth);
             if let Some(first) = self.lines.get_mut(before) {
-                first.prefix.insert_str(0, "- ");
+                first.bullet = true;
             } else {
                 self.lines.push(Line {
                     depth,
@@ -43,9 +70,7 @@ impl<'a> Layout<'a> {
                 line.depth = line.depth.max(depth + 1);
             }
         }
-        if range.end < count {
-            self.marker(depth, "items", count, Omitted::After(count - range.end));
-        }
+        self.items(&block.items[pending..], depth);
     }
 
     pub(super) fn table(&mut self, block: &'a Block, depth: usize) {
@@ -64,7 +89,7 @@ impl<'a> Layout<'a> {
             })
             .count();
         let count = rows.len() - headers;
-        let mut label = self.label_line(block, format!("table {count} rows:"), depth);
+        let mut label = label_line(block, format!("table {count} rows:"), depth);
         if headers > 0 {
             label.ids.push(rows[0].id);
             label.parts.extend(cells(rows[0]));
@@ -75,7 +100,12 @@ impl<'a> Layout<'a> {
         }
         let range = self.bounds(count);
         if range.start > 0 {
-            self.marker(depth + 1, "rows", count, Omitted::Before(range.start));
+            self.marker(
+                depth + 1,
+                WindowKind::Rows,
+                count,
+                Omitted::Before(range.start),
+            );
         }
         for index in range.clone() {
             self.push_row(
@@ -85,7 +115,12 @@ impl<'a> Layout<'a> {
             );
         }
         if range.end < count {
-            self.marker(depth + 1, "rows", count, Omitted::After(count - range.end));
+            self.marker(
+                depth + 1,
+                WindowKind::Rows,
+                count,
+                Omitted::After(count - range.end),
+            );
         }
     }
 
@@ -120,19 +155,32 @@ impl<'a> Layout<'a> {
         first..last
     }
 
-    fn marker(&mut self, depth: usize, noun: &str, total: usize, omitted: Omitted) {
+    fn marker(&mut self, depth: usize, kind: WindowKind, total: usize, omitted: Omitted) {
+        let noun = kind.noun();
         let (count, first, text) = match omitted {
-            Omitted::Before(count) => (count, 1, format!("{count} {noun} before these")),
-            Omitted::After(count) => (count, total - count + 1, format!("{count} more {noun}")),
+            Omitted::Before(count) => (
+                count,
+                1,
+                format!("{count} {noun}{} before these", plural(count)),
+            ),
+            Omitted::After(count) => (
+                count,
+                total - count + 1,
+                format!("{count} more {noun}{}", plural(count)),
+            ),
         };
         let hint = format!("tabref see --rows {first}-");
         self.lines.push(Line {
             depth,
             prefix: format!("… {text} ({total} in all): {hint}"),
-            rows: Some(RowCut { count, hint }),
+            window: Some(WindowCut { kind, count, hint }),
             ..Line::default()
         });
     }
+}
+
+fn plural(count: usize) -> &'static str {
+    if count == 1 { "" } else { "s" }
 }
 
 fn blocks(block: &Block) -> impl Iterator<Item = &Block> {

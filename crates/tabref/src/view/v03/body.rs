@@ -1,11 +1,9 @@
-use std::collections::HashSet;
-
-use tabref_core::contract::{Block, BlockKind, Control, Item, NodeId, PageModel};
+use tabref_core::contract::{Block, BlockKind, Control, Item, NodeId};
 use tabref_page::{cut_chars, squash};
 
 use super::ViewOptions;
 use super::lines::{Line, Part, Title};
-use super::tokens::{escape_brackets, quote};
+use super::tokens::{escape_brackets, has_token, quote};
 
 const PROSE_MAX: usize = 700;
 const PRE_LINES: usize = 40;
@@ -13,26 +11,20 @@ const PRE_LINES: usize = 40;
 pub(super) struct Layout<'a> {
     pub lines: Vec<Line<'a>>,
     pub opts: &'a ViewOptions,
-    refable: HashSet<NodeId>,
 }
 
 impl<'a> Layout<'a> {
-    pub(super) fn new(model: &PageModel, opts: &'a ViewOptions) -> Self {
+    pub(super) fn new(opts: &'a ViewOptions) -> Self {
         Self {
             lines: Vec::new(),
             opts,
-            refable: model.ref_order.iter().map(|node| node.id).collect(),
         }
     }
 
     pub(super) fn node(&mut self, node: Node<'a>, depth: usize) {
         match node {
             Node::Block(block) => self.block(block, depth),
-            Node::Control(control) => self.lines.push(Line {
-                depth,
-                parts: vec![Part::Control(control)],
-                ..Line::default()
-            }),
+            Node::Control(control) => self.flow(&[Flow::Control(control)], depth),
             Node::Text(id, text) => self.flow(&[Flow::Text(id, text)], depth),
         }
     }
@@ -43,11 +35,16 @@ impl<'a> Layout<'a> {
             BlockKind::Table => self.table(block, depth),
             BlockKind::Heading(level) => {
                 if level > &0 {
-                    let mut line = self.label_line(block, "#".repeat(usize::from(*level)), depth);
+                    let mut line = label_line(block, "#".repeat(usize::from(*level)), depth);
                     let mut parts = inline_parts(block);
                     if parts.is_empty() {
-                        if let Some(label) = &block.label {
-                            parts.push(Part::Text(block.id, plain(label)));
+                        if let Some(label) = block
+                            .label
+                            .as_deref()
+                            .map(plain)
+                            .filter(|label| !label.is_empty())
+                        {
+                            parts.push(Part::Text(block.id, label));
                         } else {
                             return;
                         }
@@ -65,7 +62,7 @@ impl<'a> Layout<'a> {
                         || "dialog:".to_owned(),
                         |label| format!("dialog {}:", quote(label)),
                     );
-                let line = self.label_line(block, title, depth);
+                let line = label_line(block, title, depth);
                 self.lines.push(line);
                 self.children(block, depth + 1);
             }
@@ -76,8 +73,12 @@ impl<'a> Layout<'a> {
     }
 
     pub(super) fn children(&mut self, block: &'a Block, depth: usize) {
+        self.items(&block.items, depth);
+    }
+
+    pub(super) fn items(&mut self, items: &'a [Item], depth: usize) {
         let mut flow = Vec::new();
-        for item in &block.items {
+        for item in items {
             match item {
                 Item::Text { id, text } => flow.push(Flow::Text(*id, text)),
                 Item::Control(control) => flow.push(Flow::Control(control)),
@@ -108,30 +109,27 @@ impl<'a> Layout<'a> {
             (BlockKind::Quote, None) => Some("quote".to_owned()),
             _ => None,
         };
-        let Some(label) =
-            label.or_else(|| self.refable.contains(&block.id).then(|| "group".to_owned()))
-        else {
+        let Some(label) = label else {
             self.children(block, depth);
             return;
         };
         let title = Title {
             id: block.id,
             text: format!("{label}:"),
-            referenced: self.refable.contains(&block.id),
         };
         let before = self.lines.len();
         self.children(block, depth + 1);
         if let [line] = &mut self.lines[before..]
             && line.title.is_none()
             && line.prefix.is_empty()
-            && line.rows.is_none()
+            && line.window.is_none()
             && (!matches!(block.kind, BlockKind::Frame) || block.label.is_none())
         {
             line.depth = depth;
             line.title = Some(title);
         } else {
             self.lines
-                .insert(before, self.label_line(block, title.text, depth));
+                .insert(before, label_line(block, title.text, depth));
         }
     }
 
@@ -166,27 +164,6 @@ impl<'a> Layout<'a> {
                 ..Line::default()
             });
         }
-        if self.refable.contains(&block.id) {
-            self.lines
-                .insert(before, self.label_line(block, "pre:".to_owned(), depth));
-        }
-    }
-
-    pub(super) fn label_line(&self, block: &Block, label: String, depth: usize) -> Line<'a> {
-        if self.refable.contains(&block.id) {
-            Line {
-                depth,
-                parts: vec![Part::BlockRef(block.id), Part::Text(block.id, label)],
-                ..Line::default()
-            }
-        } else {
-            Line {
-                depth,
-                prefix: label,
-                ids: vec![block.id],
-                ..Line::default()
-            }
-        }
     }
 
     fn flow(&mut self, items: &[Flow<'a>], depth: usize) {
@@ -213,7 +190,10 @@ impl<'a> Layout<'a> {
                     }
                     line.parts.push(Part::Text(*id, text));
                 }
-                Flow::Control(control) => line.parts.push(Part::Control(control)),
+                Flow::Control(control) if has_token(control) => {
+                    line.parts.push(Part::Control(control))
+                }
+                Flow::Control(_) => {}
             }
         }
         if !line.parts.is_empty() {
@@ -230,6 +210,15 @@ impl<'a> Layout<'a> {
     }
 }
 
+pub(super) fn label_line<'a>(block: &Block, label: String, depth: usize) -> Line<'a> {
+    Line {
+        depth,
+        prefix: label,
+        ids: vec![block.id],
+        ..Line::default()
+    }
+}
+
 pub(super) fn inline_parts(block: &Block) -> Vec<Part<'_>> {
     let mut parts = Vec::new();
     for item in &block.items {
@@ -240,7 +229,8 @@ pub(super) fn inline_parts(block: &Block) -> Vec<Part<'_>> {
                     parts.push(Part::Text(*id, text));
                 }
             }
-            Item::Control(control) => parts.push(Part::Control(control)),
+            Item::Control(control) if has_token(control) => parts.push(Part::Control(control)),
+            Item::Control(_) => {}
             Item::Block(inner) => parts.extend(inline_parts(inner)),
             Item::Break { .. } => {}
         }

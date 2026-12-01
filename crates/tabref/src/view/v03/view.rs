@@ -5,7 +5,7 @@ use tabref_core::contract::{BlockKind, NodeId, PageModel};
 
 use super::RefBook;
 use super::body::{Layout, Node, find, main_block, quantity};
-use super::lines::{Line, Output};
+use super::lines::{Line, Output, WindowKind};
 use super::metadata::{FIND_HINT, frames_line, header, size, truncation_line};
 use super::ref_book::Numbering;
 
@@ -58,8 +58,7 @@ fn render(
     main: bool,
 ) -> Rendered {
     refs.select_tab(&model.tab);
-    refs.set_page_url(&model.url);
-    let mut layout = Layout::new(model, opts);
+    let mut layout = Layout::new(opts);
     if let Some(root) = root {
         if let Some(node) = find(&model.dialogs, root).or_else(|| find(&model.body, root)) {
             layout.node(node, 0);
@@ -109,6 +108,9 @@ fn render(
     if body.rows > 0 {
         cuts.push(quantity(body.rows, "row"));
     }
+    if body.items > 0 {
+        cuts.push(quantity(body.items, "item"));
+    }
     if body.budget_cut > 0 {
         cuts.push(quantity(body.budget_cut, "line"));
         more.push("tabref see --all".to_owned());
@@ -137,6 +139,7 @@ fn render(
 struct Fitted {
     lines: Vec<Output>,
     rows: usize,
+    items: usize,
     hints: Vec<String>,
     budget_cut: usize,
     shortened: usize,
@@ -187,10 +190,13 @@ fn fit(lines: &[Line<'_>], numbers: &mut Numbering<'_>, url: &str, budget: usize
         numbers.rewind(mark);
         if complete {
             fitted.shortened += line.cut;
-            if let Some(rows) = &line.rows {
-                fitted.rows += rows.count;
-                if !fitted.hints.contains(&rows.hint) {
-                    fitted.hints.push(rows.hint.clone());
+            if let Some(window) = &line.window {
+                match window.kind {
+                    WindowKind::Items => fitted.items += window.count,
+                    WindowKind::Rows => fitted.rows += window.count,
+                }
+                if !fitted.hints.contains(&window.hint) {
+                    fitted.hints.push(window.hint.clone());
                 }
             }
         }

@@ -5,11 +5,11 @@ use tabref_page::squash;
 
 use super::RefBook;
 use super::ref_book::Numbering;
-use super::tokens::{control_token, escape_brackets, quote};
+use super::tokens::{control_token, escape_brackets, has_token, quote};
 
 pub(super) const MAX_HITS: usize = 20;
 
-pub(crate) fn render_find(text: &str, hits: &[Hit], refs: &mut RefBook) -> String {
+pub(crate) fn render_find(text: &str, hits: &[Hit], page_url: &str, refs: &mut RefBook) -> String {
     let text = quote(text);
     let total: usize = hits.iter().map(|hit| hit.hits).sum();
     if total == 0 {
@@ -36,15 +36,15 @@ pub(crate) fn render_find(text: &str, hits: &[Hit], refs: &mut RefBook) -> Strin
                 .collect::<Vec<_>>();
             let _ = write!(out, "{} | ", section.join(" > "));
         }
-        if let Some(control) = &hit.control {
-            out.push_str(&token(control, &mut numbers));
+        if let Some(control) = hit.control.as_ref().filter(|control| has_token(control)) {
+            out.push_str(&token(control, page_url, &mut numbers));
         } else {
             out.push_str(&plain(&hit.line));
         }
         if hit.hidden {
             out.push_str(" (hidden");
-            if let Some(expander) = &hit.expander {
-                let _ = write!(out, "; expand {}", token(expander, &mut numbers));
+            if let Some(expander) = hit.expander.as_ref().filter(|control| has_token(control)) {
+                let _ = write!(out, "; expand {}", token(expander, page_url, &mut numbers));
             }
             out.push(')');
         }
@@ -65,10 +65,10 @@ fn plain(text: &str) -> String {
     escape_brackets(&squash(text))
 }
 
-fn token(control: &Control, numbers: &mut Numbering<'_>) -> String {
+fn token(control: &Control, page_url: &str, numbers: &mut Numbering<'_>) -> String {
     let number = control
         .addressable
         .then(|| numbers.number(control.id))
         .flatten();
-    control_token(control, number, numbers.page_url())
+    control_token(control, number, page_url)
 }

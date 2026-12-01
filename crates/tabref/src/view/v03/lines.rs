@@ -9,7 +9,6 @@ pub(super) enum Part<'a> {
     Text(NodeId, String),
     Control(&'a Control),
     Separator(&'static str),
-    BlockRef(NodeId),
 }
 
 impl Part<'_> {
@@ -25,12 +24,6 @@ impl Part<'_> {
                 (control_token(control, number, url), Some(control.id))
             }
             Self::Separator(text) => ((*text).to_owned(), None),
-            Self::BlockRef(id) => (
-                numbers
-                    .number(*id)
-                    .map_or_else(String::new, |number| format!("[e{number}]")),
-                Some(*id),
-            ),
         }
     }
 }
@@ -42,20 +35,35 @@ pub(super) struct Line<'a> {
     pub ids: Vec<NodeId>,
     pub parts: Vec<Part<'a>>,
     pub title: Option<Title>,
+    pub bullet: bool,
     pub wrap: bool,
     pub keep: bool,
     pub cut: usize,
-    pub rows: Option<RowCut>,
+    pub window: Option<WindowCut>,
 }
 
 pub(super) struct Title {
     pub id: NodeId,
     pub text: String,
-    pub referenced: bool,
 }
 
-#[derive(Clone)]
-pub(super) struct RowCut {
+#[derive(Clone, Copy)]
+pub(super) enum WindowKind {
+    Items,
+    Rows,
+}
+
+impl WindowKind {
+    pub(super) fn noun(self) -> &'static str {
+        match self {
+            Self::Items => "item",
+            Self::Rows => "row",
+        }
+    }
+}
+
+pub(super) struct WindowCut {
+    pub kind: WindowKind,
     pub count: usize,
     pub hint: String,
 }
@@ -76,26 +84,39 @@ impl Line<'_> {
     pub(super) fn render(&self, numbers: &mut Numbering<'_>, url: &str) -> Vec<Output> {
         let mut out = Vec::new();
         let mut depth = self.depth;
-        let mut prefix = self.prefix.clone();
+        let mut bullet = self.bullet;
+        let mut prefix = if bullet {
+            "- ".to_owned()
+        } else {
+            String::new()
+        };
         let mut ids = self.ids.clone();
         if let Some(title) = &self.title {
-            let text = title.render(numbers);
+            prefix.push_str(&title.text);
             let mark = numbers.mark();
-            let mut proposed = text.clone();
-            join(&mut proposed, &prefix);
+            let mut proposed = prefix.clone();
+            join(&mut proposed, &self.prefix);
             for part in &self.parts {
                 let (text, _) = part.render(numbers, url);
                 append(&mut proposed, part, &text);
             }
             numbers.rewind(mark);
             if depth * 2 + proposed.chars().count() <= PACK_MAX {
-                prefix = text;
                 join(&mut prefix, &self.prefix);
                 ids.insert(0, title.id);
             } else {
-                out.push(output(depth, text, vec![title.id], mark));
+                out.push(output(
+                    depth,
+                    std::mem::take(&mut prefix),
+                    vec![title.id],
+                    mark,
+                ));
                 depth += 1;
+                bullet = false;
+                prefix.clone_from(&self.prefix);
             }
+        } else {
+            prefix.push_str(&self.prefix);
         }
         let mut previous_control = false;
         for part in &self.parts {
@@ -113,6 +134,10 @@ impl Line<'_> {
                     std::mem::take(&mut ids),
                     mark,
                 ));
+                if bullet {
+                    depth += 1;
+                    bullet = false;
+                }
             }
             append(&mut prefix, part, &text);
             ids.extend(id);
@@ -122,18 +147,6 @@ impl Line<'_> {
             out.push(output(depth, prefix, ids, numbers.mark()));
         }
         out
-    }
-}
-
-impl Title {
-    pub(super) fn render(&self, numbers: &mut Numbering<'_>) -> String {
-        if self.referenced
-            && let Some(number) = numbers.number(self.id)
-        {
-            format!("[e{number}] {}", self.text)
-        } else {
-            self.text.clone()
-        }
     }
 }
 

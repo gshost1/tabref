@@ -11,7 +11,6 @@ pub(crate) type RefError = RefusalCode;
 pub(crate) struct RefBook {
     store: Option<RefStore>,
     tab: String,
-    page_url: String,
     next: u32,
     by_tab: HashMap<String, HashMap<NodeId, u32>>,
     owners: HashMap<u32, (String, NodeId)>,
@@ -40,7 +39,6 @@ impl RefBook {
         Self {
             store: None,
             tab: tab.to_owned(),
-            page_url: String::new(),
             next,
             by_tab,
             owners,
@@ -51,12 +49,7 @@ impl RefBook {
     pub(crate) fn select_tab(&mut self, tab: &str) {
         if self.tab != tab {
             tab.clone_into(&mut self.tab);
-            self.page_url.clear();
         }
-    }
-
-    pub(crate) fn set_page_url(&mut self, url: &str) {
-        url.clone_into(&mut self.page_url);
     }
 
     pub(crate) fn resolve(&self, tab: &str, reference: &str) -> Result<NodeId, RefError> {
@@ -131,10 +124,6 @@ pub(super) struct Numbering<'a> {
 }
 
 impl Numbering<'_> {
-    pub(super) fn page_url(&self) -> &str {
-        &self.book.page_url
-    }
-
     pub(super) fn number(&mut self, id: NodeId) -> Option<u32> {
         if let Some(number) = self.pending.get(&id) {
             return Some(*number);

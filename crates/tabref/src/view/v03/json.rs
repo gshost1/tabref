@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use tabref_core::contract::{Control, Hit, NodeId, PageModel};
 
 use super::find::MAX_HITS;
+use super::tokens::has_token;
 use super::{RefBook, Rendered};
 
 pub(crate) fn view_json(
@@ -19,8 +20,14 @@ pub(crate) fn view_json(
     envelope(command, &rendered.text, json!({ "view": view }))
 }
 
-pub(crate) fn find_json(text: &str, hits: &[Hit], refs: &mut RefBook) -> Value {
-    let reply = super::render_find(text, hits, refs);
+pub(crate) fn find_json(
+    command: &str,
+    text: &str,
+    hits: &[Hit],
+    page_url: &str,
+    refs: &mut RefBook,
+) -> Value {
+    let reply = super::render_find(text, hits, page_url, refs);
     let mut values = json!(hits);
     for (index, hit) in hits.iter().take(MAX_HITS).enumerate() {
         if let Some(control) = &hit.control {
@@ -32,7 +39,7 @@ pub(crate) fn find_json(text: &str, hits: &[Hit], refs: &mut RefBook) -> Value {
             add_ref(&mut values[index]["expander"], expander, refs.tab(), refs);
         }
     }
-    envelope("find", &reply, json!({ "hits": values }))
+    envelope(command, &reply, json!({ "hits": values }))
 }
 
 fn annotate(block: &mut Value, printed: &HashSet<NodeId>, tab: &str, refs: &RefBook) {
@@ -55,6 +62,7 @@ fn annotate(block: &mut Value, printed: &HashSet<NodeId>, tab: &str, refs: &RefB
 
 fn add_ref(value: &mut Value, control: &Control, tab: &str, refs: &RefBook) {
     if control.addressable
+        && has_token(control)
         && let Some(number) = refs.number(tab, control.id)
     {
         value["ref"] = json!(format!("e{number}"));

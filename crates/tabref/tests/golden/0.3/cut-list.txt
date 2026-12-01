@@ -21,4 +21,4 @@ page "Sections" https://fixture.test/page
 - [e19 button Section 19]
 - [e20 button Section 20]
 … 10 more items (30 in all): tabref see --rows 21-
--- 22 lines, 563 chars; cut: 10 rows; more: tabref see --rows 21- | tabref see --find <text>
+-- 22 lines, 563 chars; cut: 10 items; more: tabref see --rows 21- | tabref see --find <text>
