@@ -1,0 +1,3 @@
+page "Options" https://fixture.test/page
+[e1 select Filter options: A \| B | C]
+-- 1 line, 39 chars, all shown

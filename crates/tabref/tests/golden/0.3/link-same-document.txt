@@ -1,0 +1,5 @@
+page "Same document" https://fixture.test/page
+[e1 Absolute -> #section]
+[e2 Relative -> #s2]
+[e3 Other query -> /page?one=1]
+-- 3 lines, 79 chars, all shown

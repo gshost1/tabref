@@ -1,0 +1,3 @@
+page "Linked button" https://fixture.test/page
+[e8 button Docs -> /docs]
+-- 1 line, 26 chars, all shown

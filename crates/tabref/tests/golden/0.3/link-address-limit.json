@@ -1,0 +1,38 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Search",
+    "body": {
+      "id": 15529215046068604519,
+      "kind": "generic",
+      "items": [
+        {
+          "control": {
+            "id": 15529215046068596592,
+            "stable": {"key":"sk1:https://fixture.test/*:link:Search","ambiguous":false},
+            "role": "link",
+            "name": "Search",
+            "href": "/search/pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp?q=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":15529215046068612446,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [{"id":15529215046068596592,"role":"link","name":"Search"}],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

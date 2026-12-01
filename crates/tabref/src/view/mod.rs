@@ -28,6 +28,7 @@ pub(crate) mod section;
 pub(crate) mod section_cut;
 pub(crate) mod snapshot_view;
 pub(crate) mod tree_lines;
+pub(crate) mod v03;
 pub(crate) mod view_footer;
 pub(crate) mod view_line;
 pub(crate) mod view_mode;

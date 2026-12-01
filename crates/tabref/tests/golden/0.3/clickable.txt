@@ -1,0 +1,3 @@
+page "Clickable" https://fixture.test/page
+[e5 gleam]
+-- 1 line, 11 chars, all shown

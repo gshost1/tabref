@@ -1,0 +1,1697 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Items",
+    "body": {
+      "id": 11529215046068527186,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 11529215046069283845,
+            "kind": {"heading":1},
+            "items": [{"text":{"id":11529215046069275918,"text":"Items"}}],
+            "key": null,
+            "label": null,
+            "stable": {"key":"sk1:https://fixture.test/*:heading:Items","ambiguous":false}
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046069299699,
+            "kind": "paragraph",
+            "items": [{"text":{"id":11529215046069291772,"text":"30 records found"}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068519259,
+            "kind": "table",
+            "items": [
+              {
+                "block": {
+                  "id": 11529215046069371042,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 11529215046069315553,
+                        "kind": "header_cell",
+                        "items": [{"text":{"id":11529215046069307626,"text":"ID"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069331407,
+                        "kind": "header_cell",
+                        "items": [{"text":{"id":11529215046069323480,"text":"Name"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069347261,
+                        "kind": "header_cell",
+                        "items": [{"text":{"id":11529215046069339334,"text":"Price"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069363115,
+                        "kind": "header_cell",
+                        "items": [{"text":{"id":11529215046069355188,"text":"Action"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069442385,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069386896,"kind":"cell","items":[{"text":{"id":11529215046069378969,"text":"1001"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069402750,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069394823,"text":"Item 1 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046069418604,"kind":"cell","items":[{"text":{"id":11529215046069410677,"text":"$1.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069434458,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069426531,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1001/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068513728,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069458239,"kind":"cell","items":[{"text":{"id":11529215046069450312,"text":"1002"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068474093,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069466166,"text":"Item 2 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068489947,"kind":"cell","items":[{"text":{"id":11529215046068482020,"text":"$2.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068505801,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068497874,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1002/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068585071,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068529582,"kind":"cell","items":[{"text":{"id":11529215046068521655,"text":"1003"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068545436,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046068537509,"text":"Item 3 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068561290,"kind":"cell","items":[{"text":{"id":11529215046068553363,"text":"$3.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068577144,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068569217,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1003/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068656414,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068600925,"kind":"cell","items":[{"text":{"id":11529215046068592998,"text":"1004"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068616779,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046068608852,"text":"Item 4 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068632633,"kind":"cell","items":[{"text":{"id":11529215046068624706,"text":"$4.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068648487,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068640560,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1004/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068727757,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068672268,"kind":"cell","items":[{"text":{"id":11529215046068664341,"text":"1005"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068688122,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046068680195,"text":"Item 5 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068703976,"kind":"cell","items":[{"text":{"id":11529215046068696049,"text":"$5.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068719830,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068711903,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1005/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068799100,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068743611,"kind":"cell","items":[{"text":{"id":11529215046068735684,"text":"1006"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068759465,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046068751538,"text":"Item 6 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068775319,"kind":"cell","items":[{"text":{"id":11529215046068767392,"text":"$6.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068791173,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068783246,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1006/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068870443,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068814954,"kind":"cell","items":[{"text":{"id":11529215046068807027,"text":"1007"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068830808,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046068822881,"text":"Item 7 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068846662,"kind":"cell","items":[{"text":{"id":11529215046068838735,"text":"$7.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068862516,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068854589,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1007/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068941786,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068886297,"kind":"cell","items":[{"text":{"id":11529215046068878370,"text":"1008"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068902151,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046068894224,"text":"Item 8 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068918005,"kind":"cell","items":[{"text":{"id":11529215046068910078,"text":"$8.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068933859,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068925932,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1008/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069013129,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068957640,"kind":"cell","items":[{"text":{"id":11529215046068949713,"text":"1009"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068973494,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046068965567,"text":"Item 9 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068989348,"kind":"cell","items":[{"text":{"id":11529215046068981421,"text":"$9.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069005202,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068997275,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1009/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069084472,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069028983,"kind":"cell","items":[{"text":{"id":11529215046069021056,"text":"1010"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069044837,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069036910,"text":"Item 10 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046069060691,"kind":"cell","items":[{"text":{"id":11529215046069052764,"text":"$10.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069076545,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069068618,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1010/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069155815,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069100326,"kind":"cell","items":[{"text":{"id":11529215046069092399,"text":"1011"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069116180,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069108253,"text":"Item 11 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046069132034,"kind":"cell","items":[{"text":{"id":11529215046069124107,"text":"$11.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069147888,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069139961,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1011/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069227158,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069171669,"kind":"cell","items":[{"text":{"id":11529215046069163742,"text":"1012"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069187523,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069179596,"text":"Item 12 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046069203377,"kind":"cell","items":[{"text":{"id":11529215046069195450,"text":"$12.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069219231,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069211304,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1012/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069298501,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069243012,"kind":"cell","items":[{"text":{"id":11529215046069235085,"text":"1013"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069258866,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069250939,"text":"Item 13 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046069274720,"kind":"cell","items":[{"text":{"id":11529215046069266793,"text":"$13.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069290574,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069282647,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1013/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069369844,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069314355,"kind":"cell","items":[{"text":{"id":11529215046069306428,"text":"1014"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069330209,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069322282,"text":"Item 14 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046069346063,"kind":"cell","items":[{"text":{"id":11529215046069338136,"text":"$14.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069361917,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069353990,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1014/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069441187,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069385698,"kind":"cell","items":[{"text":{"id":11529215046069377771,"text":"1015"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069401552,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069393625,"text":"Item 15 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046069417406,"kind":"cell","items":[{"text":{"id":11529215046069409479,"text":"$15.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069433260,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069425333,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1015/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068512530,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069457041,"kind":"cell","items":[{"text":{"id":11529215046069449114,"text":"1016"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068472895,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069464968,"text":"Item 16 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068488749,"kind":"cell","items":[{"text":{"id":11529215046068480822,"text":"$16.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068504603,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068496676,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1016/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068583873,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068528384,"kind":"cell","items":[{"text":{"id":11529215046068520457,"text":"1017"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068544238,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046068536311,"text":"Item 17 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068560092,"kind":"cell","items":[{"text":{"id":11529215046068552165,"text":"$17.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068575946,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068568019,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1017/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068655216,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068599727,"kind":"cell","items":[{"text":{"id":11529215046068591800,"text":"1018"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068615581,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046068607654,"text":"Item 18 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068631435,"kind":"cell","items":[{"text":{"id":11529215046068623508,"text":"$18.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068647289,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068639362,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1018/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068726559,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068671070,"kind":"cell","items":[{"text":{"id":11529215046068663143,"text":"1019"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068686924,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046068678997,"text":"Item 19 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068702778,"kind":"cell","items":[{"text":{"id":11529215046068694851,"text":"$19.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068718632,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068710705,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1019/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068797902,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068742413,"kind":"cell","items":[{"text":{"id":11529215046068734486,"text":"1020"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068758267,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046068750340,"text":"Item 20 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068774121,"kind":"cell","items":[{"text":{"id":11529215046068766194,"text":"$20.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068789975,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068782048,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1020/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068869245,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068813756,"kind":"cell","items":[{"text":{"id":11529215046068805829,"text":"1021"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068829610,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046068821683,"text":"Item 21 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068845464,"kind":"cell","items":[{"text":{"id":11529215046068837537,"text":"$21.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068861318,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068853391,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1021/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068940588,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068885099,"kind":"cell","items":[{"text":{"id":11529215046068877172,"text":"1022"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068900953,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046068893026,"text":"Item 22 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068916807,"kind":"cell","items":[{"text":{"id":11529215046068908880,"text":"$22.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068932661,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068924734,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1022/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069011931,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068956442,"kind":"cell","items":[{"text":{"id":11529215046068948515,"text":"1023"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068972296,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046068964369,"text":"Item 23 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068988150,"kind":"cell","items":[{"text":{"id":11529215046068980223,"text":"$23.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069004004,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068996077,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1023/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069083274,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069027785,"kind":"cell","items":[{"text":{"id":11529215046069019858,"text":"1024"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069043639,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069035712,"text":"Item 24 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046069059493,"kind":"cell","items":[{"text":{"id":11529215046069051566,"text":"$24.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069075347,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069067420,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1024/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069154617,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069099128,"kind":"cell","items":[{"text":{"id":11529215046069091201,"text":"1025"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069114982,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069107055,"text":"Item 25 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046069130836,"kind":"cell","items":[{"text":{"id":11529215046069122909,"text":"$25.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069146690,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069138763,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1025/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069225960,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069170471,"kind":"cell","items":[{"text":{"id":11529215046069162544,"text":"1026"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069186325,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069178398,"text":"Item 26 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046069202179,"kind":"cell","items":[{"text":{"id":11529215046069194252,"text":"$26.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069218033,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069210106,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1026/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069297303,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069241814,"kind":"cell","items":[{"text":{"id":11529215046069233887,"text":"1027"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069257668,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069249741,"text":"Item 27 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046069273522,"kind":"cell","items":[{"text":{"id":11529215046069265595,"text":"$27.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069289376,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069281449,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1027/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069368646,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069313157,"kind":"cell","items":[{"text":{"id":11529215046069305230,"text":"1028"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069329011,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069321084,"text":"Item 28 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046069344865,"kind":"cell","items":[{"text":{"id":11529215046069336938,"text":"$28.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069360719,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069352792,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1028/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069439989,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069384500,"kind":"cell","items":[{"text":{"id":11529215046069376573,"text":"1029"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069400354,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069392427,"text":"Item 29 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046069416208,"kind":"cell","items":[{"text":{"id":11529215046069408281,"text":"$29.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069432062,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069424135,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1029/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068511332,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069455843,"kind":"cell","items":[{"text":{"id":11529215046069447916,"text":"1030"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068471697,
+                        "kind": "cell",
+                        "items": [{"text":{"id":11529215046069463770,"text":"Item 30 (spring bin)"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {"id":11529215046068487551,"kind":"cell","items":[{"text":{"id":11529215046068479624,"text":"$30.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068503405,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068495478,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1030/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":11529215046068535113,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [
+      {"id":11529215046069426531,"role":"link","name":"Edit"},
+      {"id":11529215046068497874,"role":"link","name":"Edit"},
+      {"id":11529215046068569217,"role":"link","name":"Edit"},
+      {"id":11529215046068640560,"role":"link","name":"Edit"},
+      {"id":11529215046068711903,"role":"link","name":"Edit"},
+      {"id":11529215046068783246,"role":"link","name":"Edit"},
+      {"id":11529215046068854589,"role":"link","name":"Edit"},
+      {"id":11529215046068925932,"role":"link","name":"Edit"},
+      {"id":11529215046068997275,"role":"link","name":"Edit"},
+      {"id":11529215046069068618,"role":"link","name":"Edit"},
+      {"id":11529215046069139961,"role":"link","name":"Edit"},
+      {"id":11529215046069211304,"role":"link","name":"Edit"},
+      {"id":11529215046069282647,"role":"link","name":"Edit"},
+      {"id":11529215046069353990,"role":"link","name":"Edit"},
+      {"id":11529215046069425333,"role":"link","name":"Edit"},
+      {"id":11529215046068496676,"role":"link","name":"Edit"},
+      {"id":11529215046068568019,"role":"link","name":"Edit"},
+      {"id":11529215046068639362,"role":"link","name":"Edit"},
+      {"id":11529215046068710705,"role":"link","name":"Edit"},
+      {"id":11529215046068782048,"role":"link","name":"Edit"},
+      {"id":11529215046068853391,"role":"link","name":"Edit"},
+      {"id":11529215046068924734,"role":"link","name":"Edit"},
+      {"id":11529215046068996077,"role":"link","name":"Edit"},
+      {"id":11529215046069067420,"role":"link","name":"Edit"},
+      {"id":11529215046069138763,"role":"link","name":"Edit"},
+      {"id":11529215046069210106,"role":"link","name":"Edit"},
+      {"id":11529215046069281449,"role":"link","name":"Edit"},
+      {"id":11529215046069352792,"role":"link","name":"Edit"},
+      {"id":11529215046069424135,"role":"link","name":"Edit"},
+      {"id":11529215046068495478,"role":"link","name":"Edit"}
+    ],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

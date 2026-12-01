@@ -1,0 +1,4 @@
+page "Frame" https://fixture.test/page
+frame "Remote title":
+  Read one part.
+-- 2 lines, 39 chars, all shown

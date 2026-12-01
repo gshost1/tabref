@@ -1,0 +1,1487 @@
+{
+  "command": "see --rows",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "http://127.0.0.1:PORT/table",
+    "title": "Items",
+    "body": {
+      "id": 11529215046069260064,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 11529215046069016723,
+            "kind": {"heading":1},
+            "items": [{"text":{"id":11529215046069008796,"text":"Items"}}],
+            "key": null,
+            "label": null,
+            "stable": {"key":"sk1:https://fixture.test/*:heading:Items","ambiguous":false}
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046069032577,
+            "kind": "paragraph",
+            "items": [{"text":{"id":11529215046069024650,"text":"30 records found"}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046069252137,
+            "kind": "table",
+            "items": [
+              {
+                "block": {
+                  "id": 11529215046069103920,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 11529215046069048431,
+                        "kind": "header_cell",
+                        "items": [{"text":{"id":11529215046069040504,"text":"ID"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069064285,
+                        "kind": "header_cell",
+                        "items": [{"text":{"id":11529215046069056358,"text":"Name"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069080139,
+                        "kind": "header_cell",
+                        "items": [{"text":{"id":11529215046069072212,"text":"Price"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069095993,
+                        "kind": "header_cell",
+                        "items": [{"text":{"id":11529215046069088066,"text":"Action"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069175263,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069119774,"kind":"cell","items":[{"text":{"id":11529215046069111847,"text":"1001"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069135628,"kind":"cell","items":[{"text":{"id":11529215046069127701,"text":"Item 1"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069151482,"kind":"cell","items":[{"text":{"id":11529215046069143555,"text":"$1.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069167336,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069159409,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1001/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069246606,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069191117,"kind":"cell","items":[{"text":{"id":11529215046069183190,"text":"1002"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069206971,"kind":"cell","items":[{"text":{"id":11529215046069199044,"text":"Item 2"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069222825,"kind":"cell","items":[{"text":{"id":11529215046069214898,"text":"$2.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069238679,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069230752,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1002/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069317949,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069262460,"kind":"cell","items":[{"text":{"id":11529215046069254533,"text":"1003"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069278314,"kind":"cell","items":[{"text":{"id":11529215046069270387,"text":"Item 3"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069294168,"kind":"cell","items":[{"text":{"id":11529215046069286241,"text":"$3.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069310022,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069302095,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1003/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069389292,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069333803,"kind":"cell","items":[{"text":{"id":11529215046069325876,"text":"1004"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069349657,"kind":"cell","items":[{"text":{"id":11529215046069341730,"text":"Item 4"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069365511,"kind":"cell","items":[{"text":{"id":11529215046069357584,"text":"$4.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069381365,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069373438,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1004/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069460635,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069405146,"kind":"cell","items":[{"text":{"id":11529215046069397219,"text":"1005"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069421000,"kind":"cell","items":[{"text":{"id":11529215046069413073,"text":"Item 5"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069436854,"kind":"cell","items":[{"text":{"id":11529215046069428927,"text":"$5.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069452708,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069444781,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1005/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068531978,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068476489,"kind":"cell","items":[{"text":{"id":11529215046069468562,"text":"1006"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068492343,"kind":"cell","items":[{"text":{"id":11529215046068484416,"text":"Item 6"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068508197,"kind":"cell","items":[{"text":{"id":11529215046068500270,"text":"$6.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068524051,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068516124,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1006/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068603321,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068547832,"kind":"cell","items":[{"text":{"id":11529215046068539905,"text":"1007"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068563686,"kind":"cell","items":[{"text":{"id":11529215046068555759,"text":"Item 7"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068579540,"kind":"cell","items":[{"text":{"id":11529215046068571613,"text":"$7.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068595394,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068587467,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1007/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068674664,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068619175,"kind":"cell","items":[{"text":{"id":11529215046068611248,"text":"1008"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068635029,"kind":"cell","items":[{"text":{"id":11529215046068627102,"text":"Item 8"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068650883,"kind":"cell","items":[{"text":{"id":11529215046068642956,"text":"$8.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068666737,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068658810,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1008/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068746007,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068690518,"kind":"cell","items":[{"text":{"id":11529215046068682591,"text":"1009"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068706372,"kind":"cell","items":[{"text":{"id":11529215046068698445,"text":"Item 9"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068722226,"kind":"cell","items":[{"text":{"id":11529215046068714299,"text":"$9.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068738080,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068730153,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1009/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068817350,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068761861,"kind":"cell","items":[{"text":{"id":11529215046068753934,"text":"1010"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068777715,"kind":"cell","items":[{"text":{"id":11529215046068769788,"text":"Item 10"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068793569,"kind":"cell","items":[{"text":{"id":11529215046068785642,"text":"$10.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068809423,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068801496,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1010/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068888693,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068833204,"kind":"cell","items":[{"text":{"id":11529215046068825277,"text":"1011"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068849058,"kind":"cell","items":[{"text":{"id":11529215046068841131,"text":"Item 11"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068864912,"kind":"cell","items":[{"text":{"id":11529215046068856985,"text":"$11.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068880766,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068872839,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1011/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068960036,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068904547,"kind":"cell","items":[{"text":{"id":11529215046068896620,"text":"1012"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068920401,"kind":"cell","items":[{"text":{"id":11529215046068912474,"text":"Item 12"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068936255,"kind":"cell","items":[{"text":{"id":11529215046068928328,"text":"$12.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068952109,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068944182,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1012/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069031379,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068975890,"kind":"cell","items":[{"text":{"id":11529215046068967963,"text":"1013"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068991744,"kind":"cell","items":[{"text":{"id":11529215046068983817,"text":"Item 13"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069007598,"kind":"cell","items":[{"text":{"id":11529215046068999671,"text":"$13.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069023452,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069015525,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1013/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069102722,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069047233,"kind":"cell","items":[{"text":{"id":11529215046069039306,"text":"1014"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069063087,"kind":"cell","items":[{"text":{"id":11529215046069055160,"text":"Item 14"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069078941,"kind":"cell","items":[{"text":{"id":11529215046069071014,"text":"$14.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069094795,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069086868,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1014/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069174065,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069118576,"kind":"cell","items":[{"text":{"id":11529215046069110649,"text":"1015"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069134430,"kind":"cell","items":[{"text":{"id":11529215046069126503,"text":"Item 15"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069150284,"kind":"cell","items":[{"text":{"id":11529215046069142357,"text":"$15.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069166138,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069158211,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1015/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069245408,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069189919,"kind":"cell","items":[{"text":{"id":11529215046069181992,"text":"1016"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069205773,"kind":"cell","items":[{"text":{"id":11529215046069197846,"text":"Item 16"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069221627,"kind":"cell","items":[{"text":{"id":11529215046069213700,"text":"$16.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069237481,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069229554,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1016/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069316751,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069261262,"kind":"cell","items":[{"text":{"id":11529215046069253335,"text":"1017"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069277116,"kind":"cell","items":[{"text":{"id":11529215046069269189,"text":"Item 17"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069292970,"kind":"cell","items":[{"text":{"id":11529215046069285043,"text":"$17.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069308824,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069300897,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1017/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069388094,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069332605,"kind":"cell","items":[{"text":{"id":11529215046069324678,"text":"1018"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069348459,"kind":"cell","items":[{"text":{"id":11529215046069340532,"text":"Item 18"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069364313,"kind":"cell","items":[{"text":{"id":11529215046069356386,"text":"$18.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069380167,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069372240,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1018/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069459437,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069403948,"kind":"cell","items":[{"text":{"id":11529215046069396021,"text":"1019"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069419802,"kind":"cell","items":[{"text":{"id":11529215046069411875,"text":"Item 19"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069435656,"kind":"cell","items":[{"text":{"id":11529215046069427729,"text":"$19.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069451510,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069443583,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1019/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068530780,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068475291,"kind":"cell","items":[{"text":{"id":11529215046069467364,"text":"1020"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068491145,"kind":"cell","items":[{"text":{"id":11529215046068483218,"text":"Item 20"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068506999,"kind":"cell","items":[{"text":{"id":11529215046068499072,"text":"$20.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068522853,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068514926,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1020/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068602123,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068546634,"kind":"cell","items":[{"text":{"id":11529215046068538707,"text":"1021"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068562488,"kind":"cell","items":[{"text":{"id":11529215046068554561,"text":"Item 21"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068578342,"kind":"cell","items":[{"text":{"id":11529215046068570415,"text":"$21.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068594196,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068586269,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1021/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068673466,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068617977,"kind":"cell","items":[{"text":{"id":11529215046068610050,"text":"1022"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068633831,"kind":"cell","items":[{"text":{"id":11529215046068625904,"text":"Item 22"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068649685,"kind":"cell","items":[{"text":{"id":11529215046068641758,"text":"$22.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068665539,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068657612,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1022/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068744809,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068689320,"kind":"cell","items":[{"text":{"id":11529215046068681393,"text":"1023"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068705174,"kind":"cell","items":[{"text":{"id":11529215046068697247,"text":"Item 23"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068721028,"kind":"cell","items":[{"text":{"id":11529215046068713101,"text":"$23.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068736882,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068728955,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1023/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068816152,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068760663,"kind":"cell","items":[{"text":{"id":11529215046068752736,"text":"1024"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068776517,"kind":"cell","items":[{"text":{"id":11529215046068768590,"text":"Item 24"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068792371,"kind":"cell","items":[{"text":{"id":11529215046068784444,"text":"$24.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068808225,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068800298,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1024/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068887495,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068832006,"kind":"cell","items":[{"text":{"id":11529215046068824079,"text":"1025"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068847860,"kind":"cell","items":[{"text":{"id":11529215046068839933,"text":"Item 25"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068863714,"kind":"cell","items":[{"text":{"id":11529215046068855787,"text":"$25.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068879568,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068871641,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1025/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068958838,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068903349,"kind":"cell","items":[{"text":{"id":11529215046068895422,"text":"1026"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068919203,"kind":"cell","items":[{"text":{"id":11529215046068911276,"text":"Item 26"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068935057,"kind":"cell","items":[{"text":{"id":11529215046068927130,"text":"$26.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046068950911,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046068942984,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1026/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069030181,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046068974692,"kind":"cell","items":[{"text":{"id":11529215046068966765,"text":"1027"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046068990546,"kind":"cell","items":[{"text":{"id":11529215046068982619,"text":"Item 27"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069006400,"kind":"cell","items":[{"text":{"id":11529215046068998473,"text":"$27.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069022254,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069014327,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1027/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069101524,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069046035,"kind":"cell","items":[{"text":{"id":11529215046069038108,"text":"1028"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069061889,"kind":"cell","items":[{"text":{"id":11529215046069053962,"text":"Item 28"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069077743,"kind":"cell","items":[{"text":{"id":11529215046069069816,"text":"$28.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069093597,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069085670,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1028/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069172867,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069117378,"kind":"cell","items":[{"text":{"id":11529215046069109451,"text":"1029"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069133232,"kind":"cell","items":[{"text":{"id":11529215046069125305,"text":"Item 29"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069149086,"kind":"cell","items":[{"text":{"id":11529215046069141159,"text":"$29.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069164940,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069157013,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1029/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069244210,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {"id":11529215046069188721,"kind":"cell","items":[{"text":{"id":11529215046069180794,"text":"1030"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069204575,"kind":"cell","items":[{"text":{"id":11529215046069196648,"text":"Item 30"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {"id":11529215046069220429,"kind":"cell","items":[{"text":{"id":11529215046069212502,"text":"$30.00"}}],"key":null,"label":null,"stable":null}
+                    },
+                    {
+                      "block": {
+                        "id": 11529215046069236283,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "control": {
+                              "id": 11529215046069228356,
+                              "stable": {"key":"sk1:https://fixture.test/*:link:Edit","ambiguous":false},
+                              "role": "link",
+                              "name": "Edit",
+                              "href": "/item/1030/edit",
+                              "value": null,
+                              "states": [],
+                              "options": [],
+                              "clickable": true,
+                              "addressable": true
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":11529215046069267991,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [
+      {"id":11529215046069159409,"role":"link","name":"Edit"},
+      {"id":11529215046069230752,"role":"link","name":"Edit"},
+      {"id":11529215046069302095,"role":"link","name":"Edit"},
+      {"id":11529215046069373438,"role":"link","name":"Edit"},
+      {"id":11529215046069444781,"role":"link","name":"Edit"},
+      {"id":11529215046068516124,"role":"link","name":"Edit"},
+      {"id":11529215046068587467,"role":"link","name":"Edit"},
+      {"id":11529215046068658810,"role":"link","name":"Edit"},
+      {"id":11529215046068730153,"role":"link","name":"Edit"},
+      {"id":11529215046068801496,"role":"link","name":"Edit"},
+      {"id":11529215046068872839,"role":"link","name":"Edit"},
+      {"id":11529215046068944182,"role":"link","name":"Edit"},
+      {"id":11529215046069015525,"role":"link","name":"Edit"},
+      {"id":11529215046069086868,"role":"link","name":"Edit"},
+      {"id":11529215046069158211,"role":"link","name":"Edit"},
+      {"id":11529215046069229554,"role":"link","name":"Edit"},
+      {"id":11529215046069300897,"role":"link","name":"Edit"},
+      {"id":11529215046069372240,"role":"link","name":"Edit"},
+      {"id":11529215046069443583,"role":"link","name":"Edit"},
+      {"id":11529215046068514926,"role":"link","name":"Edit"},
+      {"id":11529215046068586269,"role":"link","name":"Edit"},
+      {"id":11529215046068657612,"role":"link","name":"Edit"},
+      {"id":11529215046068728955,"role":"link","name":"Edit"},
+      {"id":11529215046068800298,"role":"link","name":"Edit"},
+      {"id":11529215046068871641,"role":"link","name":"Edit"},
+      {"id":11529215046068942984,"role":"link","name":"Edit"},
+      {"id":11529215046069014327,"role":"link","name":"Edit"},
+      {"id":11529215046069085670,"role":"link","name":"Edit"},
+      {"id":11529215046069157013,"role":"link","name":"Edit"},
+      {"id":11529215046069228356,"role":"link","name":"Edit"}
+    ],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {"rows":{"first":21,"last":null}}
+}

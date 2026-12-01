@@ -1,0 +1,52 @@
+{
+  "command": "see e3",
+  "session": {"next":4,"refs":{"tab-1":{"11529215046068613185":1,"11529215046068621112":3}},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Root",
+    "body": {
+      "id": 11529215046068629039,
+      "kind": "generic",
+      "items": [
+        {
+          "control": {
+            "id": 11529215046068613185,
+            "stable": {"key":"sk1:https://fixture.test/*:button:Excluded","ambiguous":false},
+            "role": "button",
+            "name": "Excluded",
+            "href": null,
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        },
+        {
+          "control": {
+            "id": 11529215046068621112,
+            "stable": {"key":"sk1:https://fixture.test/*:button:Selected","ambiguous":false},
+            "role": "button",
+            "name": "Selected",
+            "href": null,
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":11529215046068636966,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [{"id":11529215046068613185,"role":"button","name":"Excluded"},{"id":11529215046068621112,"role":"button","name":"Selected"}],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

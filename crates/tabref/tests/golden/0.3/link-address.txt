@@ -1,0 +1,4 @@
+page "Links" https://fixture.test/page
+[e7 glint -> /w/glint]
+[e8 offsite -> other.test/w/glint]
+-- 2 lines, 58 chars, all shown
