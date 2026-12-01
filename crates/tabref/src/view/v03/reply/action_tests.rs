@@ -3,6 +3,57 @@
 use super::*;
 
 #[test]
+fn navigation_labels_untitled_pages_and_keeps_the_reload_suffix() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../tests/golden/0.3/reply/b6-navigate.json"
+    ))
+    .unwrap();
+    let action = serde_json::from_value(fixture["action"].clone()).unwrap();
+    let outcome = serde_json::from_value(fixture["outcome"].clone()).unwrap();
+    let mut look: Look = serde_json::from_value(fixture["look"].clone()).unwrap();
+    let url = "https://fixture.test/cart?token=se%20cret";
+    look.model.url = url.to_owned();
+    for (title, url_before, expected) in [
+        ("", "https://fixture.test/start", "(untitled)"),
+        (url, "https://fixture.test/start", "(untitled)"),
+        (
+            "https://fixture.test/cart?token=se cret",
+            "https://fixture.test/start",
+            "(untitled)",
+        ),
+        (url, url, "(untitled); page reloaded"),
+        ("Cart", "https://fixture.test/start", "\"Cart\""),
+    ] {
+        look.model.title = title.to_owned();
+        let input = ActionReply {
+            action: &action,
+            outcome: &outcome,
+            look: &look,
+            before: None,
+            url_before,
+            cursor: None,
+            since_cursor: None,
+            notes: &[],
+            new_tab: None,
+            downloads: &BTreeMap::new(),
+        };
+        let mut refs = RefBook::memory(&look.model.tab, 1, Default::default());
+        let reply = render_action(&input, &mut refs);
+        let navigation = format!("-> /cart?token=REDACTED {expected}");
+        assert!(
+            reply.text.lines().any(|line| line == navigation),
+            "{}",
+            reply.text
+        );
+        assert!(
+            reply.digest.ends_with(&format!("; {navigation}")),
+            "{}",
+            reply.digest
+        );
+    }
+}
+
+#[test]
 fn missing_after_look_keeps_the_receipt_without_a_view_or_cursor_update() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../tests/golden/0.3/reply/a75-since-gone.json"
