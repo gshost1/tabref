@@ -79,9 +79,13 @@ mod tests {
         assert_eq!(redact_url(url), url);
         assert_eq!(redact_url(&format!("{url}#section")), url);
         assert_eq!(redact_url("/page?"), "/page?");
+    }
+
+    #[test]
+    fn conservatively_redacts_opaque_url_payloads_without_the_fragment() {
         assert_eq!(
             redact_url("data:text/plain,marker://a@b#section"),
-            "data:text/plain,marker://a@b"
+            "data:text/plain,marker://REDACTED@b"
         );
     }
 }

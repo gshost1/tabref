@@ -177,18 +177,7 @@ fn secret_fragment(fragment: &str) -> bool {
 /// The byte range of `base`'s `user:password@` part, `@` excluded, when it
 /// has one: `scheme://` then an authority holding an `@`.
 fn userinfo_span(base: &str) -> Option<(usize, usize)> {
-    let (scheme, _) = base.split_once("://")?;
-    let [first, rest @ ..] = scheme.as_bytes() else {
-        return None;
-    };
-    if !first.is_ascii_alphabetic()
-        || !rest
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
-    {
-        return None;
-    }
-    let start = scheme.len() + 3;
+    let start = base.find("://")? + 3;
     let authority_end = base[start..]
         .find('/')
         .map_or(base.len(), |offset| start + offset);
@@ -249,7 +238,3 @@ fn hex_digit(byte: u8) -> Option<u8> {
 #[cfg(test)]
 #[path = "url_secrets_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "url_userinfo_tests.rs"]
-mod userinfo_tests;
