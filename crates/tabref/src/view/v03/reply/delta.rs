@@ -50,7 +50,15 @@ pub(crate) fn render_delta(delta: Delta<'_>, refs: &mut RefBook) -> RenderedUpda
     let reason = match changes {
         _ if delta.cursor.is_none() => Some(FullReason::FirstLook),
         Some(Since::Gone) => Some(FullReason::PageChanged),
-        Some(Since::Changes(changes)) if changes.navigated => Some(FullReason::PageChanged),
+        Some(Since::Changes(changes))
+            if changes.navigated
+                || delta
+                    .cursor
+                    .is_some_and(|cursor| changes.from != cursor.version)
+                || changes.to != model.version =>
+        {
+            Some(FullReason::PageChanged)
+        }
         Some(Since::Changes(changes)) if changes.overflow => Some(FullReason::TooManyChanges),
         Some(Since::Changes(_)) => None,
         None => Some(FullReason::FirstLook),
@@ -95,11 +103,9 @@ pub(crate) fn render_delta(delta: Delta<'_>, refs: &mut RefBook) -> RenderedUpda
     shown.ids.retain(|id| ids.contains_key(id));
     let mut seen = HashSet::new();
     shown.ids.retain(|id| seen.insert(*id));
-    for cut in &mut shown.cuts {
-        cut.ids
-            .retain(|id| ids.contains_key(id) && !seen.contains(id));
-    }
-    shown.cuts.retain(|cut| !cut.ids.is_empty());
+    shown
+        .cuts
+        .retain(|cut| ids.contains_key(&cut.first) && ids.contains_key(&cut.last));
     RenderedUpdate {
         lines: text,
         cursor: Cursor {

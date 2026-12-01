@@ -1,0 +1,2 @@
+error snapshot_not_found: Snapshot 'missing' not found; try tabref see --find Save or tabref see --png
+hint: Run 'tabref see' and use a ref it prints; then tabref do click e5, tabref tabs 2, tabref see --text, or tabref tabs --close

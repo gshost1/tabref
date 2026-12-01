@@ -31,6 +31,7 @@ pub(crate) struct CallerState {
     pub(crate) cursors: BTreeMap<String, Cursor>,
     pub(crate) notes: Vec<String>,
     last_used: usize,
+    tabs_by_use: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -47,6 +48,19 @@ impl CallerStore {
         self.update(caller, |state| (state.clone(), false))
     }
 
+    pub(crate) fn read_for_tab(
+        &self,
+        caller: &CallerId,
+        tab: &str,
+    ) -> Result<CallerState, AppError> {
+        self.update(caller, |state| {
+            if state.cursors.contains_key(tab) {
+                state.touch_tab(tab);
+            }
+            (state.clone(), false)
+        })
+    }
+
     pub(crate) fn commit_after_success(
         &self,
         caller: &CallerId,
@@ -59,6 +73,7 @@ impl CallerStore {
                 return (false, false);
             }
             state.cursors.insert(tab.to_owned(), after);
+            state.touch_tab(tab);
             (true, true)
         })
     }
@@ -68,9 +83,13 @@ impl CallerStore {
         caller: &CallerId,
         step: NoteStep,
     ) -> Result<Result<NoteReceipt, NoteTooLong>, AppError> {
+        if step == NoteStep::Clear && !self.store.base_dir().join(STATE).try_exists()? {
+            return Ok(step.apply(&mut Vec::new()));
+        }
         self.update(caller, |state| {
+            let had_notes = !state.notes.is_empty();
             let result = step.apply(&mut state.notes);
-            let changed = result.is_ok();
+            let changed = result.is_ok() && (had_notes || !state.notes.is_empty());
             (result, changed)
         })
     }
@@ -111,27 +130,58 @@ impl CallerStore {
             if present || changed {
                 ordered.push((caller.0.clone(), state));
             }
-            let retain_from = ordered.len().saturating_sub(MAX_CALLERS);
-            let states: BTreeMap<_, _> = ordered
-                .into_iter()
-                .skip(retain_from)
-                .enumerate()
-                .map(|(rank, (id, mut state))| {
-                    state.last_used = rank;
-                    (id, state)
-                })
-                .collect();
-            let bytes = serde_json::to_vec(&states)?;
-            if bytes.len() as u64 > MAX_STATE_BYTES {
-                return Err(std::io::Error::new(
-                    ErrorKind::InvalidData,
-                    "caller state exceeds size limit",
-                )
-                .into());
-            }
+            let bytes = fit_state(ordered, MAX_STATE_BYTES)?;
             write_atomic(&self.store.base_dir().join(STATE), &bytes)?;
         }
         Ok(result)
+    }
+}
+
+impl CallerState {
+    fn touch_tab(&mut self, tab: &str) {
+        self.tabs_by_use.retain(|id| id != tab);
+        self.tabs_by_use.push(tab.to_owned());
+    }
+
+    fn evict_tab(&mut self) -> bool {
+        let Some(tab) = self
+            .cursors
+            .keys()
+            .find(|tab| !self.tabs_by_use.contains(tab))
+            .or_else(|| self.tabs_by_use.first())
+            .cloned()
+        else {
+            return false;
+        };
+        self.cursors.remove(&tab);
+        self.tabs_by_use.retain(|id| id != &tab);
+        true
+    }
+}
+
+fn fit_state(mut ordered: Vec<(String, CallerState)>, limit: u64) -> Result<Vec<u8>, AppError> {
+    let excess = ordered.len().saturating_sub(MAX_CALLERS);
+    ordered.drain(..excess);
+    for (rank, (_, state)) in ordered.iter_mut().enumerate() {
+        state.last_used = rank;
+    }
+    loop {
+        let bytes = serde_json::to_vec(
+            &ordered
+                .iter()
+                .map(|(id, state)| (id, state))
+                .collect::<BTreeMap<_, _>>(),
+        )?;
+        if bytes.len() as u64 <= limit || ordered.is_empty() {
+            return Ok(bytes);
+        }
+        if ordered.len() > 1
+            || ordered
+                .first_mut()
+                .is_some_and(|(_, state)| !state.evict_tab())
+        {
+            ordered.remove(0);
+        }
     }
 }
 

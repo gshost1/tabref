@@ -17,15 +17,13 @@
         "ids": [],
         "cuts": [
           {
-            "ids": [
-              2140193048
-            ],
+            "first": 2140193048,
+            "last": 2140193048,
             "command": "tabref see --rows 21-"
           },
           {
-            "ids": [
-              1228872321
-            ],
+            "first": 1228872321,
+            "last": 1228872321,
             "command": "tabref see --all"
           }
         ]

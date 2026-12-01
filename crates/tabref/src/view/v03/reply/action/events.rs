@@ -88,13 +88,13 @@ pub(super) fn events(
                         plain(answer)
                     }
                     serde_json::Value::String(answer) => {
-                        format!("answered {}", quote_label(answer))
+                        format!("answered {}", quote_label(answer).text)
                     }
                     serde_json::Value::Bool(true) => "accepted".to_owned(),
                     serde_json::Value::Bool(false) => "dismissed".to_owned(),
                     _ => continue,
                 };
-                let line = format!("dialog {kind} {} {answer}", quote_label(message));
+                let line = format!("dialog {kind} {} {answer}", quote_label(message).text);
                 if let Some(&index) = dialogs.get(&line) {
                     if let EventLine::Event(_, count) = &mut lines[index] {
                         *count += 1;
@@ -114,18 +114,18 @@ pub(super) fn events(
                 let Some(display) = downloads.get(id) else {
                     continue;
                 };
-                let name = plain(&display.filename);
+                let name = page_text(&display.filename);
                 match (state.as_str(), path, display.cancel_reason.as_deref()) {
                     ("completed", Some(path), _) => format!(
                         "download {name} {} saved: {}",
                         bytes_text(*bytes),
-                        plain(path)
+                        page_text(path)
                     ),
                     ("canceled" | "cancelled", _, Some(reason)) => {
-                        format!("download {name} canceled ({})", plain(reason))
+                        format!("download {name} canceled ({})", page_text(reason))
                     }
                     _ => match &display.legacy_line {
-                        Some(line) => plain(line),
+                        Some(line) => page_text(line),
                         None => continue,
                     },
                 }
@@ -167,6 +167,10 @@ pub(super) fn events(
         result.push(format!("… {more} more {noun}"));
     }
     result
+}
+
+fn page_text(text: &str) -> String {
+    escape_brackets(&plain(text))
 }
 
 fn bytes_text(bytes: u64) -> String {

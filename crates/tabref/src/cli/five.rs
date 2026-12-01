@@ -178,8 +178,11 @@ pub(super) fn command(command: ClapCommand) -> ClapCommand {
                 .arg(clap::Arg::new("args").num_args(0..).value_name("ARGS"))
                 .render_usage();
             sub.display_order(3)
-                .override_usage(usage.to_string().trim_start_matches("Usage: ").to_owned())
-                .after_help(format!("Step verbs: {}", STEP_VERBS.join(", ")))
+                .override_usage(format!(
+                    "{}\n       tabref do <<'EOF'",
+                    usage.to_string().trim_start_matches("Usage: ")
+                ))
+                .after_help(format!("Step verbs: {}, note", STEP_VERBS.join(", ")))
         })
         .mut_subcommand("js", |sub| sub.display_order(4))
         .mut_subcommand("tabs", |sub| Tabs::augment_args(sub).display_order(5));

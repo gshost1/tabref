@@ -1,17 +1,16 @@
 use std::collections::{HashMap, HashSet};
 
-use tabref_core::contract::{
-    Block, BlockKind, Change, ChangeSet, Item, NodeId, PageModel, redact_url,
-};
+use tabref_core::contract::{Block, Change, ChangeSet, Item, NodeId, PageModel, redact_url};
 
 use super::super::super::RefBook;
-use super::super::super::body::Layout;
 use super::super::super::metadata::{frames_line, truncation_line};
 use super::super::super::tokens::short_address;
-use super::super::super::view::{RowWindow, ViewOptions, fit};
 use super::super::Cursor;
+use super::super::cursor::document_order;
+use super::super::page_text::secure;
 use super::{Delta, Kind, Line};
 
+mod blocks;
 mod format;
 mod moves;
 
@@ -70,6 +69,8 @@ pub(super) struct RecordContext<'a> {
     skipped: HashSet<usize>,
     moves: HashMap<NodeId, Vec<usize>>,
     refs: &'a mut RefBook,
+    order: HashMap<NodeId, usize>,
+    old_order: HashMap<NodeId, usize>,
 }
 
 impl<'a> RecordContext<'a> {
@@ -91,6 +92,13 @@ impl<'a> RecordContext<'a> {
             }
         }
         refs.select_tab(&model.tab);
+        let positions = |model: &PageModel| {
+            document_order(model)
+                .into_iter()
+                .enumerate()
+                .map(|(i, id)| (id, i))
+                .collect()
+        };
         Self {
             model,
             before: delta.before,
@@ -101,6 +109,8 @@ impl<'a> RecordContext<'a> {
             skipped,
             moves,
             refs,
+            order: positions(model),
+            old_order: delta.before.map(positions).unwrap_or_default(),
         }
     }
 
@@ -135,7 +145,20 @@ impl<'a> RecordContext<'a> {
             .iter()
             .enumerate()
             .find(|(_, region)| {
-                region.ids.contains(&id) || parent.is_some_and(|id| region.ids.contains(&id))
+                let in_cut = |order: &HashMap<NodeId, usize>, id| match (
+                    order.get(&region.first),
+                    order.get(&region.last),
+                    order.get(&id),
+                ) {
+                    (Some(first), Some(last), Some(index)) => first <= index && index <= last,
+                    _ => false,
+                };
+                let order = if self.old_order.contains_key(&id) {
+                    &self.old_order
+                } else {
+                    &self.order
+                };
+                in_cut(order, id) || parent.is_some_and(|parent| in_cut(order, parent))
             })
             .map(|(index, region)| (index, region.command.as_str()))
     }
@@ -151,7 +174,7 @@ impl<'a> RecordContext<'a> {
             Change::Added {
                 item: Item::Block(block),
                 ..
-            } => return Some(self.added_block(block)),
+            } => return self.added_block(block),
             Change::Added { parent, item, .. } => {
                 let prefix = in_block(
                     self.current.get(parent).and_then(|entry| entry.block),
@@ -194,7 +217,9 @@ impl<'a> RecordContext<'a> {
             }
             Change::Value { id, old, .. } => {
                 let current = self.current.get(id)?.item?;
-                let old = if matches!(current, Item::Control(control) if control.states.iter().any(|state| matches!(state.as_str(), "type=password" | "protected" | "secure")) && old.as_ref().is_some_and(|value| !value.is_empty()))
+                let old = if (matches!(current, Item::Control(control) if secure(control))
+                    || matches!(self.old.get(id).and_then(|entry| entry.item), Some(Item::Control(control)) if secure(control)))
+                    && old.as_ref().is_some_and(|value| !value.is_empty())
                 {
                     "••••"
                 } else {
@@ -327,49 +352,6 @@ impl<'a> RecordContext<'a> {
             ))
         }
     }
-
-    fn added_block(&mut self, block: &Block) -> Line {
-        let modal = modal(block);
-        let output = block_name(block);
-        let prefix = if modal { "opened " } else { "+ " };
-        let mut first = format!("{prefix}{output}:");
-        let options = ViewOptions {
-            full: modal,
-            rows: modal.then_some(RowWindow {
-                first: 1,
-                last: None,
-            }),
-            ..ViewOptions::default()
-        };
-        let mut layout = Layout::new(&options);
-        layout.children(block, 1);
-        let mut numbers = self.refs.numbering();
-        let fitted = fit(
-            &layout.lines,
-            &mut numbers,
-            &self.model.url,
-            if modal { usize::MAX } else { 12_000 },
-            "tabref see --all",
-        );
-        numbers.finish();
-        let mut ids = vec![block.id];
-        let inline_alert = matches!(&block.kind, BlockKind::Landmark(kind) if kind == "alert")
-            && block.label.is_none()
-            && fitted.lines.len() == 1;
-        for line in fitted.lines {
-            if inline_alert {
-                first.push(' ');
-                first.push_str(line.text.trim_start());
-            } else {
-                first.push('\n');
-                first.push_str(&line.text);
-            }
-            ids.extend(line.printed());
-        }
-        let mut line = Line::change(first, ids, 1, Kind::Added);
-        line.modal = modal;
-        line
-    }
 }
 
 fn in_block(block: Option<&Block>, model: &PageModel) -> String {
@@ -385,9 +367,9 @@ fn url_change(old: &str, new: &str) -> String {
     if let Some((document, fragment)) = new.split_once('#')
         && document == old_document
     {
-        return short_address(old, &format!("#{fragment}"));
+        return short_address(old, &format!("#{fragment}")).text;
     }
-    short_address(old, &redact_url(new))
+    short_address(old, &redact_url(new)).text
 }
 
 pub(super) fn opens_modal(record: &Change) -> bool {

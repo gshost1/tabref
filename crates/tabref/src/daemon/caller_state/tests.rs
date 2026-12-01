@@ -9,6 +9,70 @@ use tabref_core::contract::NodeId;
 use tabref_page::Word;
 
 #[test]
+fn fitting_state_evicts_older_callers_then_the_least_recently_used_tab() {
+    let store = store("fit");
+    let caller = CallerId("current".into());
+    let cursor = Cursor {
+        version: 2,
+        shown: Shown {
+            ids: vec![NodeId(100); 120],
+            cuts: vec![],
+        },
+    };
+    for tab in ["old", "recent"] {
+        assert!(
+            store
+                .commit_after_success(&caller, tab, None, cursor.clone())
+                .unwrap()
+        );
+    }
+    let state = store.read_for_tab(&caller, "old").unwrap();
+    let input = vec![
+        ("older".to_owned(), CallerState::default()),
+        (caller.0.clone(), state),
+    ];
+    let bytes = fit_state(input, 800).unwrap();
+    assert!(bytes.len() <= 800);
+    let states: BTreeMap<String, CallerState> = serde_json::from_slice(&bytes).unwrap();
+    assert!(!states.contains_key("older"));
+    assert_eq!(
+        states["current"].cursors.keys().collect::<Vec<_>>(),
+        ["old"]
+    );
+}
+
+#[test]
+fn clear_does_not_create_caller_state_and_pin_trims_oversized_notes() {
+    let store = store("clear-missing");
+    let caller = CallerId("new".into());
+    assert_eq!(
+        store
+            .apply_note(&caller, NoteStep::Clear)
+            .unwrap()
+            .unwrap()
+            .count,
+        0
+    );
+    assert!(!store.store.base_dir().exists());
+    let mut notes: Vec<_> = (0..6).map(|i| i.to_string()).collect();
+    let receipt = NoteStep::Pin("6".into()).apply(&mut notes).unwrap();
+    assert_eq!(receipt.dropped.as_deref(), Some("0"));
+    assert_eq!(notes, ["2", "3", "4", "5", "6"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn caller_override_limit_counts_bytes_and_hashes_long_values() {
+    let valid = "é".repeat(64);
+    assert_eq!(identity::limit_caller(valid.clone()), valid);
+    let long = "é".repeat(65);
+    let hash = identity::limit_caller(long.clone());
+    assert!(hash.starts_with("hash=") && hash.len() < 128);
+    assert_eq!(hash, identity::limit_caller(long));
+    assert_ne!(hash, identity::limit_caller("x".repeat(129)));
+}
+
+#[test]
 fn note_step_grammar() {
     let parse = |arg| note_step(&[Word::bare("note"), arg]).unwrap().unwrap();
     assert_eq!(
@@ -106,6 +170,17 @@ fn caller_state_recovers_corrupt_or_oversize_files_and_evicts_by_access() {
     assert_eq!(store.read(&caller(0)).unwrap().notes, ["0"]);
     store
         .apply_note(&caller(MAX_CALLERS), NoteStep::Clear)
+        .unwrap()
+        .unwrap();
+    assert!(
+        !store
+            .read_all()
+            .unwrap()
+            .0
+            .contains_key(&MAX_CALLERS.to_string())
+    );
+    store
+        .apply_note(&caller(MAX_CALLERS), NoteStep::Pin("new".to_owned()))
         .unwrap()
         .unwrap();
     let (states, _) = store.read_all().unwrap();

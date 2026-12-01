@@ -22,9 +22,23 @@ pub(crate) struct ActionReply<'a> {
     pub(crate) before: Option<&'a PageModel>,
     pub(crate) url_before: &'a str,
     pub(crate) cursor: Option<&'a Cursor>,
+    pub(crate) since_cursor: Option<&'a Since>,
     pub(crate) notes: &'a [String],
     pub(crate) new_tab: Option<NewTab<'a>>,
     pub(crate) downloads: &'a BTreeMap<String, DownloadDisplay>,
+}
+
+impl ActionReply<'_> {
+    pub(super) fn changes(&self) -> &Since {
+        static GONE: Since = Since::Gone;
+        let same_start = matches!((&self.outcome.changes, self.cursor),
+            (Since::Changes(changes), Some(cursor)) if changes.from == cursor.version);
+        if same_start || self.cursor.is_none() {
+            &self.outcome.changes
+        } else {
+            self.since_cursor.unwrap_or(&GONE)
+        }
+    }
 }
 
 pub(crate) struct NewTab<'a> {
@@ -123,7 +137,7 @@ fn effects(
             format!(
                 "-> new tab {} {}, now the current tab",
                 new_tab.tab.index,
-                quote_label(&tabref_page::squash(&new_tab.tab.title))
+                quote_label(&new_tab.tab.title).text
             ),
         );
         return (full, new_tab.tab.id.clone());
@@ -136,21 +150,18 @@ fn effects(
             .any(|event| matches!(event, Event::Navigated { .. }));
     if navigated {
         let same = input.url_before == model.url;
-        let short = short_address(input.url_before, &redact_url(&model.url));
+        let short = short_address(input.url_before, &redact_url(&model.url)).text;
         let suffix = if same { "; page reloaded" } else { "" };
         let mut full = full_view(model, Some(FullReason::PageChanged), refs);
         full.lines.insert(
             0,
-            format!(
-                "-> {short} {}{suffix}",
-                quote_label(&tabref_page::squash(&model.title))
-            ),
+            format!("-> {short} {}{suffix}", quote_label(&model.title).text),
         );
         return (full, model.tab.clone());
     }
     let delta = Delta {
         look: input.look,
-        since: Some(&input.outcome.changes),
+        since: Some(input.changes()),
         before: input.before,
         cursor: input.cursor,
         receipt_target,

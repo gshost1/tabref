@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 use tabref_core::contract::{
-    Action, ActionOutcome, Block, Control, Item, Look, NodeId, PageModel, Refusal, TabInfo,
+    Action, ActionOutcome, Block, Control, Item, Look, NodeId, PageModel, Refusal, Since, TabInfo,
 };
 
 #[path = "../src/view/v03/mod.rs"]
@@ -59,6 +59,9 @@ enum Case {
         look: Look,
         before: Option<PageModel>,
         url_before: Option<String>,
+        since_cursor: Option<Box<Since>>,
+        #[serde(default)]
+        secrets: Vec<String>,
         new_tab: Option<Box<RecordedTab>>,
         #[serde(default)]
         downloads: BTreeMap<String, DownloadDisplay>,
@@ -158,6 +161,8 @@ fn replay(replay: Replay, json_golden: &Path, differences: &mut String) -> Reply
             look,
             before,
             url_before,
+            since_cursor,
+            secrets,
             new_tab,
             downloads,
         } => {
@@ -171,6 +176,7 @@ fn replay(replay: Replay, json_golden: &Path, differences: &mut String) -> Reply
                     .or_else(|| before.as_ref().map(|model| model.url.as_str()))
                     .unwrap_or(&look.model.url),
                 cursor: session.cursor.as_ref(),
+                since_cursor: since_cursor.as_deref(),
                 notes: &session.notes,
                 new_tab: new_tab.as_deref().map(|tab| NewTab {
                     tab: &tab.tab,
@@ -182,6 +188,19 @@ fn replay(replay: Replay, json_golden: &Path, differences: &mut String) -> Reply
             let json = action_json(&replay.command, &reply, &input, &refs);
             assert_eq!(serde_json::to_value(&json).unwrap()["digest"], reply.digest);
             let wire = serde_json::to_string(&json).unwrap();
+            if !secrets.is_empty() {
+                let data = serde_json::to_value(&json).unwrap()["data"].clone();
+                assert_eq!(data["view"]["body"]["items"][0]["control"]["value"], "••••");
+                assert_eq!(data["outcome"]["readback"]["field"]["value"], "••••");
+                for changes in [&data["changes"], &data["outcome"]["changes"]] {
+                    let value = &changes["changes"]["records"][0]["value"];
+                    assert_eq!(value["old"], "");
+                    assert_eq!(value["new"], "••••");
+                }
+            }
+            for secret in secrets {
+                assert!(!wire.contains(&secret), "unmasked fixture secret in JSON");
+            }
             assert!(wire.find("\"digest\":").unwrap() < wire.find("\"data\":").unwrap());
             if json_golden.exists() {
                 diff(json_golden, &format!("{wire}\n"), differences);

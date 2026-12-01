@@ -23,7 +23,11 @@ impl NoteStep {
                 if text.chars().count() > NOTE_LENGTH {
                     return Err(NoteTooLong);
                 }
-                let dropped = (notes.len() == NOTE_LIMIT).then(|| notes.remove(0));
+                let dropped = (notes.len() >= NOTE_LIMIT).then(|| {
+                    let oldest = notes.remove(0);
+                    notes.drain(..notes.len().saturating_sub(NOTE_LIMIT - 1));
+                    oldest
+                });
                 notes.push(text);
                 dropped
             }

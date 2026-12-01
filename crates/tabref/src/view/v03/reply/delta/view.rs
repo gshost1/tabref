@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use tabref_core::contract::{Block, BlockKind, Change, Item, NodeId, PageModel};
 
 use super::super::super::{RefBook, ViewOptions, render_view};
+use super::super::cursor::{append_order, document_order};
 use super::super::{Cursor, CutRegion, Shown, notes_line};
 use super::{FullReason, index};
 
@@ -77,24 +78,32 @@ fn cut_regions(model: &PageModel, ids: &[NodeId], options: &ViewOptions) -> Vec<
     for block in [&model.dialogs, &model.body] {
         row_cuts(block, &printed, &mut cut);
     }
-    let known: HashSet<_> = cut
-        .iter()
-        .flat_map(|region| region.ids.iter().copied())
-        .collect();
-    let mut omitted = Vec::new();
-    collect_missing(&model.dialogs, &printed, &known, &mut omitted);
-    collect_missing(&model.body, &printed, &known, &mut omitted);
-    if !omitted.is_empty() {
-        cut.push(CutRegion {
-            ids: omitted,
-            command: if options.all {
-                "tabref see --find <text>"
-            } else {
-                "tabref see --all"
-            }
-            .into(),
-        });
+    let order = document_order(model);
+    let positions: std::collections::HashMap<_, _> =
+        order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+    let mut covered = vec![false; order.len()];
+    for region in &cut {
+        covered[positions[&region.first]..=positions[&region.last]].fill(true);
     }
+    let budget_hint = if options.all {
+        "tabref see --find <text>"
+    } else {
+        "tabref see --all"
+    };
+    let mut run = None;
+    for (id, covered) in order.into_iter().zip(covered) {
+        if covered || printed.contains(&id) || id == model.body.id || id == model.dialogs.id {
+            cut.extend(run.take());
+        } else {
+            let region = run.get_or_insert_with(|| CutRegion {
+                first: id,
+                last: id,
+                command: budget_hint.into(),
+            });
+            region.last = id;
+        }
+    }
+    cut.extend(run);
     cut
 }
 
@@ -109,21 +118,23 @@ fn row_cuts(block: &Block, printed: &HashSet<NodeId>, cuts: &mut Vec<CutRegion>)
     }
     let mut rows = Vec::new();
     items(block, &mut rows);
-    let mut pending = Vec::new();
-    let mut first = 0;
+    let mut pending = None;
     for (index, row) in rows.into_iter().enumerate() {
         if printed.contains(&row.id) {
-            append_cut(cuts, &mut pending, first);
+            cuts.extend(pending.take());
             row_cuts(row, printed, cuts);
         } else {
-            if pending.is_empty() {
-                first = index + 1;
-            }
-            collect_missing(row, printed, &HashSet::new(), &mut pending);
-            pending.push(row.id);
+            let region = pending.get_or_insert_with(|| CutRegion {
+                first: row.id,
+                last: row.id,
+                command: format!("tabref see --rows {}-", index + 1),
+            });
+            let mut order = Vec::new();
+            append_order(row, &mut order);
+            region.last = order.last().copied().unwrap_or(row.id);
         }
     }
-    append_cut(cuts, &mut pending, first);
+    cuts.extend(pending);
 }
 
 fn items<'a>(block: &'a Block, rows: &mut Vec<&'a Block>) {
@@ -140,32 +151,6 @@ fn items<'a>(block: &'a Block, rows: &mut Vec<&'a Block>) {
             }
             BlockKind::Generic => items(child, rows),
             _ => {}
-        }
-    }
-}
-
-fn append_cut(cuts: &mut Vec<CutRegion>, pending: &mut Vec<NodeId>, first: usize) {
-    if !pending.is_empty() {
-        cuts.push(CutRegion {
-            ids: std::mem::take(pending),
-            command: format!("tabref see --rows {first}-"),
-        });
-    }
-}
-
-fn collect_missing(
-    block: &Block,
-    printed: &HashSet<NodeId>,
-    known: &HashSet<NodeId>,
-    omitted: &mut Vec<NodeId>,
-) {
-    for item in &block.items {
-        let id = item.id();
-        if !printed.contains(&id) && !known.contains(&id) && !matches!(item, Item::Break { .. }) {
-            omitted.push(id);
-        }
-        if let Item::Block(child) = item {
-            collect_missing(child, printed, known, omitted);
         }
     }
 }

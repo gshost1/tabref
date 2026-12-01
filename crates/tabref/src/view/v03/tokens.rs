@@ -65,9 +65,8 @@ pub(super) fn control_token(
             output.push_str(" = \"••••\"");
         }
     } else if let Some(value) = &control.value {
-        let value = value.replace("\r\n", "⏎").replace(['\n', '\r'], "⏎");
         output.push_str(" = ");
-        output.push_quoted(&cut_chars(&value, 80), false);
+        output.append(&quote_value(value, 80));
     }
     if !control.options.is_empty() {
         output.push_str(" options: ");
@@ -118,6 +117,13 @@ pub(super) fn quote_label(text: &str) -> Escaped {
     let mut label = Escaped::default();
     label.push_quoted(&squash(text), true);
     label
+}
+
+pub(super) fn quote_value(value: &str, limit: usize) -> Escaped {
+    let value = value.replace("\r\n", "⏎").replace(['\n', '\r'], "⏎");
+    let mut quoted = Escaped::default();
+    quoted.push_quoted(&cut_chars(&value, limit), true);
+    quoted
 }
 
 pub(super) fn escape_brackets(text: &str) -> String {

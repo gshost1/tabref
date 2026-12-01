@@ -1,0 +1,162 @@
+{
+  "command": "tabref do --json click e5",
+  "session": {
+    "tab": "tab-a",
+    "next": 300,
+    "refs": {
+      "tab-a": {
+        "1495254255": 5
+      }
+    },
+    "notes": [],
+    "cursor": {
+      "version": 1,
+      "shown": {
+        "ids": [
+          1495254255
+        ],
+        "cuts": []
+      }
+    }
+  },
+  "kind": "action",
+  "action": {
+    "click": {
+      "count": 1
+    }
+  },
+  "outcome": {
+    "target": 1495254255,
+    "delivery": {
+      "delivered": {
+        "verified": true
+      }
+    },
+    "settle": {
+      "ms": 12,
+      "end": "quiet",
+      "near_empty": false
+    },
+    "changes": {
+      "changes": {
+        "from": 1,
+        "to": 2,
+        "navigated": false,
+        "overflow": false,
+        "coverage": {
+          "unread_frames": 0,
+          "unchecked_blocks": 0
+        },
+        "churn": [],
+        "records": []
+      }
+    },
+    "events": [
+      {
+        "download": {
+          "id": "download-8f",
+          "state": "completed",
+          "path": "/tmp/[draft]/report.pdf",
+          "bytes": 1200000
+        }
+      },
+      {
+        "download": {
+          "id": "download-b1",
+          "state": "canceled",
+          "path": null,
+          "bytes": 500000001
+        }
+      },
+      {
+        "download": {
+          "id": "legacy",
+          "state": "legacy",
+          "path": null,
+          "bytes": 0
+        }
+      }
+    ],
+    "readback": null,
+    "legacy": null
+  },
+  "look": {
+    "model": {
+      "tab": "tab-a",
+      "version": 2,
+      "url": "https://fixture.test/cart",
+      "title": "Cart",
+      "body": {
+        "id": 2316239926,
+        "kind": "generic",
+        "items": [
+          {
+            "control": {
+              "id": 1495254255,
+              "name": "Save",
+              "role": "button",
+              "stable": {
+                "key": "anchor-591fc4ef",
+                "ambiguous": false
+              },
+              "href": null,
+              "value": null,
+              "states": [],
+              "options": [],
+              "clickable": true,
+              "addressable": true
+            }
+          }
+        ],
+        "label": null,
+        "key": null,
+        "stable": null,
+        "rows_below": null
+      },
+      "dialogs": {
+        "id": 1926545838,
+        "kind": "dialogs",
+        "items": [],
+        "label": null,
+        "key": null,
+        "stable": null,
+        "rows_below": null
+      },
+      "ref_order": [
+        {
+          "id": 1495254255,
+          "role": "button",
+          "name": "Save"
+        }
+      ],
+      "frames": {
+        "stats": {
+          "shown": 0,
+          "tiny": 0,
+          "cross_origin": 0,
+          "empty": 0,
+          "unread": 0
+        },
+        "skipped": []
+      },
+      "truncated": null
+    },
+    "since": null
+  },
+  "before": null,
+  "new_tab": null,
+  "downloads": {
+    "download-8f": {
+      "filename": "[draft].pdf",
+      "cancel_reason": null
+    },
+    "download-b1": {
+      "filename": "report.pdf",
+      "cancel_reason": "policy [limit]"
+    },
+    "legacy": {
+      "filename": "legacy",
+      "legacy_line": "download [legacy]"
+    }
+  }
+}

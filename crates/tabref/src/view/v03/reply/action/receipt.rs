@@ -3,7 +3,7 @@ use tabref_core::contract::{Action, Control, Delivery, NodeId, PageModel, Readba
 use super::super::super::{
     RefBook,
     body::{Node, find},
-    tokens::quote_label,
+    tokens::quote_value,
 };
 use super::super::page_text::{secure, token};
 use super::{ActionReply, plain};
@@ -21,13 +21,22 @@ pub(super) fn receipt(input: &ActionReply<'_>, refs: &mut RefBook) -> (String, O
     let mut suffix = String::new();
     let (verb, sent_to) = action_name(input.action);
     if let Some(control) = &mut control {
+        if input
+            .before
+            .and_then(|page| find_control(page, outcome.target))
+            .is_some_and(secure)
+            && !secure(control)
+        {
+            control.states.push("secure".to_owned());
+        }
         match &outcome.readback {
             Some(Readback::Field { value }) => {
                 control.value.clone_from(value);
                 if !secure(control)
-                    && let Some(asked) = mismatched_text(input.action, value.as_deref())
+                    && let Some(value) = value.as_deref()
+                    && let Some(asked) = mismatched_text(input.action, value)
                 {
-                    suffix = format!("; asked {}", quote_label(asked));
+                    suffix = format!("; asked {}", quote_value(asked, 80).text);
                 }
             }
             Some(Readback::Selected { label, value }) => {
@@ -37,7 +46,7 @@ pub(super) fn receipt(input: &ActionReply<'_>, refs: &mut RefBook) -> (String, O
                     && option != label
                     && option != value
                 {
-                    suffix = format!("; asked {}", quote_label(option));
+                    suffix = format!("; asked {}", quote_value(option, 80).text);
                 }
             }
             Some(Readback::Files { names, .. }) => {
@@ -134,14 +143,10 @@ fn action_name(action: &Action) -> (&'static str, bool) {
     }
 }
 
-fn mismatched_text<'a>(action: &'a Action, value: Option<&str>) -> Option<&'a str> {
+fn mismatched_text<'a>(action: &'a Action, value: &str) -> Option<&'a str> {
     match action {
-        Action::Fill { text } if value != Some(text) => Some(text),
-        Action::Type { text } | Action::Append { text }
-            if !value.is_some_and(|value| value.ends_with(text)) =>
-        {
-            Some(text)
-        }
+        Action::Fill { text } if value != text => Some(text),
+        Action::Type { text } | Action::Append { text } if !value.ends_with(text) => Some(text),
         _ => None,
     }
 }

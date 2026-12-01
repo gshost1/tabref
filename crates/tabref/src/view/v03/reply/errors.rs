@@ -8,6 +8,7 @@ use super::super::RefBook;
 use super::super::body::{Node, find};
 use super::super::tokens::{escape_brackets, quote_label};
 use super::page_text::token as control_token;
+mod legacy;
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub(crate) struct ErrorText {
@@ -34,7 +35,7 @@ pub(crate) struct ErrorDisplay {
 impl ErrorInput<'_> {
     pub(crate) fn display(self) -> ErrorDisplay {
         let (code, text, show_update) = match self {
-            Self::Code(code, text) => (code, text, false),
+            Self::Code(code, text) => (code, legacy::rewrite(text), false),
             Self::TabBusy => (
                 "tab_busy",
                 line(
@@ -48,7 +49,7 @@ impl ErrorInput<'_> {
                 line(
                     format!(
                         "{} is not a ref; refs look like e12",
-                        quote_label(reference)
+                        quote_label(reference).text
                     ),
                     None,
                 ),
@@ -57,7 +58,7 @@ impl ErrorInput<'_> {
             Self::WaitTimeout { text, seconds } => (
                 "wait_timeout",
                 line(
-                    format!("{} did not appear in {seconds}s", quote_label(text)),
+                    format!("{} did not appear in {seconds}s", quote_label(text).text),
                     None,
                 ),
                 true,
@@ -172,14 +173,14 @@ pub(crate) fn display_refusal(
                 (LocateNotFound, true) => line(
                     format!(
                         "no scrollable block is labelled {}",
-                        quote_label(&squash(query))
+                        quote_label(query).text
                     ),
                     None,
                 ),
                 (LocateAmbiguous, true) => line(
                     format!(
                         "{count} blocks are labelled {}: {}",
-                        quote_label(&squash(query)),
+                        quote_label(query).text,
                         candidates.join(", ")
                     ),
                     Some("tabref do scroll down <ref of a control inside it>"),
@@ -221,7 +222,7 @@ pub(crate) fn display_refusal(
             None,
         ),
         LocateScopeNotFound => line(
-            format!("no text {} to look near", quote_label(field("scope")?)),
+            format!("no text {} to look near", quote_label(field("scope")?).text),
             None,
         ),
         StaleRef => {
@@ -278,7 +279,7 @@ pub(crate) fn display_refusal(
                 CdpOptionUnavailable => line(
                     format!(
                         "{subject} has no option {}; options: {}",
-                        quote_label(field("query")?),
+                        quote_label(field("query")?).text,
                         words("options")?
                             .iter()
                             .map(|option| option_label(option))
@@ -293,7 +294,7 @@ pub(crate) fn display_refusal(
                         format!(
                             "{} options of {subject} match {}: {}",
                             options.len(),
-                            quote_label(field("query")?),
+                            quote_label(field("query")?).text,
                             options
                                 .iter()
                                 .map(|option| option_label(option))
@@ -333,39 +334,8 @@ pub(crate) fn display_refusal(
             Some("raise --timeout"),
         ),
         _ => match &refusal.legacy {
-            Some(error) => {
-                let replace = |text: &str| -> Option<String> {
-                    if !text.contains("{subject}") && !text.contains("{ref}") {
-                        return Some(escape_brackets(text));
-                    }
-                    let target = context.target?;
-                    let number = context.refs.number(&context.model.tab, target.id);
-                    let subject = control_token(target, number, &context.model.url);
-                    let mut output = String::new();
-                    let mut rest = text;
-                    while let Some(position) = rest.find('{') {
-                        output.push_str(&escape_brackets(&rest[..position]));
-                        rest = &rest[position..];
-                        if let Some(tail) = rest.strip_prefix("{subject}") {
-                            output.push_str(&subject);
-                            rest = tail;
-                        } else if let Some(tail) = rest.strip_prefix("{ref}") {
-                            let _ = write!(output, "e{}", number?);
-                            rest = tail;
-                        } else {
-                            output.push('{');
-                            rest = &rest[1..];
-                        }
-                    }
-                    output.push_str(&escape_brackets(rest));
-                    Some(output)
-                };
-                ErrorText {
-                    message: replace(&error.message)?,
-                    hint: error.suggestion.as_deref().and_then(replace),
-                }
-            }
-            None => context.fallback?.clone(),
+            Some(error) => legacy::display(error, context)?,
+            None => legacy::rewrite(context.fallback?.clone()),
         },
     };
     Some(ErrorDisplay {

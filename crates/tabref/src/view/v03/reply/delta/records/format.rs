@@ -2,15 +2,15 @@ use tabref_core::contract::{Block, BlockKind, Item};
 use tabref_page::{cut_chars, escape_line, squash};
 
 use super::super::super::super::ref_book::Numbering;
-use super::super::super::super::tokens::{escape_brackets, quote_label};
+use super::super::super::super::tokens::{escape_brackets, quote_label, quote_value};
 use super::super::super::page_text::token;
 
 pub(super) fn text(value: &str) -> String {
-    quote_label(&cut_chars(value, 80))
+    quote_value(value, 80).text
 }
 
 pub(super) fn quoted_label(value: &str) -> String {
-    text(&squash(value))
+    quote_label(&cut_chars(&squash(value), 80)).text
 }
 
 pub(super) fn label(block: &Block) -> &str {
@@ -78,12 +78,12 @@ pub(super) fn item_text(
             })
         }
         Item::Text { text: value, .. } => Some(if quoted {
-            quote_label(&cut_chars(value, limit))
+            quote_value(value, limit).text
         } else {
             escape_brackets(&escape_line(&cut_chars(value, limit), false))
         }),
-        Item::Block(block) if matches!(block.kind, BlockKind::Row | BlockKind::ListItem) => {
-            Some(quote_label(&cut_chars(
+        Item::Block(block) if matches!(block.kind, BlockKind::Row | BlockKind::ListItem) => Some(
+            quote_value(
                 &block
                     .items
                     .iter()
@@ -91,8 +91,9 @@ pub(super) fn item_text(
                     .collect::<Vec<_>>()
                     .join(" | "),
                 limit,
-            )))
-        }
+            )
+            .text,
+        ),
         Item::Block(block) => Some(block_name(block)),
         Item::Break { .. } => None,
     }
