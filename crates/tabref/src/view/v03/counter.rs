@@ -59,7 +59,7 @@ pub(super) mod book {
     use std::fs::File;
     use std::io::{self, Read};
 
-    use serde::{Serialize, de::DeserializeOwned};
+    use serde::{Deserialize, Serialize, de::DeserializeOwned};
     use tabref_core::contract::NodeId;
     use tabref_core::{AppError, RefStore, write_atomic};
 
@@ -71,6 +71,18 @@ pub(super) mod book {
 
     pub(crate) type Entry = (NodeId, Option<String>);
     type Entries = Vec<(i128, Entry)>;
+
+    #[derive(Deserialize)]
+    struct BookRows {
+        next: u32,
+        entries: Entries,
+    }
+
+    #[derive(Serialize)]
+    struct BookFile<'a> {
+        next: u32,
+        entries: &'a [(&'a u32, &'a Entry)],
+    }
 
     #[derive(Default, Serialize)]
     #[serde(transparent)]
@@ -146,11 +158,12 @@ pub(super) mod book {
         changed: bool,
         pub(crate) added: bool,
         damaged: bool,
+        next: u32,
     }
 
     impl TabRefs {
-        pub(crate) fn load(store: &RefStore, key: &str, next: u32) -> Self {
-            let Ok(rows) = read_book_state::<Entries>(store, key) else {
+        pub(crate) fn load(store: &RefStore, key: &str) -> Self {
+            let Ok(rows) = load_tab_rows(store, key) else {
                 return Self {
                     changed: true,
                     added: true,
@@ -158,8 +171,15 @@ pub(super) mod book {
                     ..Self::default()
                 };
             };
-            let mut refs = Self::default();
-            for (number, entry) in rows.unwrap_or_default() {
+            let (next, rows) = match rows {
+                Some(BookRows { next, entries }) => (next, entries),
+                None => return Self::default(),
+            };
+            let mut refs = Self {
+                next,
+                ..Self::default()
+            };
+            for (number, entry) in rows {
                 if let Some(number) = valid_number(number, next)
                     && !refs.entries.contains_key(&number)
                     && !refs.by_node.contains_key(&entry.0)
@@ -181,6 +201,7 @@ pub(super) mod book {
         }
 
         pub(crate) fn insert(&mut self, id: NodeId, number: u32) {
+            self.next = self.next.max(number + 1);
             self.by_node.insert(id, number);
             self.entries.insert(number, (id, None));
             self.order.push(number);
@@ -236,7 +257,11 @@ pub(super) mod book {
                 .collect();
             let _lock = lock_numbering(store).ok();
             let (mut index, repair_index) = RefIndex::load(store);
-            if let Err(error) = write_book_state(store, &tab_key(tab), &entries) {
+            let book = BookFile {
+                next: self.next,
+                entries: &entries,
+            };
+            if let Err(error) = write_book_state(store, &tab_key(tab), &book) {
                 return if self.damaged { Ok(()) } else { Err(error) };
             }
             if self.added || repair_index {
@@ -263,6 +288,27 @@ pub(super) mod book {
         store: &RefStore,
         key: &str,
     ) -> Result<Option<T>, AppError> {
+        read_book_bytes(store, key)?
+            .map(|bytes| serde_json::from_slice(&bytes).map_err(AppError::from))
+            .transpose()
+    }
+
+    fn load_tab_rows(store: &RefStore, key: &str) -> Result<Option<BookRows>, AppError> {
+        let Some(bytes) = read_book_bytes(store, key)? else {
+            return Ok(None);
+        };
+        let rows = if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'[') {
+            BookRows {
+                entries: serde_json::from_slice(&bytes)?,
+                next: next_number(store),
+            }
+        } else {
+            serde_json::from_slice(&bytes)?
+        };
+        Ok(Some(rows))
+    }
+
+    fn read_book_bytes(store: &RefStore, key: &str) -> Result<Option<Vec<u8>>, AppError> {
         #[cfg(test)]
         BOOK_IO.set((BOOK_IO.get().0 + 1, BOOK_IO.get().1));
         let mut file = match File::open(store.base_dir().join(key)) {
@@ -274,7 +320,7 @@ pub(super) mod book {
         check_size(size)?;
         let mut bytes = vec![0; size as usize];
         file.read_exact(&mut bytes)?;
-        Ok(Some(serde_json::from_slice(&bytes)?))
+        Ok(Some(bytes))
     }
 
     pub(crate) fn write_book_state(

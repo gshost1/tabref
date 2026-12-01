@@ -70,7 +70,7 @@ pub(super) fn preview_refs(
     records: &[Change],
 ) -> RefBook {
     refs.select_tab(&model.tab);
-    let next = refs.numbering().mark();
+    drop(refs.numbering());
     let current = index(model);
     let old = before.map(index).unwrap_or_default();
     let known = current
@@ -83,7 +83,7 @@ pub(super) fn preview_refs(
         }))
         .filter_map(|id| refs.number(&model.tab, id).map(|number| (id, number)))
         .collect();
-    RefBook::memory(&model.tab, next, [(model.tab.clone(), known)].into())
+    refs.preview(&model.tab, known)
 }
 
 fn cut_regions(model: &PageModel, ids: &[NodeId], options: &ViewOptions) -> Vec<CutRegion> {
