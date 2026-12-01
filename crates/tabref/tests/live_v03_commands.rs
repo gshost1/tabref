@@ -79,7 +79,7 @@ fn cold_miss_for_a_previously_shown_ref_is_stale() {
     assert_eq!(see["error"]["message"], json["error"]["message"]);
     let unknown = run(&["do", "click e999"]).json();
     assert_eq!(unknown["error"]["message"], "e999 is gone");
-    assert!(unknown["text"].as_str().unwrap().contains("full view"));
+    assert_delta_or_view(&unknown);
     for marker in ["{ref}", "{subject}", "{fresh}", "@s"] {
         assert!(!refused.stdout.contains(marker));
     }

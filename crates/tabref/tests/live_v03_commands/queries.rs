@@ -308,6 +308,7 @@ fn ref_errors_show_the_current_view_and_press_keeps_its_key() {
     );
     let press = run(&["press", "Enter", &reference]);
     assert!(press.ok, "{}{}", press.stdout, press.stderr);
+    assert!(run(&["js", "document.activeElement.blur()"]).ok);
     assert!(run(&["tabs", "0"]).ok);
     let refused = run(&["press", "Enter", &reference]).json();
     assert_eq!(refused["command"], press.json()["command"]);
