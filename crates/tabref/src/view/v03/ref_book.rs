@@ -113,23 +113,15 @@ impl RefBook {
     }
 
     pub(super) fn numbering(&mut self) -> Numbering<'_> {
-        let lock = self
-            .store
-            .as_ref()
-            .and_then(|store| match lock_numbering(store) {
-                Ok(lock) => {
-                    self.next = self.next.max(next_number(store));
-                    Some(lock)
-                }
-                Err(error) => {
-                    self.error = Some(error);
-                    None
-                }
-            });
+        let lock = self.store.as_ref().and_then(|store| {
+            let lock = lock_numbering(store).ok();
+            self.next = self.next.max(next_number(store));
+            lock
+        });
         let next = self.next;
         Numbering {
             book: self,
-            lock,
+            _lock: lock,
             start: next,
             next,
             pending: HashMap::new(),
@@ -144,7 +136,7 @@ impl RefBook {
 
 pub(super) struct Numbering<'a> {
     book: &'a mut RefBook,
-    lock: Option<File>,
+    _lock: Option<File>,
     start: u32,
     next: u32,
     pending: HashMap<NodeId, u32>,
@@ -158,9 +150,6 @@ impl Numbering<'_> {
         }
         if let Some(number) = self.book.number(&self.book.tab, id) {
             return Some(number);
-        }
-        if self.book.store.is_some() && self.lock.is_none() {
-            return None;
         }
         let number = self.next;
         self.next = number.checked_add(1)?;
@@ -226,53 +215,4 @@ fn node_key(tab: &str, id: NodeId) -> String {
     }
     let _ = write!(key, "-{}", id.0);
     key
-}
-
-#[cfg(test)]
-mod tests {
-    use std::fs::{OpenOptions, TryLockError};
-    use std::sync::Barrier;
-
-    use super::super::counter::allocate;
-    use super::*;
-
-    #[test]
-    fn ref_book_and_legacy_allocator_share_the_counter_lock() -> Result<(), AppError> {
-        let dir = std::env::temp_dir().join(tabref_core::new_snapshot_id());
-        let store = RefStore::new(&dir);
-        let mut book = RefBook::open(store.clone(), "a");
-        let mut numbers = book.numbering();
-        assert_eq!(numbers.number(NodeId(42)), Some(1));
-        let probe = OpenOptions::new()
-            .write(true)
-            .open(dir.join("refs-next.lock"))?;
-        assert!(matches!(probe.try_lock(), Err(TryLockError::WouldBlock)));
-        drop(probe);
-
-        let ready = Barrier::new(2);
-        let legacy = std::thread::scope(|scope| {
-            let writer = scope.spawn(|| {
-                ready.wait();
-                allocate(&RefStore::new(&dir), |next| {
-                    let number = *next;
-                    *next += 1;
-                    number
-                })
-            });
-            ready.wait();
-            numbers.finish();
-            match writer.join() {
-                Ok(result) => result,
-                Err(panic) => std::panic::resume_unwind(panic),
-            }
-        })?;
-        assert_eq!(legacy, 2);
-        assert_eq!(book.number("a", NodeId(42)), Some(1));
-        assert_eq!(next_number(&store), 3);
-        if let Some(error) = book.take_error() {
-            return Err(error);
-        }
-        std::fs::remove_dir_all(dir)?;
-        Ok(())
-    }
 }

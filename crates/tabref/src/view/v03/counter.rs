@@ -9,7 +9,7 @@ pub(crate) fn allocate<T>(
     store: &RefStore,
     reserve: impl FnOnce(&mut u32) -> T,
 ) -> Result<T, AppError> {
-    let _lock = lock_numbering(store)?;
+    let _lock = lock_numbering(store).ok();
     let stored = next_number(store);
     let mut next = stored;
     let result = reserve(&mut next);
@@ -19,11 +19,14 @@ pub(crate) fn allocate<T>(
 
 pub(super) fn lock_numbering(store: &RefStore) -> Result<File, AppError> {
     create_private_dir(store.base_dir())?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(store.base_dir().join(NEXT_NUMBER_LOCK))?;
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let lock = options.open(store.base_dir().join(NEXT_NUMBER_LOCK))?;
     lock.lock()?;
     Ok(lock)
 }

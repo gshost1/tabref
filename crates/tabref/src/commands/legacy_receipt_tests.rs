@@ -4,25 +4,87 @@ use tabref_core::contract::legacy::{LegacyChecked, PageChanges, SettleOutcome};
 
 use super::*;
 
-const WORDS: RefWords<'static> = RefWords {
-    subject: r#"@s1:e4 button "Save {ref}""#,
-    bare_ref: "e4",
-};
+fn saved_ref() -> (RefId, RefEntry) {
+    (
+        RefId::new("s1", 4),
+        RefEntry {
+            role: "button".into(),
+            name: Some("Save {ref}".into()),
+            token: String::new(),
+        },
+    )
+}
+
+fn words<'a>(ref_id: &'a RefId, entry: &'a RefEntry) -> RefWords<'a> {
+    RefWords {
+        subject: r#"@s1:e4 button "Save {ref}""#,
+        ref_id,
+        entry,
+        fresh_tree: None,
+    }
+}
 
 #[test]
 fn substitutes_refusal_placeholders_without_interpreting_label_text() {
+    let (ref_id, entry) = saved_ref();
     let original = AppError::invalid_args("{subject}: {ref}; retry {ref}")
         .with_details(json!({ "kind": "refusal", "captured": "{ref}" }));
     let expected = AppError {
-        message: r#"@s1:e4 button "Save {ref}": e4; retry e4"#.to_owned(),
+        message: r#"@s1:e4 button "Save {ref}": @s1:e4; retry @s1:e4"#.to_owned(),
         ..original.clone()
     };
-    assert_eq!(error_for_target(original.clone(), Some(WORDS)), expected);
+    assert_eq!(
+        error_for_target(original.clone(), Some(words(&ref_id, &entry))),
+        expected
+    );
     assert_eq!(error_for_target(original.clone(), None), original);
 }
 
 #[test]
+fn stale_ref_matches_02_for_the_same_fresh_snapshot() {
+    let (ref_id, entry) = saved_ref();
+    let replacement: AccessibilityNode = serde_json::from_value(json!({
+        "ref": "@s2:e7", "role": "button", "name": "Save {ref}"
+    }))
+    .unwrap();
+    let missing = AccessibilityNode::default();
+    let details = json!({ "kind": "cdp_node_drift" });
+    for (tree, suffix) in [
+        (&replacement, " (retry with it)"),
+        (
+            &missing,
+            r#"; the page no longer shows button "Save {ref}""#,
+        ),
+    ] {
+        let expected = append_fresh_candidate(
+            AppError::stale_ref_because("@s1:e4 changed since its snapshot")
+                .with_details(details.clone()),
+            &ref_id,
+            &entry,
+            tree,
+        );
+        let actual = error_for_target(
+            AppError::stale_ref_because("{ref} changed since its snapshot")
+                .with_details(details.clone()),
+            Some(RefWords {
+                fresh_tree: Some(tree),
+                ..words(&ref_id, &entry)
+            }),
+        );
+        assert_eq!(actual, expected);
+        assert!(
+            actual
+                .message
+                .starts_with("@s1:e4 changed since its snapshot;")
+        );
+        assert!(actual.message.ends_with(suffix));
+    }
+}
+
+#[test]
 fn formats_report_error_without_changing_delivery() {
+    let (ref_id, entry) = saved_ref();
+    let words = words(&ref_id, &entry);
     let error = AppError::internal("{subject} disappeared")
         .with_disposition(DeliverySemantics::delivered_unverified());
     let result = watched_receipt(
@@ -31,12 +93,12 @@ fn formats_report_error_without_changing_delivery() {
             ..LegacyReport::default()
         },
         Vec::new(),
-        Some(WORDS),
+        Some(words),
     );
     assert_eq!(
         result.err(),
         Some(AppError {
-            message: format!("{} disappeared", WORDS.subject),
+            message: format!("{} disappeared", words.subject),
             ..error
         })
     );
@@ -63,6 +125,7 @@ fn preserves_watched_effects_and_absent_page() {
     assert_eq!(receipt.effects.new_tab, report.new_tab);
     assert_eq!(receipt.effects.url_before, report.url_before);
     assert_eq!(receipt.effects.page, None);
+    assert!(receipt.effects.main_frame.is_empty());
     assert_eq!(receipt.late, report.late);
     assert_eq!(receipt.known, HashSet::from(["t1".into(), "t2".into()]));
     let report = LegacyReport {
@@ -79,23 +142,38 @@ fn preserves_watched_effects_and_absent_page() {
 }
 
 #[test]
-fn maps_pointer_and_checked_fields_to_02_data() {
+fn pointer_data_matches_02_bytes() {
+    let point = Point { x: 472.0, y: 58.0 };
+    let report = LegacyReport {
+        point: Some((point.x, point.y)),
+        ..LegacyReport::default()
+    };
+    for (verb, expected) in [
+        ("click", click_data("click", "Save", &point, 1)),
+        (
+            "double-click",
+            click_data("double-click", "Save", &point, 2),
+        ),
+        ("hover", hover_data("Save", &point)),
+    ] {
+        let actual = pointer_data(&report, verb, "Save").unwrap();
+        assert_eq!(actual["point"], json!({"x":472.0,"y":58.0}));
+        assert_eq!(
+            serde_json::to_vec(&actual).unwrap(),
+            serde_json::to_vec(&expected).unwrap()
+        );
+    }
+}
+
+#[test]
+fn maps_checked_fields_to_02_data() {
     let mut report = LegacyReport {
-        point: Some((12.5, 18.0)),
         checked: Some(LegacyChecked {
             state: "unchecked".into(),
             already: true,
         }),
         ..LegacyReport::default()
     };
-    assert_eq!(
-        pointer_data(&report, "double-click", "Save", Some(2)),
-        Some(json!({"action":"double-click","target":"Save","point":[12.5,18.0],"count":2}))
-    );
-    assert_eq!(
-        pointer_data(&report, "hover", "Save", None),
-        Some(json!({"action":"hover","target":"Save","point":[12.5,18.0]}))
-    );
     assert_eq!(
         checked(&report, "uncheck", "Enabled"),
         Some((
@@ -154,15 +232,8 @@ fn reports_scroll_end_only_when_not_capped() {
             "steps":3,"found":false,"cap":null,"end_confirmed":true,"total_px":180.0,"stop_reason":"end"
         })
     );
-    let capped = LegacyScrollHead {
-        capped: true,
-        ..head
-    };
     assert_eq!(
-        scroll_loop_data(&capped, 60.0, Some("time cap (8 s or session deadline)")),
-        json!({
-            "steps":3,"found":false,"cap":"time cap (8 s or session deadline)",
-            "end_confirmed":false,"total_px":180.0
-        })
+        serde_json::to_vec(&scroll_loop_data(&head, 60.0, Some("time cap (8 s or session deadline)"))).unwrap(),
+        br#"{"cap":"time cap (8 s or session deadline)","end_confirmed":false,"found":false,"steps":3,"total_px":180.0}"#
     );
 }
