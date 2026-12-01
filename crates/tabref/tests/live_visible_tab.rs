@@ -14,6 +14,7 @@ mod profile_home;
 
 use std::path::Path;
 
+use common::port_lock::lock_9222;
 use common::{harness_home, live, serve};
 use profile_home::{Dirs, launched_pid, stop_browser, tabref};
 
@@ -32,6 +33,7 @@ fn with_no_tab_remembered_the_showing_tab_is_used_rather_than_the_first() {
     if !live() {
         return;
     }
+    let _port = lock_9222();
     let home = harness_home("visible-tab");
     let config = home.with_extension("config");
     let dirs = Dirs {
@@ -88,6 +90,7 @@ fn a_tab_that_never_answers_does_not_hold_up_the_choice() {
     if !live() {
         return;
     }
+    let _port = lock_9222();
     let home = harness_home("visible-hang");
     let config = home.with_extension("config");
     let dirs = Dirs {
