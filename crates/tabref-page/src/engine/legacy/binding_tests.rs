@@ -12,6 +12,10 @@ use crate::engine::control_id;
 use crate::tree::snapshot_fixture::main_frame_only;
 
 pub(super) fn capture() -> ScriptedTransport {
+    capture_after(ScriptedTransport::new())
+}
+
+pub(super) fn capture_after(transport: ScriptedTransport) -> ScriptedTransport {
     let dom = json!({
         "strings": ["#document", "BUTTON", "#text", "Go", "MAIN", "block", "visible", "static"],
         "documents": [{
@@ -27,7 +31,7 @@ pub(super) fn capture() -> ScriptedTransport {
             }
         }]
     });
-    ScriptedTransport::new()
+    transport
         .expect("Target.setAutoAttach", json!({}))
         .expect("Page.getFrameTree", main_frame_only())
         .expect("DOMSnapshot.captureSnapshot", dom)

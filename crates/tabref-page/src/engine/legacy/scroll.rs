@@ -13,6 +13,7 @@ use super::action_dispatch::{standalone_error, standalone_outcome};
 use super::refusal_details::{BlockDetails, set_block_candidates};
 use super::refusals::refusal;
 use super::resolve::ResolvedTarget;
+use crate::act::scroll::NOT_RENDERED;
 use crate::page::scroll_site::SiteScript;
 use crate::settle::scroll_settle::settle_step;
 use crate::{ElementToken, PageSession, ScrollOutcome, ScrollSite, scroll_into_view};
@@ -56,6 +57,17 @@ impl LegacyEngine<'_> {
                         None,
                     ),
                 )),
+                Err(mut error) if error.kind() == Some(NOT_RENDERED) => {
+                    error.message = "The target has no rendered box to act on".into();
+                    if let Some(details) = error
+                        .details
+                        .as_mut()
+                        .and_then(serde_json::Value::as_object_mut)
+                    {
+                        details.remove("backend_node_id");
+                    }
+                    Err(refusal(error))
+                }
                 Err(error) => standalone_error(
                     id,
                     self.version,
@@ -168,6 +180,11 @@ impl LegacyEngine<'_> {
                     Ok(found) => head.found = found,
                     Err(error) => return Err(scroll_error(error, true)),
                 }
+            }
+            if !head.found && deadline.is_expired() {
+                head.capped = true;
+                head.end_confirmed = false;
+                break;
             }
             if stopped {
                 break;
