@@ -1,0 +1,32 @@
+{
+  "from": 1,
+  "to": 2,
+  "navigated": false,
+  "overflow": false,
+  "coverage": {
+    "unread_frames": 0,
+    "unchecked_blocks": 0
+  },
+  "churn": [],
+  "records": [
+    {
+      "added": {
+        "parent": 100,
+        "after": null,
+        "item": {
+          "text": {
+            "id": 11,
+            "text": "Ticket"
+          }
+        }
+      }
+    },
+    {
+      "text": {
+        "id": 11,
+        "old": "Ticket",
+        "new": "New ticket"
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "from": 1,
+  "to": 2,
+  "navigated": false,
+  "overflow": false,
+  "coverage": {
+    "unread_frames": 0,
+    "unchecked_blocks": 0
+  },
+  "churn": [],
+  "records": [
+    {
+      "added": {
+        "parent": 100,
+        "after": null,
+        "item": {
+          "block": {
+            "id": 20,
+            "kind": "paragraph",
+            "items": [],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        }
+      }
+    },
+    {
+      "added": {
+        "parent": 20,
+        "after": null,
+        "item": {
+          "text": {
+            "id": 11,
+            "text": "Ticket"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+{
+  "tab": "tab-shop",
+  "version": 2,
+  "url": "https://example.test/catalog?show=available",
+  "title": "Available stock",
+  "body": {
+    "id": 100,
+    "kind": "generic",
+    "items": [
+      {
+        "text": {
+          "id": 20,
+          "text": "In stock now"
+        }
+      },
+      {
+        "text": {
+          "id": 11,
+          "text": "Shipping included"
+        }
+      },
+      {
+        "control": {
+          "id": 40,
+          "stable": {
+            "key": "field-40",
+            "ambiguous": false
+          },
+          "role": "textbox",
+          "name": "Notes",
+          "href": null,
+          "value": null,
+          "states": [],
+          "options": [],
+          "clickable": true,
+          "addressable": true
+        }
+      },
+      {
+        "block": {
+          "id": 21,
+          "kind": "paragraph",
+          "items": [
+            {
+              "text": {
+                "id": 22,
+                "text": "Pickup available"
+              }
+            }
+          ],
+          "key": null,
+          "label": null,
+          "stable": null
+        }
+      },
+      {
+        "control": {
+          "id": 30,
+          "stable": {
+            "key": "field-30",
+            "ambiguous": false
+          },
+          "role": "textbox",
+          "name": "Quantity",
+          "href": null,
+          "value": "1",
+          "states": [
+            "focused",
+            "required"
+          ],
+          "options": [],
+          "clickable": true,
+          "addressable": true
+        }
+      }
+    ],
+    "key": null,
+    "label": null,
+    "stable": null
+  },
+  "dialogs": {
+    "id": 200,
+    "kind": "dialogs",
+    "items": [
+      {
+        "block": {
+          "id": 60,
+          "kind": "dialog",
+          "items": [
+            {
+              "text": {
+                "id": 61,
+                "text": "Stock ready"
+              }
+            }
+          ],
+          "key": null,
+          "label": null,
+          "stable": null
+        }
+      }
+    ],
+    "key": null,
+    "label": null,
+    "stable": null
+  },
+  "ref_order": [
+    {
+      "id": 40,
+      "role": "textbox",
+      "name": "Notes"
+    },
+    {
+      "id": 30,
+      "role": "textbox",
+      "name": "Quantity"
+    }
+  ],
+  "frames": {
+    "stats": {
+      "shown": 0,
+      "tiny": 0,
+      "cross_origin": 0,
+      "empty": 0,
+      "unread": 1
+    },
+    "skipped": []
+  },
+  "truncated": null
+}
