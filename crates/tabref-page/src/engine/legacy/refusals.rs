@@ -60,13 +60,15 @@ pub(super) fn delivery_after_input(error: &AppError) -> Delivery {
     }
 }
 
-pub(super) fn input_result<T>(
-    result: Result<T, AppError>,
-) -> Result<Result<T, AppError>, AppError> {
-    match result {
-        Err(error) if error.disposition == DeliverySemantics::NotDelivered => Err(error),
-        other => Ok(other),
+pub(super) fn input_error(error: AppError, sent: bool) -> Result<AppError, AppError> {
+    if !sent {
+        return Err(error);
     }
+    Ok(if error.disposition == DeliverySemantics::NotDelivered {
+        after_delivery(error.with_disposition(DeliverySemantics::uncertain()))
+    } else {
+        error
+    })
 }
 
 pub(super) fn uncertain(error: &AppError) -> Delivery {

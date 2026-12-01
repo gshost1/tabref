@@ -1,17 +1,17 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use tabref_core::AppError;
 use tabref_core::contract::legacy::{LegacyChecked, LegacyReadback, LegacyReport};
 use tabref_core::contract::{
     Action, ActionOutcome, ChangeSet, Coverage, Deadline, Delivery, NodeId, Readback, Refusal,
     Settle, SettleEnd, Since, TabId, Target,
 };
-use tabref_core::{AppError, DeliverySemantics};
 
 use super::LegacyEngine;
 use super::id::element_id;
 use super::queries::millis;
-use super::refusals::{delivery_after_input, refusal, target_kind};
+use super::refusals::{delivery_after_input, input_error, refusal, target_kind};
 use super::resolve::Resolved;
 use crate::{
     LocateIntent, append_text, click_times, fill, hover, press_key, select_option, set_checked,
@@ -70,6 +70,7 @@ impl LegacyEngine<'_> {
         deadline: Deadline,
     ) -> Result<ActionOutcome, Refusal> {
         let started = Instant::now();
+        let before = self.connection.input_sends();
         let (id, result) = match target {
             Target::Css(selector) => {
                 let page = self.attach(tab, deadline).map_err(refusal)?;
@@ -111,7 +112,13 @@ impl LegacyEngine<'_> {
                     Some(LegacyReadback::Upload(result)),
                 ),
             )),
-            Err(error) => standalone_error(id, self.version, started, error),
+            Err(error) => standalone_error(
+                id,
+                self.version,
+                started,
+                error,
+                self.connection.input_sends() != before,
+            ),
         }
     }
 }
@@ -129,10 +136,9 @@ pub(super) fn standalone_error(
     version: u64,
     started: Instant,
     error: AppError,
+    sent: bool,
 ) -> Result<ActionOutcome, Refusal> {
-    if error.disposition == DeliverySemantics::NotDelivered {
-        return Err(refusal(error));
-    }
+    let error = input_error(error, sent).map_err(refusal)?;
     let mut outcome = standalone_outcome(id, version, started.elapsed(), false, (None, None));
     outcome.delivery = delivery_after_input(&error);
     if let Some(report) = &mut outcome.legacy {

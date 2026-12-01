@@ -9,10 +9,10 @@ use tabref_core::contract::{
 };
 
 use super::LegacyEngine;
-use super::action_dispatch::{checked_report, standalone_outcome};
+use super::action_dispatch::{checked_report, standalone_error, standalone_outcome};
 use super::queries::millis;
 use super::refusals::{
-    after_delivery, delivery_after_input, input_result, refusal, target_kind, uncertain,
+    after_delivery, delivery_after_input, input_error, refusal, target_kind, uncertain,
 };
 use super::resolve::{Resolved, field_then_control};
 use crate::press_key;
@@ -92,18 +92,48 @@ impl LegacyEngine<'_> {
             }
             return Ok(outcome);
         }
-        let chosen = self.prepare(target.as_ref(), &action, need, deadline)?;
-
-        let page = self.attach(tab, deadline).map_err(refusal)?;
-        self.enable_action_downloads(deadline).map_err(refusal)?;
-        let focus_background = if !self.launched_by_tabref
-            && let (Some(_), Some(target)) = (&chosen, &target)
-        {
-            !crate::page_focused(self.connection, &target.page, deadline).map_err(refusal)?
-        } else {
-            false
+        let preflight_started = Instant::now();
+        let before = self.connection.input_sends();
+        let prepared = (|| -> Result<_, Refusal> {
+            let chosen = self.prepare(target.as_ref(), &action, need, deadline)?;
+            let page = self.attach(tab, deadline).map_err(refusal)?;
+            self.enable_action_downloads(deadline).map_err(refusal)?;
+            let focus_background = if !self.launched_by_tabref
+                && let (Some(_), Some(target)) = (&chosen, &target)
+            {
+                !crate::page_focused(self.connection, &target.page, deadline).map_err(refusal)?
+            } else {
+                false
+            };
+            let watched =
+                WatchedAction::start(self.connection, &page, deadline).map_err(refusal)?;
+            self.connection
+                .call(
+                    "Target.setDiscoverTargets",
+                    json!({ "discover": true }),
+                    None,
+                    deadline,
+                )
+                .map_err(refusal)?;
+            Ok((chosen, page, focus_background, watched))
+        })();
+        let (chosen, page, focus_background, watched) = match prepared {
+            Ok(prepared) => prepared,
+            Err(mut failure) => {
+                if self.connection.input_sends() != before
+                    && let (Some(target), Some(error)) = (&target, failure.legacy.take())
+                {
+                    return standalone_error(
+                        target.id,
+                        self.version,
+                        preflight_started,
+                        error,
+                        true,
+                    );
+                }
+                return Err(failure);
+            }
         };
-        let watched = WatchedAction::start(self.connection, &page, deadline).map_err(refusal)?;
         let mut report = LegacyReport {
             url_before: watched.mark.url.clone(),
             known: target
@@ -112,19 +142,12 @@ impl LegacyEngine<'_> {
             focus_background,
             ..LegacyReport::default()
         };
-        self.connection
-            .call(
-                "Target.setDiscoverTargets",
-                json!({ "discover": true }),
-                None,
-                deadline,
-            )
-            .map_err(refusal)?;
         self.discard_target_events();
         let cursor = self.event_cursor(tab);
         let started = Instant::now();
         let from = self.version;
         let mut focus_watch: Option<FocusWatch> = None;
+        let mut focus_watch_failed = false;
         let input = if let (Some(chosen), Some(target)) = (&chosen, &target) {
             focus(self.connection, &target.page, chosen, deadline).and_then(|()| {
                 focus_watch = Some(
@@ -135,7 +158,10 @@ impl LegacyEngine<'_> {
                         Duration::from_millis(300),
                         deadline,
                     )
-                    .map_err(after_delivery)?,
+                    .map_err(|error| {
+                        focus_watch_failed = true;
+                        after_delivery(error)
+                    })?,
                 );
                 Ok(None)
             })
@@ -147,10 +173,12 @@ impl LegacyEngine<'_> {
             unreachable!()
         };
         let mut navigated = false;
-        let (legacy_readback, input_failed) = match input_result(input).map_err(refusal)? {
+        let legacy_readback = match input {
             Err(error) => {
-                report.error = Some(error);
-                (None, true)
+                report.error = Some(
+                    input_error(error, self.connection.input_sends() != before).map_err(refusal)?,
+                );
+                None
             }
             Ok(mut readback) => {
                 let effects =
@@ -186,7 +214,7 @@ impl LegacyEngine<'_> {
                         report.error = Some(after_delivery(error));
                     }
                 }
-                (readback, false)
+                readback
             }
         };
         let mut verified = true;
@@ -221,7 +249,7 @@ impl LegacyEngine<'_> {
             _ => None,
         };
         let delivery = match &report.error {
-            Some(error) if input_failed => uncertain(error),
+            Some(error) if focus_watch_failed => uncertain(error),
             Some(error) => delivery_after_input(error),
             None => Delivery::Delivered { verified },
         };

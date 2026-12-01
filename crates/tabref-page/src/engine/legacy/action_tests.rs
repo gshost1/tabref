@@ -8,7 +8,7 @@ use tabref_core::contract::{
 
 use super::LegacyEngine;
 use super::resolve::Resolved;
-use crate::act::act_fixture::{deadline, proven, resolved, session, token};
+use crate::act::act_fixture::{deadline, laid_out, proven, resolved, session, token};
 use crate::{ActionNeed, CdpConnection};
 
 fn start_watch(transport: ScriptedTransport) -> ScriptedTransport {
@@ -293,4 +293,108 @@ fn failed_settle_skips_select_readback() {
         report.error.unwrap().platform_detail.as_deref(),
         Some("could not sample mutations")
     );
+}
+
+const SESSION_GONE: &str = "Session with given id not found";
+
+fn act_on_ref(transport: ScriptedTransport, action: Action) -> Delivery {
+    let mut connection = CdpConnection::new(transport.boxed());
+    engine_with_id(&mut connection)
+        .act(
+            &session().target_id,
+            Target::Id(NodeId(9)),
+            action,
+            ActOptions::default(),
+            deadline(),
+        )
+        .unwrap()
+        .delivery
+}
+
+fn click_ready() -> ScriptedTransport {
+    laid_out(
+        proven(start_watch(ready(proven(ScriptedTransport::new()))))
+            .expect("DOM.scrollIntoViewIfNeeded", json!({})),
+        json!([[0, 0, 100, 0, 100, 40, 0, 40]]),
+    )
+    .expect("DOM.getNodeForLocation", json!({"backendNodeId":9}))
+}
+
+#[test]
+fn target_gone_on_mouse_release_is_uncertain() {
+    let transport = click_ready()
+        .expect("Input.dispatchMouseEvent", json!({}))
+        .expect_error("Input.dispatchMouseEvent", -32001, SESSION_GONE);
+    let sent = transport.sent_log();
+    let delivery = act_on_ref(transport, Action::Click { count: 1 });
+    assert!(matches!(delivery, Delivery::Uncertain { .. }));
+    assert_eq!(
+        sent.lock().unwrap().last().unwrap()["params"]["type"],
+        "mouseReleased"
+    );
+}
+
+#[test]
+fn target_gone_on_second_click_is_uncertain() {
+    let transport = click_ready()
+        .expect("Input.dispatchMouseEvent", json!({}))
+        .expect("Input.dispatchMouseEvent", json!({}))
+        .expect_error("Input.dispatchMouseEvent", -32001, SESSION_GONE);
+    let sent = transport.sent_log();
+    let delivery = act_on_ref(transport, Action::Click { count: 2 });
+    assert!(matches!(delivery, Delivery::Uncertain { .. }));
+    assert_eq!(
+        sent.lock().unwrap().last().unwrap()["params"]["clickCount"],
+        2
+    );
+}
+
+#[test]
+fn target_gone_on_key_up_is_uncertain() {
+    let transport =
+        start_watch(proven(ready(proven(ScriptedTransport::new()))).expect("DOM.focus", json!({})))
+            .expect("Input.dispatchKeyEvent", json!({}))
+            .expect("Input.dispatchKeyEvent", json!({}))
+            .expect_error("Input.dispatchKeyEvent", -32001, SESSION_GONE);
+    let sent = transport.sent_log();
+    let delivery = act_on_ref(
+        transport,
+        Action::Press {
+            key: "Enter".into(),
+            in_target: true,
+        },
+    );
+    assert!(matches!(delivery, Delivery::Uncertain { .. }));
+    assert_eq!(
+        sent.lock().unwrap().last().unwrap()["params"]["type"],
+        "keyUp"
+    );
+}
+
+#[test]
+fn target_gone_during_first_scroll_step_is_uncertain() {
+    let transport = resolved(proven(ScriptedTransport::new()))
+        .expect_error("Runtime.callFunctionOn", -32001, SESSION_GONE)
+        .expect("Runtime.releaseObject", json!({}));
+    let delivery = act_on_ref(
+        transport,
+        Action::Scroll(ScrollTo::End { dx: 0.0, dy: 500.0 }),
+    );
+    assert!(matches!(delivery, Delivery::Uncertain { .. }));
+}
+
+#[test]
+fn whole_value_fill_readback_mismatch_is_delivered_unverified() {
+    let transport = resolved(start_watch(ready(proven(ScriptedTransport::new()))))
+        .expect(
+            "Runtime.callFunctionOn",
+            json!({"result":{"value":{"valueType":"number"}}}),
+        )
+        .expect(
+            "Runtime.callFunctionOn",
+            json!({"result":{"value":{"observed":"33"}}}),
+        )
+        .expect("Runtime.releaseObject", json!({}));
+    let delivery = act_on_ref(transport, Action::Fill { text: "42".into() });
+    assert_eq!(delivery, Delivery::Delivered { verified: false });
 }

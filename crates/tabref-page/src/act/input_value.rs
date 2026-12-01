@@ -5,7 +5,7 @@ use super::assigned_input::AssignedInput;
 use super::element_call::ElementCall;
 use super::fill_outcome::FillOutcome;
 use super::input_value_kind::InputValueKind;
-use super::remote_element::call_function;
+use super::remote_element::call_input_function;
 use super::value_target::ValueTarget;
 use crate::{CdpConnection, PageSession};
 
@@ -52,7 +52,7 @@ pub(crate) fn assign_value(
     let value = kind
         .canonical(target.text)
         .ok_or_else(|| malformed(kind, target.text))?;
-    let reply = call_function(
+    let reply = call_input_function(
         connection,
         session,
         object_id,
