@@ -19,4 +19,4 @@
 - Needle 18
 - Needle 19
 - Needle 20
-… 1 more matches: tabref see --find "<longer text>"
+… 1 more match: tabref see --find "<longer text>"

@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use serde::Serialize;
 use serde_json::{Value, json};
 use tabref_core::contract::{Control, Hit, NodeId, PageModel};
 
@@ -7,26 +8,35 @@ use super::find::MAX_HITS;
 use super::tokens::has_token;
 use super::{RefBook, Rendered};
 
-pub(crate) fn view_json(
-    command: &str,
+#[derive(Serialize)]
+pub(crate) struct Reply<'a> {
+    version: &'static str,
+    ok: bool,
+    command: &'a str,
+    text: String,
+    data: Value,
+}
+
+pub(crate) fn view_json<'a>(
+    command: &'a str,
     model: &PageModel,
     rendered: &Rendered,
     refs: &RefBook,
-) -> Value {
+) -> Reply<'a> {
     let mut view = json!(model);
     let printed: HashSet<_> = rendered.printed.iter().copied().collect();
     annotate(&mut view["body"], &printed, &model.tab, refs);
     annotate(&mut view["dialogs"], &printed, &model.tab, refs);
-    envelope(command, &rendered.text, json!({ "view": view }))
+    envelope(command, rendered.text.clone(), json!({ "view": view }))
 }
 
-pub(crate) fn find_json(
-    command: &str,
+pub(crate) fn find_json<'a>(
+    command: &'a str,
     text: &str,
     hits: &[Hit],
     page_url: &str,
     refs: &mut RefBook,
-) -> Value {
+) -> Reply<'a> {
     let reply = super::render_find(text, hits, page_url, refs);
     let mut values = json!(hits);
     for (index, hit) in hits.iter().take(MAX_HITS).enumerate() {
@@ -39,7 +49,7 @@ pub(crate) fn find_json(
             add_ref(&mut values[index]["expander"], expander, refs.tab(), refs);
         }
     }
-    envelope(command, &reply, json!({ "hits": values }))
+    envelope(command, reply, json!({ "hits": values }))
 }
 
 fn annotate(block: &mut Value, printed: &HashSet<NodeId>, tab: &str, refs: &RefBook) {
@@ -69,6 +79,12 @@ fn add_ref(value: &mut Value, control: &Control, tab: &str, refs: &RefBook) {
     }
 }
 
-fn envelope(command: &str, text: &str, data: Value) -> Value {
-    json!({"version": "0.3", "ok": true, "command": command, "text": text, "data": data})
+fn envelope(command: &str, text: String, data: Value) -> Reply<'_> {
+    Reply {
+        version: "0.3",
+        ok: true,
+        command,
+        text,
+        data,
+    }
 }

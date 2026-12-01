@@ -1,0 +1,5 @@
+page "Dialog" https://fixture.test/page
+dialog:
+  Message
+Body
+-- 3 lines, 23 chars, all shown

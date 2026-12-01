@@ -1,0 +1,44 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Expired",
+    "body": {
+      "id": 17529215046072817388,
+      "kind": "generic",
+      "items": [{"text":{"id":17529215046072792497,"text":"Body"}}],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {
+      "id": 17529215046072825685,
+      "kind": "dialogs",
+      "items": [
+        {
+          "block": {
+            "id": 17529215046072809091,
+            "kind": "alert_dialog",
+            "items": [{"text":{"id":17529215046072800794,"text":"Sign in again."}}],
+            "key": null,
+            "label": "Session expired",
+            "stable": {"key":"sk1:https://fixture.test/*:\"alert_dialog\":Session expired","ambiguous":false},
+            "rows_below": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

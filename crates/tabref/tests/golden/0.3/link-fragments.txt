@@ -1,0 +1,4 @@
+page "Fragments" https://fixture.test/page
+[e1 Jump -> #section]
+[e2 Other -> /other]
+-- 2 lines, 43 chars, all shown

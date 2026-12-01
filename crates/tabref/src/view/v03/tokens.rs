@@ -52,7 +52,11 @@ pub(super) fn control_token(control: &Control, number: Option<u32>, page_url: &s
         .iter()
         .any(|state| matches!(state.as_str(), "type=password" | "protected" | "secure"))
     {
-        output.push_str(" = \"••••\"");
+        if control.value.as_deref().is_none_or(str::is_empty) {
+            output.push_str(" = \"\"");
+        } else {
+            output.push_str(" = \"••••\"");
+        }
     } else if let Some(value) = &control.value {
         let value = value.replace("\r\n", "⏎").replace(['\n', '\r'], "⏎");
         let _ = write!(output, " = {}", quote(&cut_chars(&value, 80)));
@@ -91,26 +95,10 @@ pub(super) fn escape_brackets(text: &str) -> String {
 }
 
 fn short_address(page_url: &str, href: &str) -> String {
-    let resolved = resolve_href(page_url, href);
-    let mut safe = redact_url(&resolved);
-    if let Some((_, fragment)) = resolved.split_once('#') {
-        safe.push('#');
-        safe.push_str(fragment);
-    }
-    let short = match origin_of(&safe) {
-        Some(origin) if Some(origin) == origin_of(page_url) => {
-            let path = &safe[origin.len()..];
-            if path.starts_with('/') {
-                path.to_owned()
-            } else {
-                format!("/{path}")
-            }
-        }
-        Some(_) => safe
-            .split_once("://")
-            .map_or(safe.as_str(), |(_, short)| short)
-            .to_owned(),
-        None => safe,
+    let short = if href.starts_with('#') {
+        href.to_owned()
+    } else {
+        short_document_address(page_url, &redact_url(&resolve_href(page_url, href)))
     };
     let mut escaped = String::new();
     for c in short.chars() {
@@ -121,4 +109,22 @@ fn short_address(page_url: &str, href: &str) -> String {
         }
     }
     cut_chars(&escaped, 120)
+}
+
+fn short_document_address(page_url: &str, safe: &str) -> String {
+    match origin_of(safe) {
+        Some(origin) if Some(origin) == origin_of(page_url) => {
+            let path = &safe[origin.len()..];
+            if path.starts_with('/') {
+                path.to_owned()
+            } else {
+                format!("/{path}")
+            }
+        }
+        Some(_) => safe
+            .split_once("://")
+            .map_or(safe, |(_, short)| short)
+            .to_owned(),
+        None => safe.to_owned(),
+    }
 }

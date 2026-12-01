@@ -12,18 +12,26 @@ pub(super) enum Part<'a> {
 }
 
 impl Part<'_> {
-    fn render(&self, numbers: &mut Numbering<'_>, url: &str) -> (String, Option<NodeId>) {
+    fn render(
+        &self,
+        numbers: &mut Numbering<'_>,
+        url: &str,
+    ) -> (String, Option<NodeId>, Option<u32>) {
         match self {
-            Self::Text(id, text) => (text.clone(), Some(*id)),
+            Self::Text(id, text) => (text.clone(), Some(*id), None),
             Self::Control(control) => {
                 let number = if control.addressable {
                     numbers.number(control.id)
                 } else {
                     None
                 };
-                (control_token(control, number, url), Some(control.id))
+                (
+                    control_token(control, number, url),
+                    Some(control.id),
+                    number,
+                )
             }
-            Self::Separator(text) => ((*text).to_owned(), None),
+            Self::Separator(text) => ((*text).to_owned(), None, None),
         }
     }
 }
@@ -38,8 +46,10 @@ pub(super) struct Line<'a> {
     pub bullet: bool,
     pub wrap: bool,
     pub keep: bool,
-    pub cut: usize,
+    pub code_cut: usize,
+    pub paragraph_cut: usize,
     pub window: Option<WindowCut>,
+    pub unloaded: Option<Unloaded>,
 }
 
 pub(super) struct Title {
@@ -68,15 +78,64 @@ pub(super) struct WindowCut {
     pub hint: String,
 }
 
+pub(super) struct Unloaded {
+    pub kind: WindowKind,
+    pub count: u32,
+    pub label: Option<String>,
+    pub start: usize,
+}
+
 pub(super) struct Output {
     pub text: String,
-    pub ids: Vec<NodeId>,
+    ids: Vec<NodeId>,
     pub after: u32,
+    spans: Vec<Span>,
+}
+
+struct Span {
+    id: NodeId,
+    start: usize,
+    end: usize,
+    after: u32,
+    reference: Option<u32>,
+    atomic: bool,
 }
 
 impl Output {
     pub(super) fn cost(&self) -> usize {
         self.text.chars().count() + 1
+    }
+
+    pub(super) fn plain(depth: usize, text: String, after: u32) -> Self {
+        output(depth, text, Vec::new(), Vec::new(), after)
+    }
+
+    pub(super) fn printed(&self) -> impl Iterator<Item = NodeId> {
+        self.ids
+            .iter()
+            .copied()
+            .chain(self.spans.iter().map(|span| span.id))
+    }
+
+    pub(super) fn last_ref(&self) -> Option<u32> {
+        self.spans.iter().rev().find_map(|span| span.reference)
+    }
+
+    pub(super) fn clip(&mut self, limit: usize, before: u32) {
+        let Some((mut keep, _)) = self.text.char_indices().nth(limit - 1) else {
+            return;
+        };
+        if let Some(span) = self
+            .spans
+            .iter()
+            .find(|span| span.atomic && span.start < keep && keep < span.end)
+        {
+            keep = span.start;
+        }
+        self.text.truncate(keep);
+        self.text.push('…');
+        self.spans.retain(|span| span.start < keep);
+        self.after = self.spans.last().map_or(before, |span| span.after);
     }
 }
 
@@ -97,7 +156,7 @@ impl Line<'_> {
             let mut proposed = prefix.clone();
             join(&mut proposed, &self.prefix);
             for part in &self.parts {
-                let (text, _) = part.render(numbers, url);
+                let (text, _, _) = part.render(numbers, url);
                 append(&mut proposed, part, &text);
             }
             numbers.rewind(mark);
@@ -109,6 +168,7 @@ impl Line<'_> {
                     depth,
                     std::mem::take(&mut prefix),
                     vec![title.id],
+                    Vec::new(),
                     mark,
                 ));
                 depth += 1;
@@ -119,9 +179,10 @@ impl Line<'_> {
             prefix.push_str(&self.prefix);
         }
         let mut previous_control = false;
+        let mut spans = Vec::new();
         for part in &self.parts {
             let mark = numbers.mark();
-            let (text, id) = part.render(numbers, url);
+            let (text, id, reference) = part.render(numbers, url);
             let control = matches!(part, Part::Control(_));
             if self.wrap
                 && previous_control
@@ -132,6 +193,7 @@ impl Line<'_> {
                     depth,
                     std::mem::take(&mut prefix),
                     std::mem::take(&mut ids),
+                    std::mem::take(&mut spans),
                     mark,
                 ));
                 if bullet {
@@ -140,23 +202,34 @@ impl Line<'_> {
                 }
             }
             append(&mut prefix, part, &text);
-            ids.extend(id);
+            if let Some(id) = id {
+                let end = depth * 2 + prefix.len();
+                spans.push(Span {
+                    id,
+                    start: end - text.len(),
+                    end,
+                    after: numbers.mark(),
+                    reference,
+                    atomic: control,
+                });
+            }
             previous_control = control;
         }
         if !prefix.trim().is_empty() {
-            out.push(output(depth, prefix, ids, numbers.mark()));
+            out.push(output(depth, prefix, ids, spans, numbers.mark()));
         }
         out
     }
 }
 
-fn output(depth: usize, text: String, ids: Vec<NodeId>, after: u32) -> Output {
+fn output(depth: usize, text: String, ids: Vec<NodeId>, spans: Vec<Span>, after: u32) -> Output {
     Output {
         text: format!("{}{text}", "  ".repeat(depth))
             .trim_end()
             .to_owned(),
         ids,
         after,
+        spans,
     }
 }
 

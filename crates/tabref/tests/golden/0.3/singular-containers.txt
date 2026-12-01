@@ -1,0 +1,6 @@
+page "Singular" https://fixture.test/page
+1 item:
+- Only
+table 1 row:
+  Only
+-- 4 lines, 35 chars, all shown

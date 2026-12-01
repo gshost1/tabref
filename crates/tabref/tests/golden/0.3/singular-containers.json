@@ -1,0 +1,83 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Singular",
+    "body": {
+      "id": 17529215046072402538,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 17529215046072361053,
+            "kind": "list",
+            "items": [
+              {
+                "block": {
+                  "id": 17529215046072352756,
+                  "kind": "list_item",
+                  "items": [{"text":{"id":17529215046072344459,"text":"Only"}}],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        },
+        {
+          "block": {
+            "id": 17529215046072394241,
+            "kind": "table",
+            "items": [
+              {
+                "block": {
+                  "id": 17529215046072385944,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046072377647,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046072369350,"text":"Only"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {"id":17529215046072410835,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null,"rows_below":null},
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

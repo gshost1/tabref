@@ -1,0 +1,38 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "One code line cut",
+    "body": {
+      "id": 17529215046068494651,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 17529215046068486354,
+            "kind": "pre",
+            "items": [
+              {"text":{"id":17529215046068478057,"text":"code 1\ncode 2\ncode 3\ncode 4\ncode 5\ncode 6\ncode 7\ncode 8\ncode 9\ncode 10\ncode 11\ncode 12\ncode 13\ncode 14\ncode 15\ncode 16\ncode 17\ncode 18\ncode 19\ncode 20\ncode 21\ncode 22\ncode 23\ncode 24\ncode 25\ncode 26\ncode 27\ncode 28\ncode 29\ncode 30\ncode 31\ncode 32\ncode 33\ncode 34\ncode 35\ncode 36\ncode 37\ncode 38\ncode 39\ncode 40\ncode 41"}}
+            ],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {"id":17529215046068502948,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null,"rows_below":null},
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}
