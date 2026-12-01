@@ -11,11 +11,19 @@ mod common;
 mod profile_home;
 
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 
+use common::port_lock::lock_9222;
 use common::{Run, harness_home, live, serve};
 use profile_home::{Dirs, launch_on, launched_pid, stop_browser, tabref};
 
 const PAGE: &str = "<!doctype html><title>Keep</title><h1>Keep</h1>";
+
+fn private_home(name: &str) -> PathBuf {
+    let dir = harness_home(name);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    dir
+}
 
 #[test]
 fn a_new_headless_profile_launch_reports_its_mode_once() {
@@ -24,9 +32,9 @@ fn a_new_headless_profile_launch_reports_its_mode_once() {
     }
     let notice = "note: headless browser (add --headed to see it)";
     for in_process in [true, false] {
-        let home = harness_home("headless-profile");
-        let config = harness_home("headless-config");
-        let profile = harness_home("headless-browser");
+        let home = private_home("headless-profile");
+        let config = private_home("headless-config");
+        let profile = private_home("headless-browser");
         let _dirs = Dirs {
             homes: vec![home.clone(), config.clone(), profile.clone()],
         };
@@ -56,9 +64,9 @@ fn a_new_headless_profile_launch_reports_its_mode_once() {
 
 #[test]
 fn spellings_that_dodge_the_refusals_are_refused_too() {
-    let home = harness_home("profile-dodge");
-    let config = harness_home("profile-dodge-config");
-    let foreign = harness_home("profile-dodge-foreign");
+    let home = private_home("profile-dodge");
+    let config = private_home("profile-dodge-config");
+    let foreign = private_home("profile-dodge-foreign");
     let parent = home.parent().unwrap();
     let home_name = home.file_name().unwrap();
     let missing = parent.join(format!("{}-missing", home_name.to_string_lossy()));
@@ -72,7 +80,6 @@ fn spellings_that_dodge_the_refusals_are_refused_too() {
     };
     std::fs::create_dir_all(config.join("google-chrome")).unwrap();
     std::fs::write(foreign.join("Local State"), "{}").unwrap();
-    std::fs::set_permissions(&foreign, std::fs::Permissions::from_mode(0o700)).unwrap();
     let cases = [
         config.join("chromium").join("..").join("google-chrome"),
         missing
@@ -116,8 +123,8 @@ fn spellings_that_dodge_the_refusals_are_refused_too() {
 
 #[test]
 fn the_users_profile_and_the_state_directory_are_refused() {
-    let home = harness_home("profile-refused");
-    let config = harness_home("profile-refused-config");
+    let home = private_home("profile-refused");
+    let config = private_home("profile-refused-config");
     let dirs = Dirs {
         homes: vec![home.clone(), config.clone()],
     };
@@ -179,13 +186,13 @@ fn a_profile_keeps_its_data_and_its_running_browser_is_reused() {
     if !live() {
         return;
     }
-    let first = harness_home("profile-a");
-    let second = harness_home("profile-b");
+    let first = private_home("profile-a");
+    let second = private_home("profile-b");
     let dirs = Dirs {
         homes: vec![first.clone(), second.clone()],
     };
     let config = first.with_extension("config");
-    let profile = harness_home("profile-dir").join("work");
+    let profile = private_home("profile-dir").join("work");
     let profiles = Dirs {
         homes: vec![profile.parent().unwrap().to_path_buf()],
     };
@@ -215,18 +222,16 @@ fn a_profile_keeps_its_data_and_its_running_browser_is_reused() {
     let elsewhere = tabref(&second, &config, &launch, true);
     let pid_elsewhere = launched_pid(&second);
 
-    let _ = tabref(&first, &config, &["daemon", "stop"], false);
-    if let Some(pid) = pid {
-        stop_browser(pid);
-    }
+    let closed = tabref(&first, &config, &["close", "--browser"], false);
     let relaunched = tabref(&first, &config, &launch, true);
+    let pid_relaunched = launched_pid(&first);
     let read = tabref(
         &first,
         &config,
         &["js", "localStorage.getItem('kept')"],
         true,
     );
-    if let Some(pid) = launched_pid(&first) {
+    if let Some(pid) = pid_relaunched {
         stop_browser(pid);
     }
     drop(dirs);
@@ -252,13 +257,17 @@ fn a_profile_keeps_its_data_and_its_running_browser_is_reused() {
         pid_elsewhere, pid,
         "a launch from another state directory started another browser"
     );
+    assert!(closed.ok, "{}{}", closed.stdout, closed.stderr);
     assert!(relaunched.ok, "{}{}", relaunched.stdout, relaunched.stderr);
-    assert_ne!(launched_pid(&first), pid);
+    assert!(pid_relaunched.is_some());
+    assert_ne!(pid_relaunched, pid);
     assert!(
         read.stdout.contains("yes"),
-        "the profile lost its data: {}{}",
+        "the profile lost its data: {}{}\nclose --browser output: {}{}",
         read.stdout,
-        read.stderr
+        read.stderr,
+        closed.stdout,
+        closed.stderr
     );
 }
 
@@ -267,8 +276,8 @@ fn a_profile_relaunches_after_daemon_stop_with_a_stale_port_file() {
     if !live() {
         return;
     }
-    let home = harness_home("profile-restart");
-    let profile = harness_home("profile-restart-dir");
+    let home = private_home("profile-restart");
+    let profile = private_home("profile-restart-dir");
     let _dirs = Dirs {
         homes: vec![home.clone(), profile.clone()],
     };
@@ -301,12 +310,13 @@ fn a_launch_on_a_profile_is_not_served_by_a_kept_connection_to_another_browser()
     if !live() {
         return;
     }
-    let home = harness_home("profile-kept");
+    let _port = lock_9222();
+    let home = private_home("profile-kept");
     let dirs = Dirs {
         homes: vec![home.clone()],
     };
     let config = home.with_extension("config");
-    let profile = harness_home("profile-kept-dir").join("work");
+    let profile = private_home("profile-kept-dir").join("work");
     let profiles = Dirs {
         homes: vec![profile.parent().unwrap().to_path_buf()],
     };

@@ -14,6 +14,7 @@ mod profile_home;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use common::port_lock::lock_9222;
 use common::{harness_home, live, serve};
 use profile_home::{Dirs, launched_pid, stop_browser, tabref};
 
@@ -39,6 +40,7 @@ fn close_browser_quits_the_launched_browser_and_removes_its_throwaway_profile() 
     if !live() {
         return;
     }
+    let _port = lock_9222();
     let home = harness_home("close-live");
     let config = home.with_extension("config");
     let dirs = Dirs {

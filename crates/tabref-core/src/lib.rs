@@ -3,6 +3,7 @@
 //! refs with the store that keeps them between invocations. Nothing here
 //! talks to a browser or to the operating system.
 
+pub mod contract;
 mod error;
 mod refs;
 mod response;
