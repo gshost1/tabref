@@ -52,6 +52,70 @@ fn cssom_insert_and_delete_rule() {
 }
 
 #[test]
+fn web_animation_with_fill_updates_visibility() {
+    assert_css_visibility(
+        "<p>Visibility probe</p>",
+        "document.querySelector('p').animate({visibility:['visible','hidden']},{fill:'forwards'}).finish()",
+        "document.getAnimations().forEach(animation => animation.cancel())",
+    );
+}
+
+#[test]
+fn custom_element_definition_without_a_shadow_reveals_content() {
+    check(
+        "<style>x-probe:not(:defined){display:none}</style><x-probe>Definition probe</x-probe>",
+        &[
+            ("true", &|model| {
+                assert!(!text(&model.body).contains("Definition probe"))
+            }),
+            (
+                "customElements.define('x-probe', class extends HTMLElement {})",
+                &|model| assert!(text(&model.body).contains("Definition probe")),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn scripted_scroll_inside_shadow_root_refreshes_rows_below() {
+    fn rows(block: &Block) -> Option<u32> {
+        block.rows_below.or_else(|| {
+            block.items.iter().find_map(|item| match item {
+                Item::Block(child) => rows(child),
+                _ => None,
+            })
+        })
+    }
+    check(
+        "<div id=host></div><script>host.attachShadow({mode:'open'}).innerHTML='<style>ul{height:40px;overflow:auto;margin:0;padding:0}li{height:20px}</style><ul><li>A</li><li>B</li><li>C</li><li>D</li></ul>'</script>",
+        &[
+            ("true", &|model| assert_eq!(rows(&model.body), Some(2))),
+            (
+                "host.shadowRoot.querySelector('ul').scrollTop = 20",
+                &|model| assert_eq!(rows(&model.body), Some(1)),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn fallback_group_name_skips_control_contents_and_hidden_text() {
+    fn group(block: &Block) -> Option<&str> {
+        block.items.iter().find_map(|item| match item {
+            Item::Control(control) if control.role == "group" => Some(control.name.as_str()),
+            Item::Block(child) => group(child),
+            _ => None,
+        })
+    }
+    check(
+        "<div style='position:relative'><label for='cat'>Category<textarea>Default textarea value</textarea><select><option>Option text</option></select><script>/* script text */</script><style>/* style text */</style><span hidden>Hidden span</span><span style='display:none'>CSS-hidden span</span></label><input id='cat' role='combobox' aria-expanded='false'></div>",
+        &[("true", &|model| {
+            assert_eq!(group(&model.body), Some("Category"))
+        })],
+    );
+}
+
+#[test]
 fn css_change_outside_rotation_reports_unchecked_coverage() {
     let Some(path) = std::env::var_os("TABREF_MIRROR_VERIFY") else {
         return;

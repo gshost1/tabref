@@ -37,7 +37,6 @@ impl MirrorEngine {
         self.verify_current(tab, before, deadline, false)
     }
 
-    /// For a look, only an exact match against the same independent capture can replace a mismatch.
     fn verify_current(
         &mut self,
         tab: &TabId,
@@ -68,17 +67,19 @@ impl MirrorEngine {
                 .transpose()?;
         }
         let legacy = self.legacy().verify_model(tab, &opaque, deadline)?;
-        let mut sample = self.verification_sample(tab, &legacy, before)?;
-        if catch_up_look
+        let sample = self.verification_sample(tab, &legacy, before)?;
+        let caught_up = catch_up_look
             && sample.can_catch_up()
             && self.sync_look(tab, deadline).is_ok()
-            && let Ok(next) = self.verification_sample(tab, &legacy, before)
-            && sample.caught_up(&next)
-        {
-            sample = next;
-        }
-        self.recording
-            .verify(tab, sample.version, sample.coverage, sample.difference)
+            && self
+                .verification_sample(tab, &legacy, before)
+                .is_ok_and(|next| sample.caught_up(&next));
+        self.recording.verify(
+            tab,
+            sample.version,
+            sample.coverage,
+            (sample.difference, caught_up),
+        )
     }
 
     fn verification_sample(

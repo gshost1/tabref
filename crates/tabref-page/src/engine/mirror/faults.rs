@@ -4,9 +4,9 @@ use tabref_core::{Deadline, contract::TabId};
 use super::MirrorEngine;
 
 impl MirrorEngine {
-    pub(super) fn fault_after_dispatch(&mut self, tab: &TabId, deadline: Deadline) {
+    pub(super) fn fault_after_dispatch(&mut self, tab: &TabId, deadline: Deadline) -> bool {
         let Some(point) = std::env::var_os("TABREF_FAULT") else {
-            return;
+            return false;
         };
         let fault = point
             .to_str()
@@ -46,9 +46,10 @@ impl MirrorEngine {
             true
         });
         match applied {
-            Some(true) => {}
+            Some(true) => return true,
             Some(false) => eprintln!("TABREF_FAULT: unknown fault point"),
             None => eprintln!("TABREF_FAULT: target tab is not held"),
         }
+        false
     }
 }

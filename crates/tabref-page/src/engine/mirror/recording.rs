@@ -81,7 +81,7 @@ impl Recording {
         tab: &TabId,
         version: u64,
         (gaps, unchecked): (u32, u32),
-        (missed, extra): (Vec<String>, Vec<String>),
+        ((missed, extra), caught_up): ((Vec<String>, Vec<String>), bool),
     ) -> Result<(), AppError> {
         let Some(path) = &self.verify else {
             return Ok(());
@@ -90,7 +90,7 @@ impl Recording {
             path,
             &json!({
                 "tab": tab, "version": version, "missed": missed, "extra": extra,
-                "shadow_gaps": gaps, "unchecked": unchecked,
+                "shadow_gaps": gaps, "unchecked": unchecked, "caught_up": caught_up,
             }),
         )
     }

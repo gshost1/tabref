@@ -47,7 +47,8 @@ impl MirrorEngine {
         let ids = &mut self.ids;
         let recording = &self.recording;
         let budget = self.config.node_budget_per_frame;
-        self.connection
+        let result = self
+            .connection
             .with_tab(tab, |conn, page, mirror, _| {
                 loop {
                     if deadline.is_expired() {
@@ -75,23 +76,30 @@ impl MirrorEngine {
                 }
                 let missing: Vec<_> = mirror
                     .frames()
-                    .filter(|world| !state.frames.contains_key(&world.frame_id))
+                    .filter(|world| state.needs_seed(world))
                     .cloned()
                     .collect();
                 for world in missing {
                     state.seed_frame((conn, page, mirror), world, ids, (budget, deadline))?;
                 }
+                let mut incomplete = mirror.frames().any(|world| state.needs_seed(world));
                 let mut environments = Vec::new();
                 let mut modal_changed = false;
                 let mut modal_open = false;
                 for (key, frame) in &state.frames {
+                    if !mirror.frames().any(|world| world == &frame.world) {
+                        continue;
+                    }
                     let next: Environment =
                         match frame
                             .world
                             .read(conn, &format!("{OBSERVER}.environment()"), deadline)
                         {
                             Ok(next) => next,
-                            Err(error) if missing_context(&error) => continue,
+                            Err(error) if missing_context(&error) => {
+                                incomplete = true;
+                                continue;
+                            }
                             Err(error) => return Err(error),
                         };
                     modal_changed |= frame
@@ -151,13 +159,25 @@ impl MirrorEngine {
                     state.publish(tab, ids, recording, state.publish_pending.unwrap_or(0))?;
                 }
                 state.publish_pending = None;
-                Ok(())
+                Ok(incomplete)
             })
-            .unwrap_or(Ok(()))
+            .unwrap_or(Ok(false));
+        state.process_dirty = result.as_ref().map_or(true, |incomplete| *incomplete);
+        result.map(|_| ())
     }
 }
 
 impl Tab {
+    pub(super) fn needs_seed(&self, world: &FrameWorld) -> bool {
+        self.frames
+            .get(&world.frame_id)
+            .is_none_or(|frame| &frame.world != world)
+            && !self
+                .seed_failures
+                .get(&world.frame_id)
+                .is_some_and(|(failed, count)| failed == world && *count == MAX_SEED_ATTEMPTS)
+    }
+
     fn seed_frame(
         &mut self,
         (conn, page, mirror): (&mut CdpConnection, &PageSession, &mut Mirror),

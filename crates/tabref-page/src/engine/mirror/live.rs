@@ -33,6 +33,7 @@ pub(super) struct Tab {
     pub(super) events: VecDeque<MirrorEvent>,
     pub(super) refresh: Option<(String, super::processing::Refresh)>,
     pub(super) publish_pending: Option<u32>,
+    pub(super) process_dirty: bool,
     pub(super) visibility_unchecked: u32,
     pub(super) event_log: super::events::EventLog,
     pub(super) settlement: Option<super::settlement::ActionSettlement>,
@@ -91,6 +92,7 @@ impl MirrorEngine {
             events: VecDeque::new(),
             refresh: None,
             publish_pending: None,
+            process_dirty: false,
             visibility_unchecked: 0,
             event_log: Default::default(),
             settlement: None,
@@ -130,6 +132,21 @@ impl MirrorEngine {
         deadline: Deadline,
         look: bool,
     ) -> Result<(), AppError> {
+        let result = self.sync_coverage_inner(tab, deadline, look);
+        if result.is_err()
+            && let Some(state) = self.tabs.get_mut(tab)
+        {
+            state.process_dirty = true;
+        }
+        result
+    }
+
+    fn sync_coverage_inner(
+        &mut self,
+        tab: &TabId,
+        deadline: Deadline,
+        look: bool,
+    ) -> Result<(), AppError> {
         self.hold(tab, deadline)?;
         self.collect_observations(tab);
         if self.connection.with_tab(tab, |conn, page, _, _| {
@@ -154,9 +171,10 @@ impl MirrorEngine {
                     .map(|world| world.frame_id.clone())
                     .collect();
                 state.visibility_unchecked = 0;
-                let mut refresh = !look || state.frames.len() != frames.len();
+                let mut refresh = !look
+                    || state.frames.len() != frames.len()
+                    || mirror.frames().any(|world| state.needs_seed(world));
                 for frame in frames {
-                    refresh |= !state.frames.contains_key(&frame);
                     let coverage = if look {
                         mirror.look_coverage(conn, &frame, deadline)
                     } else {
@@ -182,6 +200,8 @@ impl MirrorEngine {
             .history
             .set_unchecked_visibility(state.visibility_unchecked);
         let result = if refresh
+            || state.process_dirty
+            || state.frames.values().any(|frame| !frame.rows.is_empty())
             || !events.is_empty()
             || !state.events.is_empty()
             || state.refresh.is_some()

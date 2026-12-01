@@ -1,6 +1,6 @@
 use tabref_core::contract::{
-    ActOptions, Action, Block, BlockKind, Delivery, Engine, EngineConfig, Item, Since, Target,
-    apply,
+    ActOptions, Action, Block, BlockKind, Delivery, Engine, EngineConfig, Item, Locator, Since,
+    Target, apply,
 };
 use tabref_page::engine::{LegacyEngine, MirrorEngine};
 
@@ -80,6 +80,68 @@ fn iframe_form_navigation_is_published_in_the_action_delta() {
 }
 
 #[test]
+fn replacing_a_submitted_form_and_opening_a_modal_preserves_delivery() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[
+        (
+            "/top",
+            r#"<form onsubmit="event.preventDefault(); this.replaceWith(document.createElement('section')); document.querySelector('dialog').showModal()">
+                <button>Submit</button></form><dialog><h2>Update sent</h2><button>Dismiss</button></dialog>"#,
+        ),
+        ("/frame", "<iframe title='Composer' src='/form'></iframe>"),
+        (
+            "/form",
+            "<form action='/sent' method=post><button>Submit</button></form>",
+        ),
+        (
+            "/sent",
+            "<dialog><h2>Update sent</h2><button>Dismiss</button></dialog><script>document.querySelector('dialog').showModal()</script>",
+        ),
+    ]);
+    let chrome = launch();
+    let mut mirror = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let mut connection = connect_to(&chrome);
+    let mut legacy = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+    for (name, engine, iterations) in [
+        ("mirror", &mut mirror as &mut dyn Engine, 20),
+        ("legacy", &mut legacy as &mut dyn Engine, 1),
+    ] {
+        for iteration in 0..iterations {
+            for path in ["/top", "/frame"] {
+                let url = format!("http://127.0.0.1:{port}{path}");
+                let tab = engine.open(&url, false, deadline()).unwrap().tab;
+                let outcome = engine
+                    .act(
+                        &tab,
+                        Target::Locate(Locator {
+                            name: Some("Submit".to_owned()),
+                            ..Locator::default()
+                        }),
+                        Action::Click { count: 1 },
+                        ActOptions::default(),
+                        deadline(),
+                    )
+                    .unwrap_or_else(|e| panic!("{name} {path} iteration {iteration}: {e:?}"));
+                assert!(
+                    matches!(outcome.delivery, Delivery::Delivered { .. })
+                        && !format!("{outcome:?}").contains("cdp_protocol_error"),
+                    "{name} {path} iteration {iteration}: {outcome:?}"
+                );
+                let look = engine.look(&tab, None, None, deadline()).unwrap();
+                assert!(
+                    visible(&look.model.body, "Update sent")
+                        || visible(&look.model.dialogs, "Update sent"),
+                    "{name} {path} iteration {iteration}: {look:?}"
+                );
+            }
+        }
+    }
+    mirror.shutdown(deadline());
+}
+
+#[test]
 fn modal_has_only_dialog_refs_and_keeps_frame_dom_fallback_names() {
     if !live() {
         return;
@@ -87,7 +149,7 @@ fn modal_has_only_dialog_refs_and_keeps_frame_dom_fallback_names() {
     let port = serve(&[
         (
             "/",
-            "<a href='/'>Background</a><iframe src='/form'></iframe><dialog><h2 hidden>Hidden</h2><h2>Ticket <em>status</em></h2><button>Dismiss</button></dialog>",
+            "<a href='/'>Background</a><iframe src='/form'></iframe><dialog><h2 hidden>Hidden</h2><div hidden><h2>Old</h2></div><h2>Ticket <em>status</em></h2><button>Dismiss</button></dialog>",
         ),
         ("/form", "<label>Message <input name='body'></label>"),
     ]);

@@ -217,7 +217,7 @@ impl Projection {
         let kind = block_kind(node, facts);
         let control = if let Some(ax) = input.ax.controls.get(&dom).filter(|ax| ax.role != "cell") {
             let id = self.id(dom, Kind::Control, input, ids)?;
-            let name = super::block_kind::control_name(node, input.dom, ax);
+            let name = super::block_kind::control_name(node, input, ax);
             let options = if tag == "select" {
                 options(node, input.dom)
             } else {

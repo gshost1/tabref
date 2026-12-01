@@ -90,6 +90,7 @@
   let visibilityStyle = '';
   let checkedEnvironment;
   let checkedSeq;
+  let checkedAnimations = 0;
   const visibilityEvents = ['scroll', 'pointerover', 'pointerout', 'pointerdown', 'pointerup',
     'focusin', 'focusout', 'animationstart', 'animationend', 'animationcancel',
     'transitionrun', 'transitionend', 'transitioncancel', 'fullscreenchange', 'toggle'];
@@ -114,7 +115,9 @@
     checkLate();
     checkControls();
     const current = environment();
+    const animations = document.getAnimations().length;
     if (queue.length || overflow || fresh.size || checkedSeq !== seq ||
+        animations || animations !== checkedAnimations ||
         uncheckedVisibility || JSON.stringify(current) !== checkedEnvironment ||
         visibilityStyleState(current.layout) !== visibilityStyle) {
       const [nextSeq, skipped] = flushCoverage();

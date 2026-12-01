@@ -142,6 +142,9 @@ impl MirrorEngine {
             if sync.is_err() {
                 self.collect_observations(tab);
             }
+            if sync.as_ref().is_err_and(|error| self.transport_lost(error)) {
+                return sync.map(|()| SettleEnd::Capped);
+            }
             if deadline.is_expired() {
                 return Ok(SettleEnd::Deadline);
             }
@@ -161,7 +164,7 @@ impl MirrorEngine {
                 .as_ref()
                 .is_err_and(|error| settlement.retry_child_sync(error, retrying_child_sync));
             if limit.is_expired() {
-                if retry || retrying_child_sync {
+                if sync.is_err() || retrying_child_sync || state.process_dirty {
                     return Ok(SettleEnd::Capped);
                 }
                 return Ok(match wait {
@@ -175,6 +178,10 @@ impl MirrorEngine {
                 continue;
             }
             sync?;
+            if state.process_dirty {
+                std::thread::sleep(limit.remaining().min(SAMPLE));
+                continue;
+            }
             if settlement.child_load_ended {
                 continue;
             }

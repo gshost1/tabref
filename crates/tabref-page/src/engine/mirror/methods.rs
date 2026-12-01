@@ -7,6 +7,14 @@ use super::super::{
 use super::MirrorEngine;
 
 impl MirrorEngine {
+    pub(super) fn transport_lost(&self, error: &AppError) -> bool {
+        self.connection.is_closed()
+            || matches!(
+                error.kind(),
+                Some("cdp_transport_closed" | "cdp_transport_failed")
+            )
+    }
+
     pub(super) fn legacy(&mut self) -> LegacyEngine<'_> {
         let mut legacy = LegacyEngine::new(
             self.connection.connection(),
@@ -33,10 +41,11 @@ impl Engine for MirrorEngine {
             return Err(deadline.timeout_error());
         }
         let before = self.before_verify(tab);
-        let synced = self.sync_look(tab, deadline);
-        let verified = self.verify_after_sync(tab, before.as_ref(), deadline, synced.is_ok());
-        synced.and(verified)?;
-        self.model_look(tab, root, since)
+        let look = self
+            .sync_look(tab, deadline)
+            .and_then(|()| self.model_look(tab, root, since));
+        let verified = self.verify_after_sync(tab, before.as_ref(), deadline, look.is_ok());
+        look.and_then(|look| verified.map(|()| look))
     }
 
     fn changes_since(&mut self, tab: &TabId, since: u64) -> Result<Since, AppError> {
@@ -131,7 +140,11 @@ impl Engine for MirrorEngine {
             {
                 Ok(id) => result.target = id,
                 Err(error) => {
-                    result.delivery = uncertain(&error);
+                    if self.transport_lost(&error)
+                        && matches!(result.delivery, Delivery::Delivered { .. })
+                    {
+                        result.delivery = uncertain(&error);
+                    }
                     result.target = self
                         .tabs
                         .get(tab)
@@ -146,26 +159,18 @@ impl Engine for MirrorEngine {
             result.target = roots.0;
         }
         #[cfg(feature = "fault-inject")]
-        if self.connection.connection().input_sends() > sends_before
+        let faulted = self.connection.connection().input_sends() > sends_before
             && matches!(result.delivery, Delivery::Delivered { .. })
-        {
-            self.fault_after_dispatch(tab, deadline);
-        }
+            && self.fault_after_dispatch(tab, deadline);
+        #[cfg(not(feature = "fault-inject"))]
+        let faulted = false;
         let synced = if let Some(start) = start {
-            let settled = self
-                .settle_action(tab, start, follow_late, deadline)
-                .map(|settle| {
-                    result.settle = settle;
-                });
-            let verified = self.verify_settle(tab, before.as_ref(), deadline);
-            if result.settle.end == SettleEnd::Deadline {
-                settled
-            } else {
-                settled.and(verified)
-            }
+            self.settle_action(tab, start, follow_late, deadline)
+                .map(|settle| result.settle = settle)
         } else {
-            self.sync_and_verify(tab, before.as_ref(), deadline)
+            self.sync(tab, deadline)
         };
+        let verified = self.verify_settle(tab, before.as_ref(), deadline);
         self.collect_observations(tab);
         if let Some(state) = self.tabs.get_mut(tab) {
             for event in std::mem::take(&mut result.events) {
@@ -183,10 +188,24 @@ impl Engine for MirrorEngine {
             self.wait_for_action_popup(&result.events, deadline);
         }
         let synced = if clicked_closed_tab { Ok(()) } else { synced };
-        if let Err(error) = synced.and_then(|()| self.recording.events(&result.events)) {
-            result.delivery = uncertain(&error);
+        if synced.is_err() {
+            result.settle.end = if deadline.is_expired() {
+                SettleEnd::Deadline
+            } else {
+                SettleEnd::Capped
+            };
         }
+        if let Err(error) = synced.as_ref().and(verified.as_ref())
+            && matches!(result.delivery, Delivery::Delivered { .. })
+            && (faulted || self.transport_lost(error))
+        {
+            result.delivery = uncertain(error);
+        }
+        let _ = self.recording.events(&result.events);
         result.changes = version
+            .filter(|_| {
+                synced.is_ok() && self.tabs.get(tab).is_some_and(|state| !state.process_dirty)
+            })
             .and_then(|from| self.changes_since(tab, from).ok())
             .unwrap_or(Since::Gone);
         result.legacy = None;

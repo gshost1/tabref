@@ -9,6 +9,8 @@ mod element_kind;
 mod fixtures;
 #[path = "live_mirror_engine/native_inputs.rs"]
 mod native_inputs;
+#[path = "live_mirror_engine/observation_failure.rs"]
+mod observation_failure;
 #[path = "live_mirror_engine/password.rs"]
 mod password;
 #[path = "live_mirror_engine/resolution.rs"]

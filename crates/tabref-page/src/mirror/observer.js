@@ -166,7 +166,10 @@
         late.delete(id);
         if (!observed.has(host.shadowRoot)) sweepShadows(host);
       } else if (host.matches(':defined')) {
-        if (until === null) late.set(id, now + 1_000);
+        if (until === null) {
+          late.set(id, now + 1_000);
+          layoutChanged();
+        }
         else if (now >= until) late.delete(id);
       }
     }
@@ -346,6 +349,7 @@
     const seq = flush();
     checkedEnvironment = JSON.stringify(environment());
     checkedSeq = seq;
+    checkedAnimations = document.getAnimations().length;
     return [seq, uncheckedVisibility];
   }
 
