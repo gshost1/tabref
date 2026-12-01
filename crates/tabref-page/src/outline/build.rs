@@ -1,6 +1,7 @@
-use super::block::Block;
+use std::collections::BTreeMap;
+
 use super::block_kind::BlockKind;
-use super::outline_builder::OutlineBuilder;
+use super::outline_builder::{BlockOrigin, Loaders, OutlineBuilder, TrackedBlock};
 use super::outline_input::OutlineInput;
 use super::page_outline::PageOutline;
 use super::walk_context::WalkContext;
@@ -9,17 +10,25 @@ use super::walk_context::WalkContext;
 /// order with dialogs and fixed overlays lifted out, frames shown or
 /// counted.
 pub fn build_outline(input: &OutlineInput) -> PageOutline {
-    let mut builder = OutlineBuilder::new(input, true);
-    let mut body = Block::new(BlockKind::Generic);
+    outline_with_origins(input, None).outline
+}
+
+pub(crate) struct OutlineWithOrigins {
+    pub(crate) outline: PageOutline,
+    pub(crate) body: BlockOrigin,
+    pub(crate) dialogs: BTreeMap<usize, BlockOrigin>,
+}
+
+pub(crate) fn outline_with_origins(
+    input: &OutlineInput,
+    loaders: Option<&Loaders>,
+) -> OutlineWithOrigins {
+    let mut builder = OutlineBuilder::new(input, true, loaders);
+    let mut body = TrackedBlock::new(BlockKind::Generic, None);
     if let Some(tree) = input.trees.first() {
         builder.visit(&WalkContext::default(), tree.body(), &mut body);
     }
-    flatten_root(&mut body);
-    PageOutline {
-        body,
-        dialogs: builder.dialogs,
-        frames: builder.frames,
-    }
+    finish(builder, body)
 }
 
 /// Reads one element, found by its target and backend node id in any
@@ -30,7 +39,16 @@ pub fn build_outline_at(
     target_id: &str,
     backend_id: i64,
 ) -> Option<PageOutline> {
-    let mut builder = OutlineBuilder::new(input, false);
+    outline_at_with_origins(input, target_id, backend_id, None).map(|tracked| tracked.outline)
+}
+
+pub(crate) fn outline_at_with_origins(
+    input: &OutlineInput,
+    target_id: &str,
+    backend_id: i64,
+    loaders: Option<&Loaders>,
+) -> Option<OutlineWithOrigins> {
+    let mut builder = OutlineBuilder::new(input, false, loaders);
     let (capture, document, index) =
         builder
             .captures
@@ -49,22 +67,20 @@ pub fn build_outline_at(
         document,
         ..WalkContext::default()
     };
-    let mut body = Block::new(BlockKind::Generic);
+    let mut body = TrackedBlock::new(BlockKind::Generic, None);
     builder.visit(&context, index, &mut body);
-    flatten_root(&mut body);
-    Some(PageOutline {
-        body,
-        dialogs: builder.dialogs,
-        frames: builder.frames,
-    })
+    Some(finish(builder, body))
 }
 
-fn flatten_root(body: &mut Block) {
-    while let [super::item::Item::Block(inner)] = body.items.as_slice() {
-        if inner.kind != BlockKind::Generic {
-            break;
-        }
-        let inner = inner.clone();
-        body.items = inner.items;
+fn finish(builder: OutlineBuilder<'_>, mut body: TrackedBlock) -> OutlineWithOrigins {
+    body.flatten_root();
+    OutlineWithOrigins {
+        outline: PageOutline {
+            body: body.block,
+            dialogs: builder.dialogs,
+            frames: builder.frames,
+        },
+        body: body.origin,
+        dialogs: builder.dialog_origins,
     }
 }

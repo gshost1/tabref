@@ -16,6 +16,7 @@ fn tags_and_roles_open_the_blocks_they_mean() {
     let header = dom.element(2, "header", &[], Some("block"));
     let section = dom.element(2, "section", &[("aria-label", "News")], Some("block"));
     let layout = dom.element(2, "table", &[("role", "presentation")], Some("table"));
+    crate::engine::assert_fixture_round_trip(&dom);
     let nodes = &dom.tree.nodes;
     assert_eq!(
         semantic_kind(&nodes[heading], false),
@@ -76,6 +77,7 @@ fn hidden_inputs_scripts_and_aria_hidden_are_skipped_and_dialogs_are_known() {
     let script = dom.element(2, "script", &[], None);
     let decor = dom.element(2, "span", &[("aria-hidden", "true")], Some("inline"));
     let modal = dom.element(2, "div", &[("aria-modal", "true")], Some("block"));
+    crate::engine::assert_fixture_round_trip(&dom);
     let nodes = &dom.tree.nodes;
     assert!(is_skipped(&nodes[hidden]) && is_skipped(&nodes[script]) && is_skipped(&nodes[decor]));
     assert!(is_dialog_markup(&nodes[modal]));
@@ -101,6 +103,7 @@ fn an_svg_image_name_keeps_it_in_the_outline_walk() {
         ],
         Some("inline"),
     );
+    crate::engine::assert_fixture_round_trip(&dom);
     assert!(!is_skipped(&dom.tree.nodes[labelled]));
     assert!(is_skipped(&dom.tree.nodes[decorative]));
     assert!(is_skipped(&dom.tree.nodes[hidden]));

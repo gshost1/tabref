@@ -153,6 +153,7 @@ impl ServerState {
         });
         json!({
             "running": true,
+            "engine": super::engine_state::name(super::engine_state::running()),
             "pid": std::process::id(),
             "build": self.build,
             "cdp": self.cdp,

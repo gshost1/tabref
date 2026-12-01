@@ -23,9 +23,10 @@ const LINE_CHARS: u64 = 100;
 /// and whether the page says it is hidden. A scroll that could not move
 /// fires no scroll event and changes no intersection. It can still see
 /// whether an earlier scroll's requests are pending.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct ScrollStep {
     pub(crate) moved: bool,
+    pub(crate) moved_px: f64,
     pub(crate) near: bool,
     pub(crate) at_end: bool,
     pub(crate) hidden: bool,
@@ -63,7 +64,7 @@ fn run(
     connection: &mut CdpConnection,
     session: &PageSession,
     site: ScrollSite<'_>,
-    (source, arguments): (&str, &[Value]),
+    (source, arguments, input): (&str, &[Value], bool),
     deadline: Deadline,
 ) -> Result<Value, AppError> {
     let function = source
@@ -72,6 +73,7 @@ fn run(
     let script = SiteScript {
         function: &function,
         arguments,
+        input,
     };
     site.call(connection, session, script, deadline)
 }
@@ -103,9 +105,16 @@ pub(crate) fn scroll_step(
         json!(REQUEST_MAX_AGE_MS),
         json!(watch_end),
     ];
-    let reply = run(connection, session, site, (SCROLL, &arguments), deadline)?;
+    let reply = run(
+        connection,
+        session,
+        site,
+        (SCROLL, &arguments, true),
+        deadline,
+    )?;
     Ok(ScrollStep {
         moved: flag(&reply, "moved"),
+        moved_px: reply["movedPx"].as_f64().unwrap_or_default(),
         near: flag(&reply, "near"),
         at_end: flag(&reply, "atEnd"),
         hidden: flag(&reply, "hidden"),
@@ -121,11 +130,19 @@ pub(crate) fn watch_scroll(
     session: &PageSession,
     site: ScrollSite<'_>,
     deadline: Deadline,
-) -> Result<Option<(bool, bool, f64)>, AppError> {
-    let reply = run(connection, session, site, (WATCH, &[]), deadline)?;
-    Ok(reply["started"]
-        .as_f64()
-        .map(|started| (flag(&reply, "moved"), flag(&reply, "atEnd"), started)))
+) -> Result<Option<(ScrollStep, f64)>, AppError> {
+    let reply = run(connection, session, site, (WATCH, &[], true), deadline)?;
+    Ok(reply["started"].as_f64().map(|started| {
+        (
+            ScrollStep {
+                moved: flag(&reply, "moved"),
+                moved_px: reply["movedPx"].as_f64().unwrap_or_default(),
+                at_end: flag(&reply, "atEnd"),
+                ..ScrollStep::default()
+            },
+            started,
+        )
+    }))
 }
 
 /// Waits for the next animation frame and two tasks after it, so that
@@ -139,7 +156,7 @@ pub(crate) fn wait_frames(
     site: ScrollSite<'_>,
     deadline: Deadline,
 ) -> Result<bool, AppError> {
-    Ok(run(connection, session, site, (FRAMES, &[]), deadline)?.as_bool() == Some(true))
+    Ok(run(connection, session, site, (FRAMES, &[], false), deadline)?.as_bool() == Some(true))
 }
 
 /// What the watch saw so far. `None` once the watch is gone.
@@ -149,7 +166,7 @@ pub(crate) fn count_added(
     site: ScrollSite<'_>,
     deadline: Deadline,
 ) -> Result<Option<ScrollCount>, AppError> {
-    let reply = run(connection, session, site, (COUNT, &[]), deadline)?;
+    let reply = run(connection, session, site, (COUNT, &[], false), deadline)?;
     if reply.is_null() {
         return Ok(None);
     }
@@ -174,7 +191,13 @@ pub(crate) fn read_loaded(
     deadline: Deadline,
 ) -> Result<Option<ScrollLoaded>, AppError> {
     let arguments = [json!(LINE_BUDGET), json!(LINE_CHARS)];
-    let reply = run(connection, session, site, (READ, &arguments), deadline)?;
+    let reply = run(
+        connection,
+        session,
+        site,
+        (READ, &arguments, false),
+        deadline,
+    )?;
     if reply.is_null() {
         return Ok(None);
     }

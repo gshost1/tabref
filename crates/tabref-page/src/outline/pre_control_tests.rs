@@ -26,6 +26,7 @@ fn a_referenced_code_wrapper_keeps_capped_pre_lines_and_its_ref() {
     );
     let mut input = input(dom);
     reference(&mut input, code, "button", "Copy");
+    crate::engine::assert_outline_round_trip(&input);
     let (hits, total) = search_text(&input, "needle", 20);
     assert_eq!(total, 5);
     assert_eq!(hits.len(), 4);
@@ -47,6 +48,7 @@ fn a_referenced_pre_does_not_repeat_its_matched_lines_as_a_control() {
     dom.text(pre, "needle 1\nneedle 2", true);
     let mut input = input(dom);
     reference(&mut input, pre, "button", "Copy");
+    crate::engine::assert_outline_round_trip(&input);
     let (hits, total) = search_text(&input, "needle", 20);
     assert_eq!(total, 2);
     for hit in hits {
@@ -67,6 +69,7 @@ fn a_pre_line_keeps_inline_link_text_and_its_ref() {
     dom.text(pre, " for needle more", true);
     let mut input = input(dom);
     reference(&mut input, link, "link", "docs");
+    crate::engine::assert_outline_round_trip(&input);
     for query in ["see docs", "needle", "docs"] {
         let (hits, total) = search_text(&input, query, 20);
         assert_eq!(total, 1, "{query}");
@@ -100,6 +103,7 @@ fn man_page_links_count_toward_the_pre_line_cap_without_duplicate_hits() {
             .unwrap()
             .ref_text = format!("@s1:e{}", line + 1);
     }
+    crate::engine::assert_outline_round_trip(&input);
     let (hits, total) = search_text(&input, "open(2)", 20);
     assert_eq!(total, 6);
     assert_eq!(hits.len(), 4);
@@ -134,6 +138,7 @@ fn a_button_in_a_matching_pre_line_is_not_a_second_hit() {
     dom.text(pre, " the operation.\n", true);
     let mut input = input(dom);
     reference(&mut input, button, "button", "Try again");
+    crate::engine::assert_outline_round_trip(&input);
     for (query, expected) in [
         ("Retry", "Retry the operation."),
         ("Tooltip hint", "Tooltip hint"),
@@ -163,6 +168,7 @@ fn large_referenced_code_wrappers_scale_with_the_number_of_lines() {
         }
         let mut input = input(dom);
         reference(&mut input, code, "button", "Copy");
+        crate::engine::assert_outline_round_trip(&input);
         let start = Instant::now();
         let (hits, total) = search_text(&input, "needle", 20);
         let duration = start.elapsed();
