@@ -89,27 +89,40 @@ pub enum Change {
     },
 }
 
+#[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum HeaderStage {
+    #[default]
+    Start,
+    Title,
+    Url,
+    Body,
+}
+
 pub(super) fn check_record_placement(
     record: &Change,
     index: usize,
     len: usize,
-    past_headers: &mut bool,
+    stage: &mut HeaderStage,
 ) -> Result<(), ApplyError> {
-    let reason = match record {
-        Change::Title { .. } | Change::Url { .. } if *past_headers => {
-            ApplyErrorReason::TitleOrUrlNotFirst
+    let next = match record {
+        Change::Title { .. } => HeaderStage::Title,
+        Change::Url { .. } => HeaderStage::Url,
+        Change::Meta { .. } if index + 1 != len => {
+            return Err(ApplyError {
+                index: Some(index),
+                reason: ApplyErrorReason::MetaNotLast,
+            });
         }
-        Change::Title { .. } | Change::Url { .. } => return Ok(()),
-        Change::Meta { .. } if index + 1 != len => ApplyErrorReason::MetaNotLast,
-        _ => {
-            *past_headers = true;
-            return Ok(());
-        }
+        _ => HeaderStage::Body,
     };
-    Err(ApplyError {
-        index: Some(index),
-        reason,
-    })
+    if next != HeaderStage::Body && next <= *stage {
+        return Err(ApplyError {
+            index: Some(index),
+            reason: ApplyErrorReason::TitleOrUrlNotFirst,
+        });
+    }
+    *stage = next;
+    Ok(())
 }
 
 #[derive(Default)]
