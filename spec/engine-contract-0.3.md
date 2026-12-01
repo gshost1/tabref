@@ -67,7 +67,7 @@ Owner: the 0.3 orchestrator. Changes go through the orchestrator only; each chan
 PageModel { tab: TabId, version: u64, url, title, body: Block, dialogs: Block,
             ref_order: Vec<RefNode>, frames: Frames, truncated: Option<Truncation> }
 Block     { id: NodeId, kind: BlockKind, items: Vec<Item>, key: Option<String>,
-            label: Option<String>, stable: Option<StableKey> }
+            label: Option<String>, stable: Option<StableKey>, rows_below: Option<u32> }
 Item      = Text { id: NodeId, text: String } | Control(Control) | Break { id: NodeId } | Block(Block)
 Control   { id: NodeId, stable: StableKey, role, name, href, value, states: Vec<String>,
             options: Vec<SelectOption>, clickable: bool, addressable: bool }
@@ -88,6 +88,11 @@ Truncation{ frames: Vec<{ frame: String, nodes_left: u32 }> }
   DOM order.
 - `addressable`: the surface prints a ref only when true. Legacy: "had a 0.2 ref". Mirror: "act()
   can target it" [N2].
+- `rows_below`: for a scrollable list or table, how many of its items lie past the scroll position
+  when the engine can count them (rendered but off-screen); `None` when unknown (virtualized lists).
+  The surface's "N more rows below" line uses it.
+- `BlockKind::AlertDialog` (role `alertdialog`) is MirrorEngine's; LegacyEngine keeps mapping it to
+  `Dialog`, as 0.2 does.
 - Hidden text is not in the model; `search` (§6) covers it.
 - `truncated`: MirrorEngine caps at `node_budget_per_frame` (default 20,000 model nodes) and says what
   it left out. LegacyEngine keeps its time budgets and reports what it can [E-F14]. Print budgets
@@ -108,7 +113,7 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
           | Value    { id: NodeId, old: Option<String>, new: Option<String> }
           | States   { id: NodeId, added: Vec<String>, removed: Vec<String> }
           | Replaced { id: NodeId, item: Item }              // Text or Control, any other field [B4]
-          | BlockMeta{ id: NodeId, kind: BlockKind, key: Option<String>, label: Option<String>,
+          | BlockMeta{ id: NodeId, kind: BlockKind, key: Option<String>, label: Option<String>, rows_below: Option<u32>,
                        stable: Option<StableKey> }
           | Meta     { frames: Frames, truncated: Option<Truncation>, ref_order: Vec<RefNode> }
           | Title    { old: String, new: String }
@@ -132,7 +137,8 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
   older than history (`history_versions`, default 64, or `record_cap` records, whichever is less)
   [G-F2, E-F13].
 - **Order is fixed** so recordings replay byte for byte: dependencies first (a `Moved` out of a block
-  precedes its `Removed`; a parent's `Added` precedes anything placed in it). Independent records sort
+  precedes its `Removed`; a parent's `Added` precedes anything placed in it; a record placed `after` an
+  anchor that is itself removed precedes that `Removed`; an anchor that survives creates no tie to it). Independent records sort
   by the affected node's document order (body before dialogs), using the old model (`from`) for
   `Removed` and the new model (`to`) for other nodes; ties by variant order above. `Title`, `Url` are
   first and `Meta` last [ADG-8].
@@ -305,8 +311,9 @@ outside your area: ask the orchestrator; do not make it.
    code, waits, tabs, dialogs, downloads, change reports, empty and no-change pages, cut markers, and
    `--json` of each). Allowed normalizations only: `@sXXXX:` prefixes removed, fixture port → `PORT`,
    temp paths → `TMP`, `\b\d+ ?ms\b` → `Nms`, `"elapsed_ms":\d+` → `"elapsed_ms":N`,
-   target ids (8 or 32 hex characters in tabs/close output) → `TARGET`, and the PID printed by
-   `close --browser` → `PID`. Goldens are captured by running the v0.2.1 tag binary,
+   target ids (8 or 32 hex characters in tabs/close output and `dialogs[].tab`) → `TARGET`, the PID
+   printed by `close --browser` → `PID`, `snapshot_id` values → `SNAP`, `"waited_ms":\d+` →
+   `"waited_ms":N`, and `"backend_node_id":\d+` → `"backend_node_id":N`. Goldens are captured by running the v0.2.1 tag binary,
    never by blessing new code [G-F5].
 4. Conformance suite (offline `apply` tests on recorded streams + live tests per §2-§8) green on both
    engines; rows that don't apply to legacy assert `Gone`, not a wrong set.

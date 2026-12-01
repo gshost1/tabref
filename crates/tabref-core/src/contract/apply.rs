@@ -242,6 +242,7 @@ fn apply_record(
             key,
             label,
             stable,
+            rows_below,
         } => {
             if (*id == model.dialogs.id) != (*kind == BlockKind::Dialogs) {
                 return Err(InvalidDialogsKind(*id));
@@ -251,6 +252,7 @@ fn apply_record(
             block.key.clone_from(key);
             block.label.clone_from(label);
             block.stable.clone_from(stable);
+            block.rows_below = *rows_below;
         }
         Change::Meta {
             frames,

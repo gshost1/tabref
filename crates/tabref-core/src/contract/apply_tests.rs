@@ -25,6 +25,7 @@ fn replays_fields_and_meta() {
             key: Some("key".into()),
             label: Some("heading".into()),
             stable: Some(stable()),
+            rows_below: None,
         },
         Change::Text {
             id: NodeId(4),
@@ -190,7 +191,7 @@ fn uses_an_evacuated_anchor_before_removing_its_old_ancestor() {
         id: NodeId(3),
         item: Item::Block(block(3, BlockKind::Paragraph, vec![])),
     };
-    let changes = set(vec![move_anchor, add_after_anchor, remove_ancestor]);
+    let changes = set(vec![move_anchor, remove_ancestor, add_after_anchor]);
     let after = apply(&before, &changes).unwrap();
     assert_eq!(check_order(&before, &after, &changes), Ok(()));
 }
