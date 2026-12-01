@@ -14,12 +14,61 @@ fn answer(transport: ScriptedTransport, value: Value) -> ScriptedTransport {
 }
 
 fn filled(read_back: &str) -> ScriptedTransport {
-    let transport = answer(
-        resolved(ScriptedTransport::new()),
-        json!({ "editable": true }),
+    filled_with(json!({ "editable": true }), json!({ "text": read_back }))
+}
+
+fn filled_with(prepared: Value, read_back: Value) -> ScriptedTransport {
+    let transport =
+        answer(resolved(ScriptedTransport::new()), prepared).expect("Input.insertText", json!({}));
+    answer(transport, read_back).expect("Runtime.releaseObject", json!({}))
+}
+
+#[test]
+fn a_field_that_turns_secret_on_the_write_hides_both_values() {
+    let mut connection = CdpConnection::new(
+        filled_with(
+            json!({ "editable": true, "before": "old", "secret": { "inputType": "text" } }),
+            json!({ "text": "hunter2", "secret": { "inputType": "password" } }),
+        )
+        .boxed(),
+    );
+
+    let outcome = fill(
+        &mut connection,
+        &session(),
+        &token(901),
+        "hunter2",
+        deadline(),
     )
-    .expect("Input.insertText", json!({}));
-    answer(transport, json!(read_back)).expect("Runtime.releaseObject", json!({}))
+    .unwrap();
+
+    assert!(outcome.verified && outcome.secret);
+    assert_eq!(outcome.observed.as_deref(), Some(crate::HIDDEN_VALUE));
+    assert_eq!(outcome.previous.as_deref(), Some(crate::HIDDEN_VALUE));
+}
+
+#[test]
+fn a_field_shown_in_clear_after_the_write_stays_hidden() {
+    let mut connection = CdpConnection::new(
+        filled_with(
+            json!({ "editable": true, "before": "", "secret": { "inputType": "password" } }),
+            json!({ "text": "hunter2", "secret": { "inputType": "text" } }),
+        )
+        .boxed(),
+    );
+
+    let outcome = fill(
+        &mut connection,
+        &session(),
+        &token(902),
+        "hunter2",
+        deadline(),
+    )
+    .unwrap();
+
+    assert!(outcome.secret);
+    assert_eq!(outcome.observed.as_deref(), Some(crate::HIDDEN_VALUE));
+    assert_eq!(outcome.previous.as_deref(), Some(""));
 }
 
 #[test]

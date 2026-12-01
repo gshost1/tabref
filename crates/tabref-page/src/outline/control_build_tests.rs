@@ -95,3 +95,35 @@ fn states_come_from_the_dom_and_the_snapshot() {
         ("Economics", ["collapsed".to_owned()].as_slice())
     );
 }
+
+#[test]
+fn a_password_value_is_hidden_and_an_empty_one_stays_absent() {
+    let mut dom = TestDom::new();
+    dom.tree.target_id = "control-password-tab".into();
+    let password = dom.element(2, "input", &[("type", "password")], Some("inline-block"));
+    dom.form(password).input_value = Some("hunter2".into());
+    let empty = dom.element(2, "input", &[("type", "PASSWORD")], Some("inline-block"));
+    dom.form(empty).input_value = Some(String::new());
+    let user = dom.element(2, "input", &[("name", "user")], Some("inline-block"));
+    dom.form(user).input_value = Some("alice".into());
+    let control = control_of(&dom.tree, password, Some(&label("textbox", "Password"))).unwrap();
+    assert_eq!(control.value.as_deref(), Some(crate::HIDDEN_VALUE));
+    assert!(control.states.iter().any(|state| state == "type=password"));
+    let empty = control_of(&dom.tree, empty, None).unwrap();
+    assert_eq!(empty.value, None);
+    let user = control_of(&dom.tree, user, None).unwrap();
+    assert_eq!(user.value.as_deref(), Some("alice"));
+}
+
+#[test]
+fn a_password_value_the_snapshot_reports_is_hidden_too() {
+    let mut dom = TestDom::new();
+    dom.tree.target_id = "control-snapshot-tab".into();
+    let password = dom.element(2, "input", &[("type", "password")], Some("inline-block"));
+    let reported = RefLabel {
+        value: Some("•••••••".into()),
+        ..label("textbox", "PIN")
+    };
+    let control = control_of(&dom.tree, password, Some(&reported)).unwrap();
+    assert_eq!(control.value.as_deref(), Some(crate::HIDDEN_VALUE));
+}

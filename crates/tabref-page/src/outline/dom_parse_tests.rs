@@ -57,3 +57,38 @@ fn a_capture_reads_into_a_tree_with_attributes_layout_and_form_state() {
 fn an_empty_reply_has_no_documents() {
     assert!(parse_capture(&json!({}), "T1").is_empty());
 }
+
+#[test]
+fn text_a_secret_field_holds_or_the_page_draws_masked_is_hidden() {
+    let capture = json!({
+        "strings": ["#document", "BODY", "TEXTAREA", "#text", "maskednote88", "DIV", "maskededit66",
+                    "block", "visible", "static", "disc", "plain words", "none"],
+        "documents": [{
+            "nodes": {
+                "parentIndex": [-1, 0, 1, 2, 1, 4, 1, 6],
+                "nodeType": [9, 1, 1, 3, 1, 3, 1, 3],
+                "nodeName": [0, 1, 2, 3, 5, 3, 5, 3],
+                "nodeValue": [-1, -1, -1, 4, -1, 6, -1, 11],
+                "backendNodeId": [1, 2, 3, 4, 5, 6, 7, 8],
+                "attributes": [[], [], [], [], [], [], [], []],
+            },
+            "layout": {
+                "nodeIndex": [1, 2, 4, 5, 6, 7],
+                "styles": [[7, 8, 9], [7, 8, 9, 10], [7, 8, 9, 10], [7, 8, 9, 10], [7, 8, 9, 12], [7, 8, 9, 12]],
+                "bounds": [[0, 0, 800, 600], [0, 0, 80, 20], [0, 20, 80, 20], [0, 20, 80, 20], [0, 40, 80, 20], [0, 40, 80, 20]]
+            }
+        }]
+    });
+    let tree = &parse_capture(&capture, "T1")[0];
+    assert_eq!(tree.nodes[2].form.text_security.as_deref(), Some("disc"));
+    assert_eq!(tree.nodes[1].form.text_security, None);
+    assert_eq!(
+        tree.nodes[3].kind,
+        NodeKind::Text(crate::HIDDEN_VALUE.into())
+    );
+    assert_eq!(
+        tree.nodes[5].kind,
+        NodeKind::Text(crate::HIDDEN_VALUE.into())
+    );
+    assert_eq!(tree.nodes[7].kind, NodeKind::Text("plain words".into()));
+}

@@ -80,6 +80,7 @@ pub(crate) fn assign_value(
             verified: true,
             assigned: Some(assigned(true)),
             previous,
+            secret: false,
         }),
         Some("rejected") => Err(rejected(kind, &value, target.backend_node_id)),
         _ => match observed {
@@ -89,6 +90,7 @@ pub(crate) fn assign_value(
                 observed,
                 assigned: Some(assigned(false)),
                 previous,
+                secret: false,
             }),
         },
     }

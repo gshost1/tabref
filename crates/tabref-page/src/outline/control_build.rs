@@ -6,6 +6,7 @@ use super::ref_label::RefLabel;
 use super::select_option::SelectOption;
 use super::text_runs::{squash, subtree_text};
 use super::url_resolve::resolve_href;
+use crate::secret_value::{is_secret_field, shown_value};
 
 const SHOWN_STATES: &[&str] = &["checked", "disabled", "expanded", "pressed", "selected"];
 
@@ -119,7 +120,9 @@ pub(crate) fn control_of(
     } else {
         Vec::new()
     };
-    let value = field_value(node, &options).or_else(|| label.and_then(|label| label.value.clone()));
+    let value = field_value(node, &options)
+        .or_else(|| label.and_then(|label| label.value.clone()))
+        .map(|value| shown_value(is_secret_field(tree.doc(), node), &value));
     Some(Control {
         ref_text: label.map(|label| label.ref_text.clone()),
         role,

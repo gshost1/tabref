@@ -27,7 +27,7 @@ impl Dom {
                 frame_id: "F1".into(),
                 url: "http://site.test/page".into(),
                 base_url: "http://site.test/page".into(),
-                nodes: Vec::new(),
+                ..DomTree::default()
             },
         };
         dom.push(None, NodeKind::Document, &[], Some("block"));
