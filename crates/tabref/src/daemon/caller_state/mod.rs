@@ -72,6 +72,9 @@ pub(crate) struct CallerState {
     pub(crate) notes: Vec<String>,
     tabs_by_use: Vec<String>,
     last_used: BTreeMap<String, SystemTime>,
+    last_tab: Option<String>,
+    #[serde(skip)]
+    content_changed: bool,
 }
 
 impl CallerStore {
@@ -151,6 +154,7 @@ impl CallerState {
         let changed = before != Some(&after);
         if changed {
             self.cursors.insert(tab.to_owned(), after);
+            self.content_changed = true;
         }
         let touched = self.touch_tab(tab, now);
         (true, changed || touched)
@@ -163,6 +167,7 @@ impl CallerState {
         let had_notes = !self.notes.is_empty();
         let result = step.apply(&mut self.notes);
         let changed = result.is_ok() && (had_notes || !self.notes.is_empty());
+        self.content_changed |= changed;
         (result, changed)
     }
 
@@ -177,17 +182,45 @@ impl CallerState {
             .retain(|tab| self.cursors.contains_key(tab));
         self.last_used
             .retain(|tab, _| self.cursors.contains_key(tab));
-        self.cursors.len() != before
+        if self
+            .last_tab
+            .as_ref()
+            .is_some_and(|tab| !self.cursors.contains_key(tab))
+        {
+            self.last_tab = None;
+        }
+        let expired = self.cursors.len() != before;
+        self.content_changed |= expired;
+        expired
     }
 
     fn touch_tab(&mut self, tab: &str, now: SystemTime) -> bool {
+        if self.last_used.get(tab).is_some_and(|used| *used > now) {
+            return false;
+        }
         let changed = self.last_used.insert(tab.to_owned(), now) != Some(now);
-        if self.tabs_by_use.last().is_some_and(|id| id == tab) {
+        if self.last_tab.as_deref() == Some(tab) {
             return changed;
         }
+        if self.mtime().is_some_and(|used| used > now) {
+            self.content_changed |= changed;
+            return changed;
+        }
+        self.last_tab = Some(tab.to_owned());
+        self.content_changed = true;
         self.tabs_by_use.retain(|id| id != tab);
         self.tabs_by_use.push(tab.to_owned());
         true
+    }
+
+    fn mtime(&self) -> Option<SystemTime> {
+        self.last_used.get(self.last_tab.as_ref()?).copied()
+    }
+
+    fn load_mtime(&mut self, modified: SystemTime) {
+        if let Some(tab) = &self.last_tab {
+            self.last_used.insert(tab.clone(), modified);
+        }
     }
 
     fn evict_tab(&mut self) -> bool {
@@ -202,6 +235,9 @@ impl CallerState {
         };
         self.cursors.remove(&tab);
         self.last_used.remove(&tab);
+        if self.last_tab.as_ref() == Some(&tab) {
+            self.last_tab = None;
+        }
         self.tabs_by_use.retain(|id| id != &tab);
         true
     }

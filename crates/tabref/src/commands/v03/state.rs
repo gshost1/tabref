@@ -42,13 +42,17 @@ enum CallerChange {
 }
 
 impl CallerChange {
-    fn replay(self, caller: &mut CallerState) -> bool {
+    fn replay(self, caller: &mut CallerState) {
         match self {
-            Self::Observe(tab, now) => caller.observe_tab(&tab, now),
-            Self::Commit(tab, before, after, now) => {
-                caller.commit(&tab, before.as_ref(), after, now).1
+            Self::Observe(tab, now) => {
+                caller.observe_tab(&tab, now);
             }
-            Self::Note(step) => caller.apply_note(step).1,
+            Self::Commit(tab, before, after, now) => {
+                caller.commit(&tab, before.as_ref(), after, now);
+            }
+            Self::Note(step) => {
+                let _ = caller.apply_note(step);
+            }
         }
     }
 }
@@ -129,10 +133,9 @@ impl State {
         snapshot.changed = command.changed;
         self.callers
             .save(&self.caller, self.deadline, snapshot, |caller| {
-                command
-                    .changes
-                    .into_iter()
-                    .fold(false, |changed, edit| edit.replay(caller) || changed)
+                for edit in command.changes {
+                    edit.replay(caller);
+                }
             })?;
         result
     }

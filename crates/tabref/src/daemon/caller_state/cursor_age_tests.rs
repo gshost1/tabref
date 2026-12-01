@@ -82,3 +82,41 @@ fn recent_cursors_still_get_full_views_on_tab_and_document_mismatches() {
     look.since = Some(Since::Gone);
     assert!(update(&look, &state).starts_with("page changed: full view\n"));
 }
+
+#[test]
+fn same_tab_looks_only_touch_mtime_and_expiry_remains_per_tab() {
+    let store = store("cursor-age-mtime");
+    let caller = CallerId::resolved(None);
+    let (look, cursor) = fixture();
+    let a = look.model.tab.as_str();
+    let b = "idle-tab";
+    let at = |seconds: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(1000 + seconds);
+    let path = store.path(&caller);
+    assert!(
+        store
+            .commit_after_success_at(&caller, a, (None, cursor.clone()), || at(0))
+            .unwrap()
+    );
+    let content = std::fs::read(&path).unwrap();
+    store.read_for_tab_at(&caller, a, || at(30)).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), content);
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().modified().unwrap(),
+        at(30)
+    );
+    assert!(
+        store
+            .commit_after_success_at(&caller, b, (None, cursor), || at(40))
+            .unwrap()
+    );
+
+    let recent = store.read_for_tab_at(&caller, a, || at(30 + 599)).unwrap();
+    assert!(update(&look, &recent).contains("reordered: 2 of 3 items moved"));
+    let idle = store.read_for_tab_at(&caller, b, || at(40 + 601)).unwrap();
+    let mut other = look.clone();
+    other.model.tab = b.into();
+    assert!(update(&other, &idle).starts_with("first look: full view\n"));
+    other.model.tab = a.into();
+    other.since = Some(Since::Gone);
+    assert!(update(&other, &idle).starts_with("page changed: full view\n"));
+}

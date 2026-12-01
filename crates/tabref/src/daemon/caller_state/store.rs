@@ -1,10 +1,12 @@
-use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, ErrorKind, Read};
+use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
-use tabref_core::{AppError, Deadline, RefStore, create_private_dir, write_atomic};
+use tabref_core::{
+    AppError, Deadline, RefStore, create_private_dir, read_bounded_file, write_atomic_with_mtime,
+};
 
 use super::{CallerId, CallerState, caller_hash};
 
@@ -20,30 +22,16 @@ pub(super) struct CallerFile {
 }
 
 impl CallerFile {
-    fn read(path: &Path, caller: &CallerId) -> Result<Option<(CallerState, bool)>, AppError> {
-        match read_caller_bytes(path) {
-            Ok(bytes) => match serde_json::from_slice::<Self>(&bytes) {
-                Ok(file) if file.caller == *caller => Ok(Some((file.state, false))),
-                _ => Ok(Some((CallerState::default(), true))),
-            },
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(error) if error.kind() == ErrorKind::InvalidData => {
-                Ok(Some((CallerState::default(), true)))
-            }
-            Err(error) => Err(error.into()),
-        }
-    }
-
-    fn fit(mut self) -> Result<Vec<u8>, AppError> {
+    fn fit(mut self) -> Result<(Vec<u8>, Option<SystemTime>), AppError> {
         while self.state.cursors.len() > MAX_TABS && self.state.evict_tab() {}
         loop {
             let bytes = serde_json::to_vec(&self)?;
             if bytes.len() as u64 <= MAX_STATE_BYTES {
-                return Ok(bytes);
+                return Ok((bytes, self.state.mtime()));
             }
             if !self.state.evict_tab() || self.state.cursors.is_empty() {
                 self.state = CallerState::default();
-                return Ok(serde_json::to_vec(&self)?);
+                return Ok((serde_json::to_vec(&self)?, None));
             }
         }
     }
@@ -58,10 +46,13 @@ pub(crate) struct CallerStore {
 struct Stamp {
     modified: SystemTime,
     len: u64,
+    created: Option<SystemTime>,
+    #[cfg(unix)]
+    inode: (u64, u64),
 }
 
 pub(crate) struct CallerSnapshot {
-    stamp: Option<Stamp>,
+    opened: Option<(File, Stamp)>,
     pub(crate) state: CallerState,
     pub(crate) changed: bool,
     repair: bool,
@@ -69,12 +60,23 @@ pub(crate) struct CallerSnapshot {
 
 fn stamp(path: &Path) -> io::Result<Option<Stamp>> {
     match path.metadata() {
-        Ok(meta) => Ok(Some(Stamp {
-            modified: meta.modified()?,
-            len: meta.len(),
-        })),
+        Ok(meta) => Ok(Some(Stamp::new(&meta)?)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
+    }
+}
+
+impl Stamp {
+    fn new(meta: &Metadata) -> io::Result<Self> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Ok(Self {
+            modified: meta.modified()?,
+            len: meta.len(),
+            created: meta.created().ok(),
+            #[cfg(unix)]
+            inode: (meta.dev(), meta.ino()),
+        })
     }
 }
 
@@ -105,11 +107,13 @@ impl CallerStore {
     }
 
     pub(crate) fn snapshot(&self, caller: &CallerId) -> Result<CallerSnapshot, AppError> {
-        let path = self.path(caller);
-        let stamp = stamp(&path)?;
-        let (state, repair) = CallerFile::read(&path, caller)?.unwrap_or_default();
+        let LockedState {
+            opened,
+            state,
+            repair,
+        } = read_state(&self.path(caller), caller)?;
         Ok(CallerSnapshot {
-            stamp,
+            opened,
             state,
             changed: false,
             repair,
@@ -121,7 +125,7 @@ impl CallerStore {
         caller: &CallerId,
         deadline: Deadline,
         snapshot: CallerSnapshot,
-        replay: impl FnOnce(&mut CallerState) -> bool,
+        replay: impl FnOnce(&mut CallerState),
     ) -> Result<(), AppError> {
         if !snapshot.changed && !snapshot.repair {
             return Ok(());
@@ -131,15 +135,15 @@ impl CallerStore {
             Some(deadline),
             |path| {
                 let current = stamp(path)?;
-                if current == snapshot.stamp {
+                if current.as_ref() == snapshot.opened.as_ref().map(|(_, stamp)| stamp) {
                     return Ok(LockedState {
-                        exists: current.is_some(),
+                        opened: snapshot.opened,
                         state: snapshot.state,
-                        repair: snapshot.changed || snapshot.repair,
+                        repair: snapshot.repair,
                     });
                 }
                 let mut fresh = read_state(path, caller)?;
-                fresh.repair |= replay(&mut fresh.state);
+                replay(&mut fresh.state);
                 Ok(fresh)
             },
             |_| ((), false),
@@ -161,23 +165,27 @@ impl CallerStore {
         let directory = lock_file(&folder.join("directory.lock"))?;
         let _caller_lock = lock_caller(&directory, &lock_path, deadline)?;
         let LockedState {
-            exists,
+            opened,
             mut state,
             repair,
         } = read(&path)?;
         let (result, changed) = apply(&mut state);
-        if changed || repair {
-            let bytes = CallerFile {
+        if state.content_changed || repair {
+            let replacement = CallerFile {
                 caller: caller.clone(),
                 state,
             }
             .fit()?;
-            if exists {
-                write_atomic(&path, &bytes)?;
+            if opened.is_some() {
+                write_atomic_with_mtime(&path, &replacement.0, replacement.1)?;
             } else {
-                write_new_caller(&directory, &folder, &path, &bytes, deadline)?;
+                write_new_caller(&directory, &folder, &path, replacement, deadline)?;
             }
-        } else if !exists {
+        } else if let Some((file, stamp)) = opened {
+            if let Some(time) = state.mtime().filter(|time| *time != stamp.modified) {
+                file.set_modified(time)?;
+            }
+        } else if !changed {
             lock_until(&directory, deadline, false)?;
             remove_if_exists(&lock_path)?;
         }
@@ -187,33 +195,36 @@ impl CallerStore {
 
 #[derive(Default)]
 struct LockedState {
-    exists: bool,
+    opened: Option<(File, Stamp)>,
     state: CallerState,
     repair: bool,
 }
 
 fn read_state(path: &Path, caller: &CallerId) -> Result<LockedState, AppError> {
-    Ok(CallerFile::read(path, caller)?
-        .map(|(state, repair)| LockedState {
-            exists: true,
-            state,
-            repair,
-        })
-        .unwrap_or_default())
-}
-
-fn read_caller_bytes(path: &Path) -> io::Result<Vec<u8>> {
-    let file = File::open(path)?;
-    let size = file.metadata()?.len();
-    if size > MAX_STATE_BYTES {
-        return Err(ErrorKind::InvalidData.into());
-    }
-    let mut bytes = Vec::with_capacity(size as usize + 1);
-    file.take(MAX_STATE_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_STATE_BYTES {
-        return Err(ErrorKind::InvalidData.into());
-    }
-    Ok(bytes)
+    let mut options = OpenOptions::new();
+    options.read(true).write(cfg!(windows));
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(LockedState::default()),
+        Err(error) => return Err(error.into()),
+    };
+    let meta = file.metadata()?;
+    let stamp = Stamp::new(&meta)?;
+    let parsed = match read_bounded_file(&file, Some(&meta), MAX_STATE_BYTES) {
+        Ok(bytes) => serde_json::from_slice::<CallerFile>(&bytes)
+            .ok()
+            .filter(|file| file.caller == *caller),
+        Err(error) if error.kind() == ErrorKind::InvalidData => None,
+        Err(error) => return Err(error.into()),
+    };
+    let repair = parsed.is_none();
+    let mut state = parsed.map_or_else(CallerState::default, |file| file.state);
+    state.load_mtime(stamp.modified);
+    Ok(LockedState {
+        opened: Some((file, stamp)),
+        state,
+        repair,
+    })
 }
 
 fn lock_caller(
@@ -285,7 +296,7 @@ fn write_new_caller(
     directory: &File,
     folder: &Path,
     path: &Path,
-    bytes: &[u8],
+    replacement: (Vec<u8>, Option<SystemTime>),
     deadline: Option<Deadline>,
 ) -> Result<(), AppError> {
     loop {
@@ -294,7 +305,11 @@ fn write_new_caller(
             directory.unlock()?;
             lock_until(&wait, deadline, false)?;
         } else {
-            return Ok(write_atomic(path, bytes)?);
+            return Ok(write_atomic_with_mtime(
+                path,
+                &replacement.0,
+                replacement.1,
+            )?);
         }
     }
 }
