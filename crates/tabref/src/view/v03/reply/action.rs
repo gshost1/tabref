@@ -12,6 +12,9 @@ use super::{Cursor, Delta, ErrorDisplay, FullReason, RenderedUpdate, notes_line,
 
 mod events;
 mod receipt;
+#[cfg(test)]
+#[path = "action_tests.rs"]
+mod tests;
 
 pub(crate) use events::DownloadDisplay;
 
@@ -205,9 +208,7 @@ pub(crate) fn render_error(
     if error.show_update
         && let Some(update) = update
     {
-        let model = &update.look.model;
         let rendered = render_delta(update, refs);
-        refs.remember_printed(model, &rendered.cursor.shown.ids, false);
         lines.extend(rendered.lines);
     }
     Reply::text(lines, error.digest(), None)

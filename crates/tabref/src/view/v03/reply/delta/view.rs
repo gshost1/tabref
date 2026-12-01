@@ -56,6 +56,7 @@ pub(crate) fn full_view(
     refs: &mut RefBook,
 ) -> RenderedUpdate {
     let mut view = render_view_reply(model, &ViewOptions::default(), &[], refs);
+    refs.remember_printed(model, &view.cursor.shown.ids, false);
     if let Some(reason) = reason {
         view.lines.insert(0, reason.line().to_owned());
     }

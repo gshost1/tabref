@@ -98,11 +98,15 @@ pub(super) fn run(
     if closed {
         session.forget_tab();
     }
-    let popup = popup.filter(|(info, _)| session.use_tab(&info.id).is_ok());
+    let popup = popup.filter(|_| after.is_ok()).and_then(|(info, look)| {
+        let ordered = super::tabs::tabs(session).ok()?;
+        let info = ordered.into_iter().find(|entry| entry.id == info.id)?;
+        session.use_tab(&info.id).ok()?;
+        Some((info, look))
+    });
     let popup_caller = popup
         .as_ref()
         .and_then(|(info, _)| state.read(&info.id).ok());
-    let has_view = after.is_ok() || popup.is_some();
     let look = after.as_ref().unwrap_or(&before);
     let downloads = downloads(&outcome.events, download_cap);
     let input = ActionReply {
@@ -117,17 +121,11 @@ pub(super) fn run(
         new_tab: popup.as_ref().map(|(tab, look)| NewTab { tab, look }),
         downloads: &downloads,
     };
-    let reply = if has_view {
+    let reply = if after.is_ok() {
         render_action(&input, &mut refs)
     } else {
         render_action_without_view(&input, &mut refs, closed)
     };
-    if let Some((tab, cursor)) = &reply.cursor {
-        let model = popup.as_ref().map_or(&look.model, |(_, look)| &look.model);
-        state
-            .refs(tab)
-            .remember_printed(model, &cursor.shown.ids, false);
-    }
     if let Some(error) = refs.take_error() {
         return Err(error);
     }

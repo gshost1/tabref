@@ -131,8 +131,8 @@ impl RefBook {
             && let Some(number) = self.number(tab, control.id)
         {
             let key = token_key(number);
-            if store.read_state(&key).is_none() {
-                let token = super::tokens::control_token(control, Some(number), url, full);
+            let token = super::tokens::control_token(control, Some(number), url, full);
+            if store.read_state(&key).as_deref() != Some(token.text.as_str()) {
                 let _ = store.write_state(&key, &token.text);
             }
         }

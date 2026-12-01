@@ -52,11 +52,10 @@ pub(super) fn close(
     let tab = select(&tabs_before, hint.or(current.as_deref()).unwrap_or("0"))?
         .id
         .clone();
-    let mut left = with_engine(session, |engine| {
-        engine.close(&tab)?;
-        engine.tabs()
-    })?;
+    with_engine(session, |engine| engine.close(&tab))?;
+    let mut left = tabs(session)?;
     left.retain(|entry| entry.id != tab);
+    number(&mut left);
     let current = if current.as_deref() == Some(&tab) {
         session.forget_tab();
         if let Some(tab) = left.first() {
@@ -66,7 +65,7 @@ pub(super) fn close(
     } else {
         current.as_deref()
     };
-    let mut text = format!("closed id={}; {} tabs left", short_id(&tab), left.len());
+    let mut text = format!("closed id={}; {}", short_id(&tab), remaining(left.len()));
     let mut data = json!({"closed": tab, "tabs_left": left.len(), "current": current});
     if list {
         let (lines, tabs) = listing(&left, current);
@@ -79,8 +78,28 @@ pub(super) fn close(
     success(command, text, None, data)
 }
 
-fn tabs(session: &mut Session) -> Result<Vec<TabInfo>, AppError> {
-    with_engine(session, |engine| engine.tabs())
+pub(super) fn tabs(session: &mut Session) -> Result<Vec<TabInfo>, AppError> {
+    let order = session.tabs()?;
+    let mut tabs = with_engine(session, |engine| engine.tabs())?;
+    tabs.sort_by_key(|tab| {
+        order
+            .iter()
+            .position(|entry| entry.target_id == tab.id)
+            .unwrap_or(usize::MAX)
+    });
+    number(&mut tabs);
+    Ok(tabs)
+}
+
+fn number(tabs: &mut [TabInfo]) {
+    for (index, tab) in tabs.iter_mut().enumerate() {
+        tab.index = index;
+    }
+}
+
+fn remaining(count: usize) -> String {
+    let noun = if count == 1 { "tab" } else { "tabs" };
+    format!("{count} {noun} left")
 }
 
 fn listed(command: &str, tabs: &[TabInfo], current: Option<&str>) -> Result<Outcome, AppError> {

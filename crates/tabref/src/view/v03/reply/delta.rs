@@ -105,6 +105,7 @@ pub(crate) fn render_delta(delta: Delta<'_>, refs: &mut RefBook) -> RenderedUpda
     shown.ids.retain(|id| ids.contains_key(id));
     let mut seen = HashSet::new();
     shown.ids.retain(|id| seen.insert(*id));
+    refs.remember_printed(model, &shown.ids, false);
     shown
         .cuts
         .retain(|cut| ids.contains_key(&cut.first) && ids.contains_key(&cut.last));

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use serde_json::json;
-use tabref_core::contract::{Block, BlockKind, Item, Look, NodeId, PageModel};
+use tabref_core::contract::{Block, BlockKind, Item, Look, NodeId, Target};
 use tabref_core::{AppError, ErrorCode, resolve_state_root, write_atomic};
 use tabref_page::CapturedImage;
 
@@ -23,6 +23,8 @@ use super::engine_call::with_engine;
 use super::report::{carry_error, encoded, success};
 use super::state::State;
 
+mod locate;
+
 pub(super) enum Scope<'a> {
     Page,
     Root(&'a str),
@@ -42,26 +44,42 @@ pub(super) fn view(
     let cursor = state.read(&tab)?;
     let deadline = session.deadline();
     let mut refs = state.refs(&tab);
-    let Look { mut model, .. } =
-        with_engine(session, |engine| engine.look(&tab, None, None, deadline))?;
+    let mut look = with_engine(session, |engine| engine.look(&tab, None, None, deadline))?;
+    let model = &mut look.model;
     let (root, main) = match scope {
         Scope::Page => (None, false),
         Scope::Main => (None, true),
         Scope::Root(target) | Scope::Text(target) => {
-            let root = if ref_like(target.trim()) {
-                let id = resolve_ref(&refs, &tab, target.trim())?;
-                if !contains(&model.body, id) && !contains(&model.dialogs, id) {
-                    return Err(surface_ref_error(target.trim(), RefError::StaleRef));
+            let root = match super::action::target_arg(target)? {
+                TargetSpec::Ref(reference) => {
+                    let id = resolve_ref(&refs, &tab, &reference)?;
+                    if !contains(&model.body, id) && !contains(&model.dialogs, id) {
+                        return Err(surface_ref_error(&reference, RefError::StaleRef));
+                    }
+                    id
                 }
-                id
-            } else {
-                locate(&model, target)?
+                TargetSpec::Find(locator) => {
+                    let block = (locator.role.is_none()
+                        && locator.nth.is_none()
+                        && locator.scope.is_none())
+                    .then(|| section_root(model, unquote(target)).ok())
+                    .flatten();
+                    match block.map_or_else(|| locate::resolve(model, &Target::Locate(locator)), Ok)
+                    {
+                        Ok(id) => id,
+                        Err(refusal) => {
+                            return Err(super::action::refused(
+                                &refusal, command, None, None, &look, &look, &cursor, &mut refs,
+                            ));
+                        }
+                    }
+                }
             };
             (Some(root), matches!(scope, Scope::Text(_)))
         }
         Scope::Section(label) => {
             let label = unquote(label);
-            let root = match section_root(&model, label) {
+            let root = match section_root(model, label) {
                 Ok(id) => id,
                 Err(err) if err.kind() == Some("locate_not_found") => {
                     let items = heading_range(&model.body, label)
@@ -77,9 +95,9 @@ pub(super) fn view(
         }
     };
     let render = if main { render_main } else { render_view };
-    let rendered = render(&model, root, options, &mut refs);
-    refs.remember_printed(&model, &rendered.printed, options.full);
-    let update = finish_view(&model, options, &cursor.notes, rendered);
+    let rendered = render(model, root, options, &mut refs);
+    refs.remember_printed(model, &rendered.printed, options.full);
+    let update = finish_view(model, options, &cursor.notes, rendered);
     if let Some(error) = refs.take_error() {
         return Err(error);
     }
@@ -88,7 +106,7 @@ pub(super) fn view(
         update.lines.join("\n"),
         None,
         json!({
-            "view": view_data(&model, &update.cursor.shown.ids, &refs),
+            "view": view_data(model, &update.cursor.shown.ids, &refs),
             "notes": cursor.notes,
         }),
     )?;
@@ -114,75 +132,6 @@ fn contains(block: &Block, id: NodeId) -> bool {
         || block.items.iter().any(|item| {
             item.id() == id || matches!(item, Item::Block(child) if contains(child, id))
         })
-}
-
-fn locate(model: &PageModel, target: &str) -> Result<NodeId, AppError> {
-    let label_error = match section_root(model, unquote(target)) {
-        Ok(id) => return Ok(id),
-        Err(error) if error.kind() == Some("locate_not_found") => error,
-        Err(error) => return Err(error),
-    };
-    let TargetSpec::Find(locator) = TargetSpec::from_arg(target)? else {
-        return Err(label_error);
-    };
-    fn controls(block: &Block) -> Box<dyn Iterator<Item = &tabref_core::contract::Control> + '_> {
-        Box::new(block.items.iter().flat_map(|item| match item {
-            Item::Control(control) => {
-                Box::new(std::iter::once(control)) as Box<dyn Iterator<Item = _>>
-            }
-            Item::Block(child) => controls(child),
-            _ => Box::new(std::iter::empty()),
-        }))
-    }
-    let name = locator
-        .name
-        .as_deref()
-        .map(tabref_page::squash)
-        .map(|name| name.to_lowercase());
-    let ranked = controls(&model.dialogs)
-        .chain(controls(&model.body))
-        .filter_map(|control| {
-            if locator
-                .role
-                .as_ref()
-                .is_some_and(|role| !control.role.eq_ignore_ascii_case(role))
-            {
-                return None;
-            }
-            let rank = if let Some(name) = &name {
-                let current = tabref_page::squash(&control.name).to_lowercase();
-                if current == *name {
-                    0
-                } else if current.starts_with(name) {
-                    1
-                } else if current.contains(name) {
-                    2
-                } else {
-                    return None;
-                }
-            } else {
-                0
-            };
-            Some((rank, control.id))
-        })
-        .collect::<Vec<_>>();
-    let best = ranked.iter().map(|(rank, _)| *rank).min();
-    let mut matches = ranked
-        .into_iter()
-        .filter(|(rank, _)| Some(*rank) == best)
-        .map(|(_, id)| id);
-    if let Some(nth) = locator.nth {
-        return matches.nth(nth - 1).ok_or(label_error);
-    }
-    match (matches.next(), matches.next()) {
-        (Some(id), None) => Ok(id),
-        (None, _) => Err(label_error),
-        _ => Err(AppError::new(
-            ErrorCode::AmbiguousTarget,
-            format!("more than one control matches {}", locator.describe()),
-        )
-        .with_details(json!({"kind":"locate_ambiguous"}))),
-    }
 }
 
 fn heading_range<'a>(block: &'a Block, label: &str) -> Option<&'a [Item]> {
@@ -229,15 +178,6 @@ pub(super) fn find(
         ))
     })?;
     let envelope = find_json(command, text, &hits, &model.url, &mut refs);
-    for hit in &hits {
-        for control in hit
-            .control
-            .iter()
-            .chain(hit.expander.iter().filter(|_| hit.hidden))
-        {
-            refs.remember_control(control, &tab, &model.url, false);
-        }
-    }
     if let Some(error) = refs.take_error() {
         return Err(error);
     }
@@ -311,44 +251,42 @@ pub(super) fn ref_failure(
     let mut refs = state.refs(&tab);
     let cursor = caller.cursors.get(&tab);
     let deadline = session.deadline();
-    let (look, owner) = with_engine(session, |engine| {
-        let owner = if error.kind() == Some("ref_other_tab") {
-            refs.owner(reference).ok().and_then(|(owner, _)| {
-                engine
-                    .tabs()
-                    .ok()?
-                    .into_iter()
-                    .find(|tab| tab.id == owner)
-                    .map(|tab| tab.index)
-            })
-        } else {
-            None
-        };
-        Ok((
-            engine
-                .look(&tab, None, cursor.map(|cursor| cursor.version), deadline)
-                .ok(),
-            owner,
-        ))
-    })
-    .unwrap_or_default();
-    let mut display = match error.kind()? {
+    let kind = error.kind()?;
+    let owner = if kind == "ref_other_tab" {
+        let (owner, _) = refs.owner(reference).ok()?;
+        super::tabs::tabs(session)
+            .ok()?
+            .into_iter()
+            .find(|tab| tab.id == owner)
+    } else {
+        None
+    };
+    let display = match kind {
         "ref_malformed" => ErrorInput::MalformedRef(reference).display(),
-        "ref_other_tab" => ErrorInput::Code(
-            "ref_other_tab",
-            ErrorText {
-                message: owner.map_or_else(
-                    || format!("{reference} belongs to another tab"),
-                    |index| format!("{reference} belongs to tab {index}, not the current tab"),
-                ),
-                hint: owner.map(|index| format!("tabref tabs {index}")),
-            },
-        )
-        .display(),
-        "stale_ref" => stale_display(reference, &refs),
+        "ref_other_tab" if owner.is_some() => {
+            let index = owner?.index;
+            let mut display = ErrorInput::Code(
+                "ref_other_tab",
+                ErrorText {
+                    message: format!("{reference} belongs to tab {index}, not the current tab"),
+                    hint: Some(format!("tabref tabs {index}")),
+                },
+            )
+            .display();
+            display.show_update = true;
+            display
+        }
+        "stale_ref" | "ref_other_tab" => stale_display(reference, &refs),
         _ => return None,
     };
-    display.show_update = true;
+    let look = if display.show_update {
+        with_engine(session, |engine| {
+            engine.look(&tab, None, cursor.map(|cursor| cursor.version), deadline)
+        })
+        .ok()
+    } else {
+        None
+    };
     let update = look.as_ref().map(|look| Delta {
         look,
         since: look.since.as_ref(),
@@ -386,4 +324,47 @@ pub(super) fn ref_like(text: &str) -> bool {
         .and_then(|tail| tail.as_bytes().first())
         .is_some_and(u8::is_ascii_digit)
         || crate::commands::target_spec::looks_like_ref(text)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use tabref_core::RefStore;
+    use tabref_core::contract::PageModel;
+
+    #[test]
+    fn stale_ref_uses_the_last_printed_token_from_the_ref_book() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/golden/0.3/reply/a11-stale-fresh.json"
+        ))
+        .unwrap();
+        let mut model: PageModel = serde_json::from_value(fixture["before"].clone()).unwrap();
+        let path =
+            std::env::temp_dir().join(format!("tabref-stale-display-{}", std::process::id()));
+        let store = RefStore::new(&path);
+        let mut refs = RefBook::open(store.clone(), &model.tab);
+        let first = render_view(&model, None, &ViewOptions::default(), &mut refs);
+        refs.remember_printed(&model, &first.printed, false);
+        let Item::Control(control) = &mut model.body.items[0] else {
+            unreachable!()
+        };
+        let reference = format!("e{}", refs.number(&model.tab, control.id).unwrap());
+        assert_eq!(
+            stale_display(&reference, &refs).text.message,
+            format!("{reference} is gone (was [{reference} button Save])")
+        );
+        control.name = "Save again".to_owned();
+        let latest = render_view(&model, None, &ViewOptions::default(), &mut refs);
+        refs.remember_printed(&model, &latest.printed, false);
+        let reloaded = RefBook::open(store, &model.tab);
+        let display = stale_display(&reference, &reloaded);
+        assert_eq!(
+            display.text.message,
+            format!("{reference} is gone (was [{reference} button Save again])")
+        );
+        assert!(display.show_update);
+        std::fs::remove_dir_all(path).unwrap();
+    }
 }
