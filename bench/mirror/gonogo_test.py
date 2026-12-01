@@ -113,7 +113,7 @@ class GoNoGoTest(unittest.TestCase):
     def test_verifier_totals_and_c2(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "verify.jsonl"
-            first = {"tab": "t1", "version": 3, "missed": [], "extra": ["extra"], "shadow_gaps": 4}
+            first = {"tab": "t1", "version": 3, "missed": [], "extra": [], "shadow_gaps": 4}
             second = {"tab": "t1", "version": 4, "missed": [], "extra": [], "shadow_gaps": 2}
             lines = json.dumps(first) + "\n" + json.dumps(second) + "\n"
             path.write_text(lines, encoding="utf-8")
@@ -122,7 +122,7 @@ class GoNoGoTest(unittest.TestCase):
             self.assertEqual(verify, {"lines": 2, "per_step": [{"label": "open", "lines": 1},
                                                               {"label": "action", "lines": 1}],
                                       "measure_lines": 0, "missed_total": 0, "missed": [],
-                                      "extra_total": 1, "shadow_gaps_total": 6})
+                                      "extra_total": 0, "shadow_gaps_total": 6})
             arm = gonogo.Arm({}, 0)
             self.assertEqual(gonogo.row("desk", arm, arm, arm, verify, False)["verdict"]["c2"], "pass")
             incomplete = gonogo.read_mirror_verify(
@@ -137,12 +137,14 @@ class GoNoGoTest(unittest.TestCase):
             report = subprocess.check_output(
                 [sys.executable, "-I", str(gonogo.BENCH / "report.py"), "mirror", str(result_path)], text=True,
             )
-            self.assertIn("fail (incomplete: no verifier line for missing action) | 0 | 1 | 6 |", report)
+            self.assertIn("fail (incomplete: no verifier line for missing action) | 0 | 0 | 6 |", report)
             for count in (1, 21):
                 second["missed"] = list(range(count))
+                second["extra"] = [0]
                 path.write_text(json.dumps(first) + "\n" + json.dumps(second) + "\n", encoding="utf-8")
                 verify = gonogo.read_mirror_verify(path, engine="mirror", steps=steps)
                 self.assertEqual(verify["missed_total"], count)
+                self.assertEqual(verify["extra_total"], 1)
                 self.assertEqual(verify["missed"], [
                     {"step": "action", "line": 2, "tab": "t1", "version": 4, "change": index}
                     for index in range(min(count, 20))
@@ -163,6 +165,7 @@ class GoNoGoTest(unittest.TestCase):
                 (valid.replace('"missed":[]', '"missed":[NaN]'), "invalid JSON constant: NaN"),
                 (valid.replace('"missed":[]', '"missed":{}'), "invalid value for 'missed'"),
                 (valid.replace('"extra":[]', '"extra":0'), "invalid value for 'extra'"),
+                (valid.replace('"extra":[]', '"extra":["leftover"]'), "'extra' cannot contain more entries than 'missed'"),
             ):
                 with self.subTest(line=line):
                     path.write_text(valid + "\n" + line + "\n", encoding="utf-8")

@@ -330,6 +330,8 @@ def read_mirror_verify(path, *, engine, steps=(), measure_from=None):
                         raise ValueError(f"missing key {key!r}")
                     if type(entry[key]) is not kind or (kind is int and entry[key] < 0):
                         raise ValueError(f"invalid value for {key!r}")
+                if len(entry["extra"]) > len(entry["missed"]):
+                    raise ValueError("'extra' cannot contain more entries than 'missed'")
             except ValueError as error:
                 raise ValueError(f"{path}:{line}: invalid mirror verifier record: {error}") from error
             result["lines"] += 1
