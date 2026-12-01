@@ -1,14 +1,25 @@
-use super::{ApplyErrorReason, Block, Item, NodeId, PageModel};
+use std::collections::HashSet;
+
+use super::{ApplyErrorReason, Block, Change, Item, NodeId, PageModel};
 
 pub(super) struct Removals<'a> {
     model: &'a PageModel,
+    moved: HashSet<NodeId>,
     roots: Vec<(NodeId, &'a Item)>,
 }
 
 impl<'a> Removals<'a> {
-    pub(super) fn new(model: &'a PageModel) -> Self {
+    pub(super) fn new(model: &'a PageModel, records: &[Change]) -> Self {
+        let moved = records
+            .iter()
+            .filter_map(|record| match record {
+                Change::Moved { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect();
         Self {
             model,
+            moved,
             roots: Vec::new(),
         }
     }
@@ -20,10 +31,10 @@ impl<'a> Removals<'a> {
             return Ok(());
         };
         for (earlier, earlier_item) in &self.roots {
-            if inside(earlier_item, id) {
+            if inside(earlier_item, id, &self.moved) {
                 return Err(ApplyErrorReason::NestedRemoval(id));
             }
-            if inside(item, *earlier) {
+            if inside(item, *earlier, &self.moved) {
                 return Err(ApplyErrorReason::NestedRemoval(*earlier));
             }
         }
@@ -44,12 +55,11 @@ fn find(items: &[Item], id: NodeId) -> Option<&Item> {
     })
 }
 
-fn inside(root: &Item, id: NodeId) -> bool {
+fn inside(root: &Item, id: NodeId, moved: &HashSet<NodeId>) -> bool {
     match root {
-        Item::Block(block) => block
-            .items
-            .iter()
-            .any(|child| child.id() == id || inside(child, id)),
+        Item::Block(block) => block.items.iter().any(|child| {
+            !moved.contains(&child.id()) && (child.id() == id || inside(child, id, moved))
+        }),
         _ => false,
     }
 }

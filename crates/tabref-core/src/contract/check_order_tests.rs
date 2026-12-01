@@ -112,3 +112,35 @@ fn a_child_moved_out_first_leaves_its_old_parent_removable() {
     let after = apply(&before, &records).unwrap();
     assert_eq!(check_order(&before, &after, &records), Ok(()));
 }
+
+#[test]
+fn a_child_removed_from_a_moved_out_subtree_is_not_nested() {
+    let mut before = model();
+    let inner = Item::Block(block(
+        11,
+        BlockKind::Generic,
+        vec![text(12, "a"), text(14, "b")],
+    ));
+    before.body.items = vec![Item::Block(block(
+        10,
+        BlockKind::Generic,
+        vec![inner, text(13, "c")],
+    ))];
+    let changes = set(vec![
+        Change::Moved {
+            id: NodeId(11),
+            parent: before.body.id,
+            after: None,
+        },
+        Change::Removed {
+            id: NodeId(14),
+            item: text(14, "b"),
+        },
+        Change::Removed {
+            id: NodeId(10),
+            item: Item::Block(block(10, BlockKind::Generic, vec![text(13, "c")])),
+        },
+    ]);
+    let after = apply(&before, &changes).unwrap();
+    assert_eq!(check_order(&before, &after, &changes), Ok(()));
+}

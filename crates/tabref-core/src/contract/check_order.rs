@@ -9,7 +9,7 @@ use super::{ApplyError, ApplyErrorReason, Block, Change, ChangeSet, Item, NodeId
 
 /// Checks dependency-first document order without replaying the changes.
 pub fn check_order(from: &PageModel, to: &PageModel, set: &ChangeSet) -> Result<(), ApplyError> {
-    let mut removals = Removals::new(from);
+    let mut removals = Removals::new(from, &set.records);
     let from = DocumentOrder::new(from);
     let to = DocumentOrder::new(to);
     let mut stage = HeaderStage::default();
