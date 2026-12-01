@@ -3,10 +3,36 @@ use std::collections::HashMap;
 use serde::Serialize;
 use serde_json::json;
 use tabref_core::contract::{Action, BlockKind, Locator, NodeId, Refusal, RefusalCode, Target};
-use tabref_core::{AccessibilityNode, state};
+use tabref_core::{AccessibilityNode, ErrorCode, state};
 
 use super::control_id;
 use crate::ElementToken;
+
+fn with_indefinite_article(role: &str) -> String {
+    let article = match role.as_bytes().first().map(u8::to_ascii_lowercase) {
+        Some(b'a' | b'e' | b'i' | b'o' | b'u') => "an",
+        _ => "a",
+    };
+    format!("{article} {role}")
+}
+
+#[cfg(test)]
+#[test]
+fn dynamic_target_kinds_use_the_role_article() {
+    assert_eq!(with_indefinite_article("button"), "a button");
+    for role in [
+        "image",
+        "option",
+        "input",
+        "item",
+        "article",
+        "application",
+        "alert",
+        "alertdialog",
+    ] {
+        assert_eq!(with_indefinite_article(role), format!("an {role}"));
+    }
+}
 
 #[derive(Serialize)]
 pub(super) struct ControlDetails {
@@ -43,6 +69,7 @@ pub(super) struct ResolutionDetails {
     pub(super) control: Option<ControlDetails>,
     pub(super) candidates: Vec<ControlDetails>,
     pub(super) token: Option<ElementToken>,
+    pub(super) addressed: Option<NodeId>,
 }
 
 pub(super) struct ActionDetails {
@@ -53,6 +80,15 @@ pub(super) struct ActionDetails {
 }
 
 impl ActionDetails {
+    pub(super) fn for_resolution(target: &Target) -> Self {
+        Self {
+            target: target.clone(),
+            verb: "see",
+            option: None,
+            resolution: ResolutionDetails::default(),
+        }
+    }
+
     pub(super) fn new(target: &Target, action: &Action) -> Self {
         let verb = match action {
             Action::Click { count: 2 } => "double-click",
@@ -82,6 +118,27 @@ impl ActionDetails {
 
     pub(super) fn enrich(self, mut refusal: Refusal) -> Refusal {
         use RefusalCode::*;
+
+        if self.verb == "select"
+            && let (Some(token), Some(error)) = (&self.resolution.token, &refusal.legacy)
+            && let Some(id) = self.resolution.addressed
+            && error.code == ErrorCode::ActionNotSupported
+            && error.message == format!("DOM node {} is not a <select>", token.backend_node_id)
+        {
+            refusal.code = TargetKind;
+            refusal.candidates = vec![id];
+            let kind = self.resolution.control.as_ref().map_or_else(
+                || "an element".to_owned(),
+                |control| with_indefinite_article(&control.role),
+            );
+            refusal.details = json!({
+                "kind": "target_kind",
+                "verb": "select",
+                "target_kind": kind,
+                "expected": "a select",
+            });
+            return refusal;
+        }
 
         match refusal.code {
             LocateNotFound | LocateAmbiguous | LocateNthOutOfRange | LocateScopeNotFound

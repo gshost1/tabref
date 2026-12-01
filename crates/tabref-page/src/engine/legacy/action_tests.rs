@@ -7,12 +7,12 @@ use tabref_core::contract::{
 };
 
 use super::LegacyEngine;
-use super::resolve::Resolved;
+use crate::CdpConnection;
 use crate::act::act_fixture::{deadline, laid_out, proven, resolved, session, token};
-use crate::{ActionNeed, CdpConnection};
 
-fn start_watch(transport: ScriptedTransport) -> ScriptedTransport {
+pub(super) fn start_watch(transport: ScriptedTransport) -> ScriptedTransport {
     transport
+        .expect("Browser.setDownloadBehavior", json!({}))
         .expect("Page.enable", json!({}))
         .expect("Network.enable", json!({}))
         .expect(
@@ -23,7 +23,7 @@ fn start_watch(transport: ScriptedTransport) -> ScriptedTransport {
         .expect("Target.setDiscoverTargets", json!({}))
 }
 
-fn ready(transport: ScriptedTransport) -> ScriptedTransport {
+pub(super) fn ready(transport: ScriptedTransport) -> ScriptedTransport {
     resolved(transport)
         .expect("Runtime.callFunctionOn", json!({"result":{"value":{}}}))
         .expect("Runtime.releaseObject", json!({}))
@@ -39,7 +39,7 @@ fn focus_ready() -> ScriptedTransport {
         .expect("Runtime.releaseObject", json!({}))
 }
 
-fn engine_with_id(connection: &mut CdpConnection) -> LegacyEngine<'_> {
+pub(super) fn engine_with_id(connection: &mut CdpConnection) -> LegacyEngine<'_> {
     let mut engine = LegacyEngine::new(connection, EngineConfig::default(), None);
     let tab = session().target_id;
     engine.sessions.insert(tab.clone(), session());
@@ -211,43 +211,11 @@ fn document_replacement_after_a_scroll_step_is_not_a_refusal() {
 }
 
 #[test]
-fn a_document_replaced_before_press_focus_is_stale_for_ids() {
-    let transport = resolved(ScriptedTransport::new())
-        .expect("Runtime.callFunctionOn", json!({"result":{"value":{}}}))
-        .expect("Runtime.releaseObject", json!({}))
-        .expect(
-            "Page.getFrameTree",
-            json!({"frameTree":{"frame":{"id":"F","loaderId":"new"}}}),
-        );
-    let mut connection = CdpConnection::new(transport.boxed());
-    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
-    let target = Resolved {
-        token: token(9),
-        page: session(),
-        id: NodeId(9),
-        subject: "{subject}".into(),
-        known: Vec::new(),
-    };
-    let error = engine
-        .prepare(
-            Some(&target),
-            &Action::Press {
-                key: "Enter".into(),
-                in_target: true,
-            },
-            ActionNeed::Press,
-            deadline(),
-        )
-        .unwrap_err();
-    assert_eq!(error.code, RefusalCode::StaleRef);
-    assert_eq!(error.legacy.unwrap().kind(), Some("cdp_document_replaced"));
-}
-
-#[test]
 fn failed_settle_skips_select_readback() {
     let transport = resolved(proven(ScriptedTransport::new()))
         .expect("Runtime.callFunctionOn", json!({"result":{"value":{}}}))
         .expect("Runtime.releaseObject", json!({}))
+        .expect("Browser.setDownloadBehavior", json!({}))
         .expect("Page.enable", json!({}))
         .expect("Network.enable", json!({}))
         .expect(
@@ -311,7 +279,7 @@ fn act_on_ref(transport: ScriptedTransport, action: Action) -> Delivery {
         .delivery
 }
 
-fn click_ready() -> ScriptedTransport {
+pub(super) fn click_ready() -> ScriptedTransport {
     laid_out(
         proven(start_watch(ready(proven(ScriptedTransport::new()))))
             .expect("DOM.scrollIntoViewIfNeeded", json!({})),
@@ -365,10 +333,24 @@ fn target_gone_on_key_up_is_uncertain() {
         },
     );
     assert!(matches!(delivery, Delivery::Uncertain { .. }));
+    let requests = sent.lock().unwrap();
+    let setup = requests
+        .iter()
+        .position(|r| r["method"] == "Browser.setDownloadBehavior")
+        .unwrap();
+    assert_eq!(requests[setup - 1]["method"], "DOM.focus");
     assert_eq!(
-        sent.lock().unwrap().last().unwrap()["params"]["type"],
-        "keyUp"
+        requests[setup]["params"],
+        json!({"behavior":"default","eventsEnabled":true})
     );
+    assert!(requests[setup].get("sessionId").is_none());
+    assert_eq!(requests[setup + 1]["method"], "Page.enable");
+    assert!(
+        !requests[..setup]
+            .iter()
+            .any(|r| r["method"].as_str().unwrap().starts_with("Input."))
+    );
+    assert_eq!(requests.last().unwrap()["params"]["type"], "keyUp");
 }
 
 #[test]

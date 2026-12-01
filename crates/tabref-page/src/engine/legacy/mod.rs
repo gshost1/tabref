@@ -13,9 +13,14 @@ mod refusal_details;
 mod refusals;
 mod resolve;
 #[cfg(test)]
+mod resolve_tests;
+#[cfg(test)]
 mod review_tests;
 mod scroll;
+mod search;
 mod snapshot;
+#[cfg(test)]
+mod unsupported_target_tests;
 mod upload_css;
 mod waiting;
 
@@ -128,10 +133,7 @@ impl<'a> LegacyEngine<'a> {
     }
 
     fn enable_action_downloads(&mut self, deadline: Deadline) -> Result<(), AppError> {
-        let Some(folder) = self.download_folder.as_deref() else {
-            return Ok(());
-        };
-        match crate::enable_downloads(self.connection, Some(folder), deadline) {
+        match crate::enable_downloads(self.connection, self.download_folder.as_deref(), deadline) {
             Err(error) if error.kind() == Some("download_folder_unsafe") => Err(error),
             _ => Ok(()),
         }
@@ -192,6 +194,30 @@ impl Engine for LegacyEngine<'_> {
                 );
                 details.enrich(refusal)
             })
+    }
+
+    fn resolve(
+        &mut self,
+        tab: &TabId,
+        target: &Target,
+        action: Option<&Action>,
+        deadline: Deadline,
+    ) -> Result<NodeId, Refusal> {
+        resolve::validate_request(action, deadline)?;
+        let mut details = action.map_or_else(
+            || refusal_details::ActionDetails::for_resolution(target),
+            |action| refusal_details::ActionDetails::new(target, action),
+        );
+        self.resolve_address(
+            tab,
+            target,
+            action,
+            false,
+            deadline,
+            &mut details.resolution,
+        )
+        .map(|resolved| resolved.id())
+        .map_err(|error| details.enrich(error))
     }
 
     fn search(
@@ -261,8 +287,8 @@ impl Engine for LegacyEngine<'_> {
         })
     }
 
-    fn tabs(&mut self) -> Result<Vec<TabInfo>, AppError> {
-        self.list_tabs()
+    fn tabs(&mut self, deadline: Deadline) -> Result<Vec<TabInfo>, AppError> {
+        self.list_tabs(deadline)
     }
 
     fn open(

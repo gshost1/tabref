@@ -199,12 +199,10 @@ fn focus_prefers_a_field_and_falls_back_to_a_control_only_on_not_found() {
 }
 
 #[test]
-fn download_policy_is_not_changed_without_a_folder_and_browser_errors_are_ignored() {
-    let transport = ScriptedTransport::new().expect_error(
-        "Browser.setDownloadBehavior",
-        -32601,
-        "not supported",
-    );
+fn download_events_enable_with_or_without_a_folder_and_browser_errors_are_ignored() {
+    let transport = ScriptedTransport::new()
+        .expect_error("Browser.setDownloadBehavior", -32601, "not supported")
+        .expect_error("Browser.setDownloadBehavior", -32601, "not supported");
     let sent = transport.sent_log();
     let mut connection = CdpConnection::new(transport.boxed());
     LegacyEngine::new(&mut connection, EngineConfig::default(), None)
@@ -219,9 +217,13 @@ fn download_policy_is_not_changed_without_a_folder_and_browser_errors_are_ignore
     .enable_action_downloads(deadline())
     .unwrap();
     let sent = sent.lock().unwrap();
-    assert_eq!(sent.len(), 1);
+    assert_eq!(sent.len(), 2);
     assert_eq!(
         sent[0]["params"],
+        json!({"behavior":"default","eventsEnabled":true})
+    );
+    assert_eq!(
+        sent[1]["params"],
         json!({
             "behavior": "allowAndName",
             "downloadPath": folder,

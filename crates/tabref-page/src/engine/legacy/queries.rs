@@ -6,9 +6,7 @@ use tabref_core::contract::{
 };
 use tabref_core::{AppError, ErrorCode};
 
-use super::id::hash;
-use super::model::model_control;
-use super::{LegacyEngine, default_deadline};
+use super::LegacyEngine;
 use crate::{LoadSettle, LoadWatch, PageInfo, SettleScope, settle_load};
 
 impl LegacyEngine<'_> {
@@ -19,8 +17,15 @@ impl LegacyEngine<'_> {
         role: Option<&str>,
         deadline: Deadline,
     ) -> Result<Vec<Hit>, AppError> {
-        let capture = self.capture(tab, deadline)?;
-        let (matches, _) = crate::search_text(&capture.input, text, usize::MAX);
+        let mut capture = self.capture(tab, deadline)?;
+        let loaders = self.read_loaders(&capture, deadline);
+        let hits = super::search::hits(
+            &capture.input,
+            (&loaders, &mut capture.tokens),
+            &capture.snapshot.tree,
+            text,
+            role,
+        );
         self.identities
             .entry(tab.clone())
             .or_default()
@@ -29,39 +34,11 @@ impl LegacyEngine<'_> {
             .entry(tab.clone())
             .or_default()
             .extend(capture.tokens);
-        Ok(matches
-            .into_iter()
-            .enumerate()
-            .filter(|(_, hit)| {
-                role.is_none_or(|role| {
-                    hit.control
-                        .as_ref()
-                        .is_some_and(|control| control.role.eq_ignore_ascii_case(role))
-                })
-            })
-            .map(|(index, hit)| Hit {
-                hits: hit.hits,
-                section: hit.section,
-                line: hit.line,
-                control: hit.control.map(|control| {
-                    model_control(
-                        control,
-                        hash(&format!("{tab}:search:{text}:{index}:control")),
-                    )
-                }),
-                hidden: hit.hidden,
-                expander: hit.expander.map(|control| {
-                    model_control(
-                        control,
-                        hash(&format!("{tab}:search:{text}:{index}:expander")),
-                    )
-                }),
-            })
-            .collect())
+        Ok(hits)
     }
 
-    pub(super) fn list_tabs(&mut self) -> Result<Vec<TabInfo>, AppError> {
-        Ok(list_page_targets(self.connection, default_deadline()?)?
+    pub(super) fn list_tabs(&mut self, deadline: Deadline) -> Result<Vec<TabInfo>, AppError> {
+        Ok(list_page_targets(self.connection, deadline)?
             .into_iter()
             .enumerate()
             .map(|(index, page)| TabInfo {
@@ -186,7 +163,51 @@ pub(super) fn millis(duration: Duration) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+    use tabref_cdp::{CdpTransport, ScriptedTransport};
+    use tabref_core::contract::{Engine, EngineConfig};
+
     use super::*;
+    use crate::CdpConnection;
+
+    struct DeadlineCheckedTransport(ScriptedTransport, Deadline);
+
+    impl CdpTransport for DeadlineCheckedTransport {
+        fn send_text(&mut self, text: &str, deadline: Deadline) -> Result<(), AppError> {
+            assert_eq!(deadline, self.1);
+            self.0.send_text(text, deadline)
+        }
+
+        fn receive_text(&mut self, deadline: Deadline) -> Result<String, AppError> {
+            assert_eq!(deadline, self.1);
+            self.0.receive_text(deadline)
+        }
+    }
+
+    #[test]
+    fn tabs_keep_browser_order_and_ids_and_use_the_callers_deadline() {
+        let transport = ScriptedTransport::new().expect(
+            "Target.getTargets",
+            json!({
+                "targetInfos": [
+                    {"type":"page","targetId":"Z","url":"https://example.org/z","title":"Last"},
+                    {"type":"worker","targetId":"W","url":"https://example.org/w","title":"Worker"},
+                    {"type":"page","targetId":"A","url":"https://example.org/a","title":"First"}
+                ]
+            }),
+        );
+        let deadline = Deadline::after(1_000).unwrap();
+        let mut connection =
+            CdpConnection::new(Box::new(DeadlineCheckedTransport(transport, deadline)));
+        let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+        let tabs = engine.tabs(deadline).unwrap();
+        assert_eq!(
+            tabs.iter()
+                .map(|tab| (tab.index, tab.id.as_str()))
+                .collect::<Vec<_>>(),
+            [(0, "Z"), (1, "A")]
+        );
+    }
 
     #[test]
     fn still_rendering_sets_near_empty_without_making_open_busy() {

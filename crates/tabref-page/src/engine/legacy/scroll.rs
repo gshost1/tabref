@@ -4,18 +4,18 @@ use serde_json::json;
 use tabref_cdp::is_timeout;
 use tabref_core::contract::legacy::{LegacyReadback, LegacyScrollHead};
 use tabref_core::contract::{
-    ActionOutcome, Block, Item, NodeId, Readback, Refusal, ScrollTo, TabId, Target,
+    ActionOutcome, Block, Item, NodeId, Readback, Refusal, ScrollTo, TabId,
 };
 use tabref_core::{AppError, Deadline, ErrorCode};
 
 use super::LegacyEngine;
 use super::action_dispatch::{standalone_error, standalone_outcome};
-use super::id::hash;
-use super::refusal_details::{BlockDetails, ResolutionDetails, set_block_candidates};
+use super::refusal_details::{BlockDetails, set_block_candidates};
 use super::refusals::{refusal, target_kind};
+use super::resolve::ResolvedTarget;
 use crate::page::scroll_site::SiteScript;
 use crate::settle::scroll_settle::settle_step;
-use crate::{ElementToken, LocateIntent, PageSession, ScrollOutcome, ScrollSite, scroll_into_view};
+use crate::{ElementToken, PageSession, ScrollOutcome, ScrollSite, scroll_into_view};
 
 const MAX_STEPS: usize = 60;
 const MAX_TIME: Duration = Duration::from_secs(8);
@@ -29,34 +29,21 @@ impl LegacyEngine<'_> {
     #[allow(clippy::result_large_err, clippy::too_many_arguments)]
     pub(super) fn scroll(
         &mut self,
-        tab: &TabId,
-        target: Target,
+        target: ResolvedTarget,
         scroll: &ScrollTo,
         deadline: Deadline,
-        details: &mut ResolutionDetails,
+        started: Instant,
     ) -> Result<ActionOutcome, Refusal> {
-        let started = Instant::now();
-        if matches!(target, Target::Css(_)) {
-            return Err(refusal(target_kind()));
-        }
-        let block = match &target {
-            Target::Block(label) => Some(self.scroll_block(tab, label, deadline)?),
-            _ => None,
+        let (id, page, token) = match target {
+            ResolvedTarget::Page(id, page) => (id, page, None),
+            ResolvedTarget::Element(element) => (element.id, element.page, Some(element.token)),
         };
-        if let ScrollTo::Into(id) = scroll {
-            let to = self
-                .resolve(
-                    tab,
-                    Target::Id(*id),
-                    LocateIntent::Click,
-                    deadline,
-                    Some(details),
-                )
-                .map_err(refusal)?;
+        if let ScrollTo::Into(_) = scroll {
+            let Some(token) = &token else { unreachable!() };
             let before = self.connection.input_sends();
-            return match scroll_into_view(self.connection, &to.page, &to.token, deadline) {
+            return match scroll_into_view(self.connection, &page, token, deadline) {
                 Ok(()) => Ok(standalone_outcome(
-                    *id,
+                    id,
                     self.version,
                     started.elapsed(),
                     true,
@@ -70,7 +57,7 @@ impl LegacyEngine<'_> {
                     ),
                 )),
                 Err(error) => standalone_error(
-                    *id,
+                    id,
                     self.version,
                     started,
                     error,
@@ -78,23 +65,6 @@ impl LegacyEngine<'_> {
                 ),
             };
         }
-        let (id, page, token) = match target {
-            Target::Page => (
-                hash(tab),
-                self.attach(tab, deadline).map_err(refusal)?,
-                None,
-            ),
-            Target::Block(_) => {
-                let (id, page, token) = block.ok_or_else(|| refusal(target_kind()))?;
-                (id, page, Some(token))
-            }
-            _ => {
-                let resolved = self
-                    .resolve(tab, target, LocateIntent::Click, deadline, Some(details))
-                    .map_err(refusal)?;
-                (resolved.id, resolved.page, Some(resolved.token))
-            }
-        };
         let site = token.as_ref().map_or(ScrollSite::Page, ScrollSite::Element);
         let (delta, step_loop) = match scroll {
             ScrollTo::By { dx, dy } => ((*dx, *dy), None),
@@ -165,15 +135,10 @@ impl LegacyEngine<'_> {
                 head.capped = true;
                 break;
             }
-            let before = self.connection.input_sends();
             let (next, moved_px) =
                 match settle_step(self.connection, page, site, (delta, true), deadline) {
                     Ok(next) => next,
-                    Err(error)
-                        if deadline.is_expired()
-                            && is_timeout(&error)
-                            && self.connection.input_sends() == before =>
-                    {
+                    Err(error) if is_timeout(&error) && deadline.is_expired() => {
                         head.capped = true;
                         break;
                     }
@@ -212,7 +177,7 @@ impl LegacyEngine<'_> {
     }
 
     #[allow(clippy::result_large_err)]
-    fn scroll_block(
+    pub(super) fn scroll_block(
         &mut self,
         tab: &TabId,
         label: &str,
@@ -313,3 +278,7 @@ fn scroll_error(error: AppError, prior_steps: bool) -> AppError {
         error
     }
 }
+
+#[cfg(test)]
+#[path = "scroll_tests.rs"]
+mod tests;
