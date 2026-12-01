@@ -1,0 +1,2 @@
+{"request":{"id":"stock-fetch-1","method":"GET","url":"https://example.test/api/stock","status":200,"bytes":96,"ms":18}}
+{"dialog":{"kind":"alert","message":"Stock ready","answer":true}}

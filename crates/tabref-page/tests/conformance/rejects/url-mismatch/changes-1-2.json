@@ -1,0 +1,19 @@
+{
+  "from": 1,
+  "to": 2,
+  "navigated": false,
+  "overflow": false,
+  "coverage": {
+    "unread_frames": 0,
+    "unchecked_blocks": 0
+  },
+  "churn": [],
+  "records": [
+    {
+      "url": {
+        "old": "https://example.test/unknown",
+        "new": "https://example.test/current"
+      }
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "check": "apply",
+  "index": 0,
+  "reason": {
+    "move_into_self": 12
+  }
+}

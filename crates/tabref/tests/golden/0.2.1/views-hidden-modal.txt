@@ -1,0 +1,53 @@
+$ tabref open --launch http://127.0.0.1:PORT/view/hidden.html --profile TMP/profile
+stdout:
+page "Categories" http://127.0.0.1:PORT/view/hidden.html · refs eN = eN
+main:
+  # Category guide
+  ## [e1 button Economics (collapsed)]
+  ## Archive
+  [e2 disclosure Older notes (collapsed)]
+  See econ.EM for methods.
+-- 6 lines, 146 chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref find econ.
+stdout:
+5 matches for "econ." (4 hidden)
+- Category guide > Economics | econ.EM (Econometrics) (hidden; expand [e1 button Economics (collapsed)])
+- Category guide > Economics | econ.TH (Theoretical Economics) (hidden; expand [e1 button Economics (collapsed)])
+- Category guide > Archive | Mentions econ.GN once. (hidden; expand [e2 disclosure Older notes (collapsed)])
+- Category guide > Archive | See econ.EM for methods.
+- Category guide > Archive | Never shown text about econ.XX. (hidden)
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/view/modal.html
+stdout:
+page "News front page" http://127.0.0.1:PORT/view/modal.html · refs eN = eN
+dialog "Privacy choices":
+  We and our partners use cookies to measure traffic and to show content that may interest you. You can accept, reject or choose which purposes to allow, and change your mind at any time from the footer of every page.
+  [e3 button Accept all] [e4 button Reject all] [e5 button Choose purposes]
+dialog "Sign in":
+  ## Sign in
+  [e6 textbox Email (type=email)] [e7 textbox Password (type=password)] [e8 button Sign in]
+# Today
+Rain is expected across the region this afternoon, clearing by the evening.
+-- 8 lines, 527 chars, all shown
+stderr:
+exit: 0
+
+$ tabref snap --root e8
+stdout:
+page "News front page" http://127.0.0.1:PORT/view/modal.html · refs eN = eN
+[e8 button Sign in]
+-- 1 lines, 20 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json find --role button 'Sign in'
+stdout:
+{"version":"1.0","ok":true,"command":"find","data":{"count":1,"matches":["e8 button \"Sign in\""],"url":"http://127.0.0.1:PORT/view/modal.html"}}
+stderr:
+exit: 0

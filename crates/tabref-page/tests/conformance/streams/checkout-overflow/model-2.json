@@ -1,0 +1,43 @@
+{
+  "tab": "tab-shop",
+  "version": 2,
+  "url": "https://example.test/checkout",
+  "title": "Checkout",
+  "body": {
+    "id": 100,
+    "kind": "generic",
+    "items": [
+      {
+        "text": {
+          "id": 11,
+          "text": "Order received"
+        }
+      }
+    ],
+    "key": null,
+    "label": null,
+    "stable": null,
+    "rows_below": null
+  },
+  "dialogs": {
+    "id": 200,
+    "kind": "dialogs",
+    "items": [],
+    "key": null,
+    "label": null,
+    "stable": null,
+    "rows_below": null
+  },
+  "ref_order": [],
+  "frames": {
+    "stats": {
+      "shown": 0,
+      "tiny": 0,
+      "cross_origin": 0,
+      "empty": 0,
+      "unread": 0
+    },
+    "skipped": []
+  },
+  "truncated": null
+}
