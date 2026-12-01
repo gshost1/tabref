@@ -17,7 +17,7 @@ use super::open_settle::{STILL_RENDERING, settle_after};
 use super::page_url::resolve_url;
 use super::page_view::{record_unread, unread_note};
 use crate::output::outcome::Outcome;
-use crate::output::url_secrets::{redact_url, shown_title};
+use crate::output::url_secrets::{page_fields, redact_url, shown_title};
 use crate::session::Session;
 use crate::view::node_line::quote_text;
 use crate::view::snapshot_view::snapshot_view;
@@ -170,10 +170,7 @@ fn unread_page(url: &str, info: Result<PageInfo, AppError>, error: &AppError) ->
                 quote_text(&shown_title(info.title.trim(), &info.url)),
                 redact_url(&info.url)
             ),
-            serde_json::json!({
-                "url": redact_url(&info.url),
-                "title": shown_title(&info.title, &info.url),
-            }),
+            page_fields(&info.url, &info.title),
             unread_note("the page", error),
         ),
         Err(_) => (

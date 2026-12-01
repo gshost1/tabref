@@ -81,6 +81,12 @@ pub(crate) fn shown_title<'a>(title: &'a str, url: &str) -> Cow<'a, str> {
     }
 }
 
+/// The `url` and `title` fields of a page's `--json` data, redacted as
+/// they are printed.
+pub(crate) fn page_fields(url: &str, title: &str) -> serde_json::Value {
+    serde_json::json!({ "url": redact_url(url), "title": shown_title(title, url) })
+}
+
 fn secret_pair(pair: &str) -> bool {
     pair.split_once('=').is_some_and(|(key, _)| secret_key(key))
 }

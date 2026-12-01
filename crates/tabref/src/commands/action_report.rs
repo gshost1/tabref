@@ -10,7 +10,7 @@ use super::page_url::shown_url;
 use super::page_view::{current_page_view, record_unread, unread_note};
 use super::redrawn_rows::{ControlReport, control_report};
 use crate::output::outcome::Outcome;
-use crate::output::url_secrets::{redact_url, shown_title};
+use crate::output::url_secrets::{page_fields, shown_title};
 use crate::session::Session;
 use crate::session::action_effects::ActionEffects;
 use crate::session::captured_snapshot::CapturedSnapshot;
@@ -157,13 +157,7 @@ fn effect_block(
     let Some(page) = &effects.page else {
         return (lines, data);
     };
-    merge(
-        &mut data,
-        json!({
-            "url": redact_url(&page.url),
-            "title": shown_title(&page.title, &page.url),
-        }),
-    );
+    merge(&mut data, page_fields(&page.url, &page.title));
     merge(&mut data, text_check_data(page));
     if effects.settled.navigated && effects.url_before != page.url {
         page_view(session, "the page", &mut lines, &mut data);
