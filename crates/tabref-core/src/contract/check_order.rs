@@ -4,10 +4,12 @@ use std::{
 };
 
 use super::changes::{HeaderStage, check_record_placement};
+use super::nested_removal::Removals;
 use super::{ApplyError, ApplyErrorReason, Block, Change, ChangeSet, Item, NodeId, PageModel};
 
 /// Checks dependency-first document order without replaying the changes.
 pub fn check_order(from: &PageModel, to: &PageModel, set: &ChangeSet) -> Result<(), ApplyError> {
+    let mut removals = Removals::new(from);
     let from = DocumentOrder::new(from);
     let to = DocumentOrder::new(to);
     let mut stage = HeaderStage::default();
@@ -20,7 +22,13 @@ pub fn check_order(from: &PageModel, to: &PageModel, set: &ChangeSet) -> Result<
                 register_added(item, item.id(), &mut added_by);
                 (item.id(), 0)
             }
-            Change::Removed { id, .. } => (*id, 1),
+            Change::Removed { id, .. } => {
+                removals.check(*id).map_err(|reason| ApplyError {
+                    index: Some(index),
+                    reason,
+                })?;
+                (*id, 1)
+            }
             Change::Moved { id, .. } => (*id, 2),
             Change::Text { id, .. } => (*id, 3),
             Change::Value { id, .. } => (*id, 4),

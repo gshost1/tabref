@@ -56,6 +56,7 @@ variants!(rejection_name, REJECTIONS, ApplyErrorReason;
     StateAbsent, { .. };
     StateAlreadyPresent, { .. };
     InvalidStateOrder, (_);
+    NestedRemoval, (_);
     TitleMismatch;
     UrlMismatch;
 );
