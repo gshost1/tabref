@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 6 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 7 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -87,6 +87,7 @@ one `{see}` away.
   an option prints as `\|`.
 - States, in this order when several apply: `focused`, `selected`, `checked`, `mixed`, `expanded`, `collapsed`,
   `disabled`, `readonly`, `required`, `invalid`.
+- Page text inside delta lines, event lines and error messages follows §A4's bracket rule (`\[`, `\]`).
 - Several controls on one line are separated by one space. Controls that sit next to each other share a line up
   to 110 characters.
 
@@ -203,6 +204,8 @@ history tools keep both as the digest (§A7.6).
 | Refused | no receipt; the error line (§A11) |
 
 - A readback that differs from what was asked prints both: `ok fill [e3 textbox Price = "62.00"]; asked "62"`.
+  `fill` compares the whole value; `type` and `append` compare only the end of the value with the typed text.
+  A password or secure field never prints `; asked` (its value prints `"••••"`, §A3).
 - `verified` [C§5 `Delivered { verified }`] adds nothing to the text; it is in `--json`.
 
 ### A7.2 Settle line (second line, only when the wait was cut)
@@ -253,7 +256,7 @@ event or notes line:
 | Error | none | the error line alone |
 
 The digest is the same text the reply printed, so it needs no extra rendering; `--json` carries it as
-`"digest"` (§A13).
+`"digest"` (§A13), for error replies too.
 
 ## A8. Delta lines
 
@@ -281,11 +284,15 @@ background churn line last.
 | `Meta` | nothing in text (frames and truncation lines come from Part B when they change what is shown) |
 | `churn` [C§4] | `~ also changing on its own: N places (not listed)` |
 
-- Text in delta lines is quoted and cut at 80 characters with `…`, like a value.
+- Text in delta lines is quoted and cut at 80 characters with `…`, like a value (cut first, then quoted, so the
+  closing `"` always prints).
+- An opened modal block (§A6) prints first, in full, outside the cap; the rest of the delta follows in record
+  order under §A9.
 - A Removed + Added pair with equal content in the same parent is a move, not two lines.
 - Repeated equal lines fold into one with ` ×N`: `+ Required ×2`.
 - Changes inside a part the view does not show (a cut region, rows outside the printed window) print no line
-  each; they print one marker: `… 3 changes in parts not shown: <command that shows them>`.
+  each; they print one marker: `… 3 changes in parts not shown: <command that shows them>`. When they fall in
+  more than one such part, the command is `{see}`.
 
 ## A9. Delta cap
 
@@ -309,7 +316,8 @@ A short list of facts the agent pins so they survive navigation and full views.
 - Printed only when non-empty, as one line, notes joined by ` · ` in pin order:
   `notes: order 4411 · total $62.00 · ship to Lyon`
 - Position: in a view, right after the header (before modal blocks); in an action reply, right after the
-  receipt, settle and event lines (before the delta or the reason line). Errors print it after the hint.
+  receipt, settle and event lines (before the delta or the reason line). Errors print it after the hint. It
+  prints once per reply: a full view inside an action or error reply does not repeat it.
 - The `note` step's own receipt is `ok note (N of 5)`; with an eviction, `ok note (5 of 5); dropped "<oldest>"`.
 
 ## A11. Errors
@@ -342,13 +350,13 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 | `locate_scope_not_found` | `error locate_scope_not_found: no text "Order 4411" to look near` |
 | `stale_ref` | `error stale_ref: e12 is gone (was [e12 button Save])` + `hint: fresh: [e40 button Save]` when one control has the same stable key, else the delta or view |
 | `ref_other_tab` | `error ref_other_tab: e12 belongs to tab 2, not the current tab` + `hint: {tool} tabs 2` (deskref: app) |
-| `ref_malformed` | `error ref_malformed: "e1x" is not a ref; refs look like e12` |
+| `ref_malformed` (surface) | `error ref_malformed: "e1x" is not a ref; refs look like e12` |
 | `element_disabled` | `error element_disabled: [e5 button Save (disabled)] is disabled` |
 | `element_hidden` | `error element_hidden: [e5 button Save] is not visible` + `hint: {tool} do scroll e5` |
 | `element_readonly` | `error element_readonly: [e3 textbox Total (readonly)] is read-only` |
 | `element_zero_size` | `error element_zero_size: [e5 button Save] has no size on screen` |
 | `element_not_pressable` | `error element_not_pressable: [e5 item Row] takes no input` |
-| `option_unavailable` | `error option_unavailable: [e7 select Size] has no option "XL"; options: S \| M \| L` |
+| `option_unavailable` | `error option_unavailable: [e7 select Size] has no option "XL"; options: S \| M \| L` (a `\|` inside an option prints as `\\|`, §A3) |
 | `option_ambiguous` | `error option_ambiguous: 2 options of [e7 select Size] match "M": M, M/L` |
 | `not_editable` | `error not_editable: [e5 button Save] takes no text` |
 | `deadline_before_send` | `error deadline_before_send: the time limit ran out before anything was sent` + `hint: raise --timeout` |
@@ -489,7 +497,8 @@ settle: deadline, still changing
   is the same), then `page changed: full view` and the view.
 - A new tab (`TabOpened` [C§8]): `-> new tab 3 "<title>", now the current tab`, then that tab's view under
   `first look: full view`.
-- `Url` record without a new document (pushState): `~ -> /cart?step=2`.
+- `Url` record without a new document (pushState): `~ -> /cart?step=2`; when only the fragment changed,
+  `~ -> #section`.
 
 ## B7. Browser events (§A7.3)
 
@@ -498,7 +507,7 @@ settle: deadline, still changing
 | `Dialog` (JS alert/confirm/prompt) | `dialog confirm "Sure?" dismissed` / `dialog alert "Hi" accepted` / `dialog prompt "Name?" answered "Ada"`; repeats fold with ` ×N` |
 | `Download` | `download report.pdf 1.2 MB saved: <path>` / `download report.pdf canceled (over 500 MB)` (0.2.1's download lines otherwise) |
 | `Exception` | `page error: TypeError: x is undefined (app.js:12)`, cut at 160 characters, at most 3, then `… N more page errors` |
-| `Console` (error level only) | `console error: Failed to load resource`, same caps |
+| `Console` (error level only) | `console error: Failed to load resource`, cut at 160 characters, at most 3 of its own (counted apart from page errors), then `… N more console errors` |
 | `Request` | never in text; `--json` only |
 
 ## B8. Web error codes
