@@ -20,6 +20,7 @@ fn a_select_lists_its_options_with_the_selected_one_as_value() {
     let ada = dom.element(select, "option", &[("value", "asalazar")], None);
     dom.text(ada, "Ada Salazar", false);
     dom.form(ada).option_selected = true;
+    crate::engine::assert_fixture_round_trip(&dom);
     let control = control_of(&dom.tree, select, Some(&label("combobox", "Assignee"))).unwrap();
     assert_eq!(control.name, "Assignee");
     assert_eq!(control.value.as_deref(), Some("Ada Salazar"));
@@ -39,6 +40,7 @@ fn a_link_resolves_its_address_and_a_cell_ref_is_not_a_control() {
     let cell = dom.element(2, "td", &[], Some("table-cell"));
     let link = dom.element(cell, "a", &[("href", "/item/4/edit")], Some("inline"));
     dom.text(link, "Edit", true);
+    crate::engine::assert_fixture_round_trip(&dom);
     let control = control_of(&dom.tree, link, None).unwrap();
     assert_eq!(
         (control.role.as_str(), control.name.as_str()),
@@ -77,6 +79,7 @@ fn states_come_from_the_dom_and_the_snapshot() {
         Some("inline-block"),
     );
     dom.text(toggle, "Economics", true);
+    crate::engine::assert_fixture_round_trip(&dom);
     assert_eq!(
         control_of(&dom.tree, summary, None).unwrap().states,
         vec!["collapsed"]

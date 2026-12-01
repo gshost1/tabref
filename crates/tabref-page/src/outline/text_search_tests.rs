@@ -28,6 +28,7 @@ fn pre_pointers_narrow_to_the_line_not_a_repeated_or_oversized_section() {
         true,
     );
     let input = input(dom);
+    crate::engine::assert_outline_round_trip(&input);
     for (needle, target) in [
         ("push(11)", "vec.push(11);"),
         ("SIGTARGET", "SIGTARGET distinctive final line"),
@@ -59,6 +60,7 @@ fn pre_controls_keep_their_reference_beyond_the_block_line_cap() {
             ..RefLabel::default()
         },
     );
+    crate::engine::assert_outline_round_trip(&input);
     let (hits, total) = search_text(&input, "widget btn", 20);
     assert_eq!(total, 9);
     assert_eq!(hits.len(), 5);
@@ -98,6 +100,7 @@ fn pre_controls_keep_visible_text_and_attributes_when_the_accessible_name_differ
             ..RefLabel::default()
         },
     );
+    crate::engine::assert_outline_round_trip(&input);
     for needle in ["widget", "Accessible", "Tooltip"] {
         let (hits, total) = search_text(&input, needle, 20);
         assert_eq!(total, 1, "{needle}");
@@ -145,6 +148,7 @@ fn hidden_text_is_found_with_its_section_and_the_control_that_shows_it() {
             ..RefLabel::default()
         },
     );
+    crate::engine::assert_outline_round_trip(&search);
     let (found, total) = search_text(&search, "ECON.", 20);
     assert_eq!(total, 1);
     assert!(found[0].hidden);
@@ -171,6 +175,7 @@ fn a_match_in_a_cell_reads_as_its_row_with_the_row_control() {
     let cell = dom.element(row, "td", &[], Some("table-cell"));
     let link = dom.element(cell, "a", &[("href", "/order/165")], Some("inline"));
     dom.text(link, "View", true);
+    crate::engine::assert_fixture_round_trip(&dom);
     let (found, total) = search_text(&input(dom), "complete", 20);
     assert_eq!(total, 1);
     assert_eq!(found[0].line, "000165 Complete View");
@@ -188,6 +193,7 @@ fn a_match_in_a_cell_reads_as_its_row_with_the_row_control() {
 fn plain_text_with_no_match_is_an_empty_result() {
     let mut dom = TestDom::new();
     dom.text(2, "nothing here", true);
+    crate::engine::assert_fixture_round_trip(&dom);
     assert_eq!(search_text(&input(dom), "[v3]", 20), (Vec::new(), 0));
     assert_eq!(
         search_text(&OutlineInput::default(), " ", 20),
@@ -202,6 +208,7 @@ fn a_visible_pane_inside_a_hidden_layer_is_not_hidden() {
     dom.hide(layer);
     let pane = dom.element(layer, "div", &[], Some("block"));
     dom.text(pane, "Subject of the draft", true);
+    crate::engine::assert_fixture_round_trip(&dom);
     let (found, total) = search_text(&input(dom), "subject of", 20);
     assert_eq!(total, 1);
     assert!(!found[0].hidden);
@@ -216,6 +223,7 @@ fn text_whose_own_element_is_not_visible_is_hidden() {
     dom.hide(pane);
     let text = dom.text(pane, "Subject of the draft", true);
     dom.hide(text);
+    crate::engine::assert_fixture_round_trip(&dom);
     let (found, total) = search_text(&input(dom), "subject of", 20);
     assert_eq!(total, 1);
     assert!(found[0].hidden);
@@ -233,6 +241,7 @@ fn man_page_pre_has_one_match_per_line_with_a_cap() {
     dom.text(pre, "Signal    x86  Alpha   MIPS  PARISC\n", true);
     dom.text(pre, "SIGWINCH    28     28     20      23\n", true);
     let search = input(dom);
+    crate::engine::assert_outline_round_trip(&search);
 
     let (found, total) = search_text(&search, "SIGWINCH", 20);
     assert_eq!(total, 2);
@@ -272,6 +281,7 @@ fn rustdoc_method() -> OutlineInput {
     dom.text(heading, "pub fn unzip(self)", true);
     let closed = dom.element(details, "p", &[], None);
     dom.text(closed, "Hidden until expanded", false);
+    crate::engine::assert_fixture_round_trip(&dom);
     input(dom)
 }
 
@@ -314,6 +324,7 @@ fn heading_outside_a_summary_does_not_gain_sibling_badges() {
     dom.text(heading, "pub fn unzip(self)", true);
     let since = dom.element(2, "span", &[("class", "since")], Some("inline"));
     dom.text(since, "1.66.0", true);
+    crate::engine::assert_fixture_round_trip(&dom);
     let (found, total) = search_text(&input(dom), "fn unzip", 20);
     assert_eq!(total, 1);
     assert_eq!(found[0].line, "pub fn unzip(self)");
@@ -358,6 +369,7 @@ fn chart_find_keeps_accessible_svg_labels_and_metadata_once_each() {
     );
     dom.element(hidden, "path", &[], Some("inline"));
 
+    crate::engine::assert_fixture_round_trip(&dom);
     let (found, total) = search_text(&input(dom), "kWh", 20);
     assert_eq!(total, 3);
     assert_eq!(found[0].line, "Electricity use (kWh) by month");

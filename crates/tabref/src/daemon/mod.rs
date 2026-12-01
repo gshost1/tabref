@@ -8,6 +8,7 @@ pub(crate) mod build_id;
 pub(crate) mod caller_state;
 pub(crate) mod control;
 pub(crate) mod daemon_address;
+pub(crate) mod engine_state;
 pub(crate) mod request_paths;
 pub(crate) mod request_stdin;
 pub(crate) mod tab_locks;

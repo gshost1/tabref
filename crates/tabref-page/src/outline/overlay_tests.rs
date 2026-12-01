@@ -33,6 +33,7 @@ fn a_dialog_with_a_hidden_box_and_a_visible_pane_is_lifted() {
     let pane = dom.element(layer, "div", &[], Some("block"));
     let send = dom.element(pane, "button", &[], Some("inline-block"));
     dom.text(send, "Send", true);
+    crate::engine::assert_fixture_round_trip(&dom);
     let outline = outline_of(dom);
     assert_eq!(outline.dialogs.len(), 1);
     assert_eq!(outline.dialogs[0].label.as_deref(), Some("New Message"));
@@ -51,6 +52,7 @@ fn a_dialog_with_nothing_visible_inside_is_left_out() {
     dom.hide(send);
     let text = dom.text(send, "Send", true);
     dom.hide(text);
+    crate::engine::assert_fixture_round_trip(&dom);
     let outline = outline_of(dom);
     assert!(outline.dialogs.is_empty());
     assert!(!holds_button(&outline.body.items));

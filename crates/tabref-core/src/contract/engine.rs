@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 use crate::AppError;
 
 use super::{
-    Action, ActionOutcome, Control, Deadline, ElementReading, Event, EventCursor, EventSlice,
-    NodeId, PageModel, Refusal, Settle, Since, TabId, Target, WaitFor, WaitOutcome,
+    ActOptions, Action, ActionOutcome, Control, Deadline, ElementReading, Event, EventCursor,
+    EventSlice, NodeId, PageModel, Refusal, Settle, Since, TabId, Target, WaitFor, WaitOutcome,
 };
 
 pub type Json = serde_json::Value;
@@ -61,11 +61,13 @@ pub trait Engine {
         clippy::result_large_err,
         reason = "The contract preserves the original legacy AppError inline"
     )]
+    #[allow(clippy::too_many_arguments)]
     fn act(
         &mut self,
         tab: &TabId,
         target: Target,
         action: Action,
+        opts: ActOptions,
         deadline: Deadline,
     ) -> Result<ActionOutcome, Refusal>;
     fn search(

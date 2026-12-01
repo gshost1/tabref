@@ -130,7 +130,8 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 - **Net change:** `changes_since` returns the net change over the range: at most one
   Text/Value/States/Replaced per id (first old, last new); a node added and removed inside the range
   is left out. `overflow` counts net records (`record_cap`, default 2,000) [B7].
-  A `Removed` block takes its whole subtree; a set never also removes a node inside it (`NestedRemoval`).
+  A `Removed` block takes its whole subtree; a set never also removes a node inside it (`NestedRemoval`),
+  unless that node, or a node between it and the block, leaves the block by a `Moved` in the same set.
 - **Versions** only grow for the life of the engine instance, across navigations. `version` bumps once
   per applied batch; a no-op batch (same text written back) bumps nothing [G-C7, N7].
 - **Gone vs navigated:** a version from an earlier document of the tab → `Changes { navigated: true,
@@ -165,7 +166,8 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 ## 5. Actions
 
 ```
-act(tab, Target, Action, Deadline) -> Result<ActionOutcome, Refusal>
+act(tab, Target, Action, ActOptions, Deadline) -> Result<ActionOutcome, Refusal>
+ActOptions { follow_late_navigation: bool } // defaults to true
 Target   = Id(NodeId) | Locate(Locator) | Page | Css(String) | Block(String)
 Action   = Click { count: u8 /* 1..=3 */ } | Fill { text } | Type { text } | Append { text }
          | Select { option: String } | SetChecked(bool) | Press { key, in_target: bool }
@@ -180,8 +182,14 @@ Delivery = Delivered { verified: bool } | Uncertain { code: UncertainCode, detai
 Readback = Field { value: Option<String> } | Selected { label, value }
          | Files { names: Vec<String>, via: String }
          | Scroll { moved_px: i32, at_end: bool, site: String } | Focus { focused: bool }
-LegacyReport { page: PageChanges, settle: SettleOutcome, readback: Option<LegacyReadback>,
-               error: Option<AppError> }
+LegacyReport { page: Option<PageChanges>, settle: SettleOutcome, readback: Option<LegacyReadback>,
+               error: Option<AppError>, url_before: String, point: Option<(f64, f64)>,
+               checked: Option<LegacyChecked>, scroll_head: Option<LegacyScrollHead>,
+               focus_background: bool, known: Vec<String>, late: Option<LegacyLate>,
+               new_tab: Option<TabId> }
+LegacyLate = Followed { url: String, title: String } | Failed { error: AppError }
+LegacyChecked { state: String, already: bool }
+LegacyScrollHead { steps: u32, found: bool, capped: bool, end_confirmed: bool }
 LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcome)
                | Upload(UploadOutcome) | Scroll(ScrollOutcome) | Focus { kept: bool }
 ```
@@ -203,12 +211,20 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
   `Uncertain` with the settle and changes seen so far.
 - LegacyEngine retains the original `AppError` in `Refusal.legacy` for a refusal and in
   `LegacyReport.error` for an error after delivery. MirrorEngine leaves these fields `None`.
+  `{subject}` = the ref label, `{ref}` = the bare ref id; the surface replaces both in Refusal.legacy and LegacyReport.error messages for Target::Id.
+  Locator subjects use 0.2's quoted text form. Late follow failures are reported in `late`, not
+  `error`, and do not change delivery verification.
+  `new_tab` identifies a popup that attached; the surface persists the tab switch and owns
+  download processing from the buffered browser events.
+  An unreadable page is `LegacyReport.page: None`, distinct from a readable page with no changes.
   `AppError` uses the existing daemon wire shape. `LegacyReport`, `LegacyReadback`, and the
   legacy readback outcome types live in `contract::legacy`; the legacy fields and types are
   deleted in 0.4.
 - Stated so they can be tested [G-F8]: `changes.from` = version just before dispatch, `to` = version at
   settle end; `readback` is `Some` for Fill/Type/Append/Select/Upload/Scroll/Focus;
-  `events` = events stamped in [dispatch start, settle end]; a removed `Target::Id` = `cdp_node_gone`.
+  `events` = events stamped in [dispatch start, settle end]; a `Target::Id` this engine instance issued
+  and then saw removed = `cdp_node_gone`; one it never issued (another instance, a restart) = `stale_ref`.
+  Both are refusals before any input.
 - Real input stays CDP `Input.*`. The in-page script only observes; it never clicks.
 - `tabref-page` gets a cargo feature `fault-inject` with points `after_dispatch:{close_tab, detach,
   navigate, drop_socket}` read from `TABREF_FAULT`, so the never-NotDelivered rule is testable.
@@ -262,8 +278,9 @@ Both engines use these rules; the defaults are 0.2.1's values, so LegacyEngine's
   - `Busy`: the DOM phase hit its cap while the model kept changing (tickers, carousels). Not an error.
   - `Capped`: a navigation or tracked request was still open at `hard_cap_ms`.
   - `Deadline`: the command's deadline cut the wait.
-  - Navigation is read from `changes` (`navigated`), not from `Settle`. Late navigations are
-    followed and reported as navigated.
+  - Navigation is read from `changes` (`navigated`), not from `Settle`. LegacyEngine follows a
+    late navigation only when `ActOptions.follow_late_navigation` is true. MirrorEngine ignores
+    that option.
   - `near_empty`: the page was still rendering (0.2's "still rendering" note).
 - The surface prints fixed lines for `Capped` and `Deadline`, pinned in the format spec; no computed
   number in them. `Quiet` and `Busy` print nothing.
@@ -319,10 +336,14 @@ outside your area: ask the orchestrator; do not make it.
 4. Conformance suite (offline `apply` tests on recorded streams + live tests per §2-§8) green on both
    engines; rows that don't apply to legacy assert `Gone`, not a wrong set.
    4b. **Prototype go/no-go** (George, 2026-11-30), `bench/mirror/gonogo.py`, free, local, laptop
-   [G-F13]: on 3 dev pages, (a) `snap` after first view: median CLI wall time ≥ 5× faster than legacy;
-   (b) output tokens over the scripted sequence ≤ the v0.2.1 binary; (c) 0 missed changes, checked by
-   `TABREF_MIRROR_VERIFY=1` (fresh legacy outline after each step vs mirror model vs `apply`). A miss
-   goes to George; we don't switch to engine-internal timings.
+   [G-F13]: on 3 dev pages, (a) `see` right after a page change (legacy can't serve it from its
+   capture cache): median CLI wall time ≥ 5× faster than legacy; snaps of an unchanged page are reported,
+   not gated; (b) output tokens over the scripted sequence ≤ the v0.2.1 binary; (c) 0 missed changes,
+   checked by `TABREF_MIRROR_VERIFY=<file>`: after each settle the engine builds a fresh legacy outline
+   and compares it with its model and with `apply`, appending one JSON line per step to `<file>`
+   (`{tab, version, missed: [...], extra: [...], shadow_gaps: n}`); the harness sums `missed` and
+   reports `shadow_gaps` separately. `daemon status` reports the running engine. A miss goes to George;
+   we don't switch to engine-internal timings.
 5. MirrorEngine becomes default when, in order [G-F12]: (a) gate 4 green on both engines;
    (b) 0.2.1 goldens through MirrorEngine identical after ref renaming (§2); (c) free gates:
    go/no-go and `bench/replay` (passes ≥ legacy; tool s and output tokens ≤ legacy × 1.05);

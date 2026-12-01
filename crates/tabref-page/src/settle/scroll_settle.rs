@@ -49,7 +49,7 @@ pub fn scroll_and_settle(
     delta: (f64, f64),
     deadline: Deadline,
 ) -> Result<ScrollOutcome, AppError> {
-    settle_step(connection, session, site, (delta, false), deadline)
+    settle_step(connection, session, site, (delta, false), deadline).map(|(outcome, _)| outcome)
 }
 
 pub(crate) fn settle_step(
@@ -58,17 +58,20 @@ pub(crate) fn settle_step(
     site: ScrollSite<'_>,
     options: ((f64, f64), bool),
     deadline: Deadline,
-) -> Result<ScrollOutcome, AppError> {
+) -> Result<(ScrollOutcome, f64), AppError> {
     let step = scroll_step(connection, session, site, options, deadline)?;
     if !step.near {
-        return Ok(ScrollOutcome {
-            moved: step.moved,
-            at_end: step.at_end,
-            hidden: step.hidden,
-            loading: step.at_end && step.pending,
-            aged_out_requests: step.aged_out_requests,
-            ..ScrollOutcome::default()
-        });
+        return Ok((
+            ScrollOutcome {
+                moved: step.moved,
+                at_end: step.at_end,
+                hidden: step.hidden,
+                loading: step.at_end && step.pending,
+                aged_out_requests: step.aged_out_requests,
+                ..ScrollOutcome::default()
+            },
+            step.moved_px,
+        ));
     }
     let cap = deadline.capped(SETTLE_CAP);
     let id = session.session_id.clone();
@@ -86,14 +89,13 @@ fn watch(
     session: &PageSession,
     site: ScrollSite<'_>,
     (cap, deadline): (Deadline, Deadline),
-) -> Result<ScrollOutcome, AppError> {
+) -> Result<(ScrollOutcome, f64), AppError> {
     let started = Instant::now();
-    let Some((moved, at_end, browser_started)) = watch_scroll(connection, session, site, cap)?
-    else {
-        return Ok(ScrollOutcome::default());
+    let Some((step, browser_started)) = watch_scroll(connection, session, site, cap)? else {
+        return Ok((ScrollOutcome::default(), 0.0));
     };
     let mut outcome = ScrollOutcome {
-        moved,
+        moved: step.moved,
         watched: true,
         ..ScrollOutcome::default()
     };
@@ -101,23 +103,23 @@ fn watch(
     let framed = match wait_frames(connection, session, site, cap.capped(FRAMES_CAP)) {
         Ok(framed) => framed,
         Err(error) if is_timeout(&error) => false,
-        Err(_) => return Ok(unwatched(outcome)),
+        Err(_) => return Ok((unwatched(outcome), step.moved_px)),
     };
     if framed {
         match settle(
             connection,
             session,
             site,
-            (&mut tracker, at_end),
+            (&mut tracker, step.at_end),
             (started, cap),
         ) {
-            Err(error) if !is_timeout(&error) => return Ok(unwatched(outcome)),
+            Err(error) if !is_timeout(&error) => return Ok((unwatched(outcome), step.moved_px)),
             _ => {}
         }
     }
     let read = read_loaded(connection, session, site, deadline.capped(CLEANUP));
     let Ok(Some(loaded)) = read else {
-        return Ok(unwatched(outcome));
+        return Ok((unwatched(outcome), step.moved_px));
     };
     let requests = matches!(
         tracker.next_wait(Instant::now(), QUIET),
@@ -135,7 +137,7 @@ fn watch(
     outcome.last = loaded.last;
     outcome.lines = loaded.lines;
     outcome.more_lines = loaded.more_lines;
-    Ok(outcome)
+    Ok((outcome, step.moved_px))
 }
 
 fn unwatched(outcome: ScrollOutcome) -> ScrollOutcome {
