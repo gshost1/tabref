@@ -61,6 +61,8 @@ mod apply_rejection_tests;
 #[cfg(test)]
 mod apply_tests;
 #[cfg(test)]
+mod check_order_tests;
+#[cfg(test)]
 mod serde_tests;
 #[cfg(test)]
 mod test_model;
