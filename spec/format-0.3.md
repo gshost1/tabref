@@ -326,7 +326,7 @@ background churn line last.
 ## A9. Delta cap
 
 - At most **12 change lines** or **800 characters** of them, whichever comes first, in the order of §A8 (the
-  action's own changes first, background churn last). Every printed row of a change counts: a `+`, `-` or `~`
+  action's own changes first). Every printed row of a change counts: a `+`, `-` or `~`
   line, and each indented item row under an added block (`+ <kind> "<label>":`). The 800 characters count each
   row plus its newline.
 - Outside the cap (never counted, never cut): an opened modal block printed in full (§A6) and a `closed <kind>`
@@ -334,7 +334,7 @@ background churn line last.
   churn line (`~ also changing on its own: …`, always printed, last), `no visible page change`
   (with its suffix), and the full view under `page changed: full view` or `first look: full view` (a view, not a
   delta).
-- Past the cap: one summary line, fixed text with counts, then nothing more:
+- Past the cap: one summary line, fixed text with counts, then nothing more except the churn line:
   `… 182 more changes (150 text, 30 added, 2 removed): {see}`
   The counts list only non-zero kinds, in this order: `text`, `added`, `removed`, `changed` (Value, States,
   Replaced, BlockMeta), `moved`. They cover every change left unprinted, including the ones a cut-off
