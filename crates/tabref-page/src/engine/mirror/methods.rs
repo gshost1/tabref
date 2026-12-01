@@ -2,7 +2,10 @@ use tabref_core::{AppError, contract::*};
 
 use super::super::{
     LegacyEngine,
-    shared::refusals::{refusal, uncertain},
+    shared::{
+        outcomes::millis,
+        refusals::{refusal, uncertain},
+    },
 };
 use super::MirrorEngine;
 
@@ -168,6 +171,7 @@ impl Engine for MirrorEngine {
         }
         let synced = if let Some(start) = start {
             self.settle_action(tab, start, follow_late, deadline)
+                .inspect_err(|_| result.settle.ms = millis(start.elapsed()))
                 .map(|settle| result.settle = settle)
         } else {
             self.sync(tab, deadline)

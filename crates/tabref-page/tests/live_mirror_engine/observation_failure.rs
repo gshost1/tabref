@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 use tabref_cdp::{CdpConnection, CdpTransport, WebSocketTransport};
 use tabref_core::{
     AppError, Deadline,
-    contract::{ActOptions, Action, Delivery, Engine, EngineConfig, Locator, Since, Target},
+    contract::{
+        ActOptions, Action, Delivery, Engine, EngineConfig, Locator, SettleEnd, Since, Target,
+    },
 };
 use tabref_page::engine::MirrorEngine;
 
@@ -252,5 +254,87 @@ fn a_child_load_ending_during_sync_requires_another_settlement_sync() {
         .unwrap();
     assert!(matches!(outcome.delivery, Delivery::Delivered { .. }));
     assert_eq!(flushes.load(Ordering::Relaxed), 2, "{outcome:?}");
+    engine.shutdown(deadline());
+}
+
+struct TimeOutSettlementFlush {
+    socket: WebSocketTransport,
+    timed_out: Arc<AtomicBool>,
+    after_page_turn: bool,
+}
+
+impl CdpTransport for TimeOutSettlementFlush {
+    fn send_text(&mut self, text: &str, deadline: Deadline) -> Result<(), AppError> {
+        let call: Value = serde_json::from_str(text).unwrap();
+        if call["method"] == "Runtime.evaluate" {
+            let expression = call["params"]["expression"].as_str().unwrap_or_default();
+            if call["params"]["awaitPromise"] == true && expression.contains("new MessageChannel()")
+            {
+                self.after_page_turn = true;
+            }
+            if self.after_page_turn
+                && expression.ends_with(".flushCoverage()")
+                && !self.timed_out.swap(true, Ordering::Relaxed)
+            {
+                std::thread::sleep(deadline.remaining());
+                return Err(deadline.timeout_error());
+            }
+        }
+        self.socket.send_text(text, deadline)
+    }
+
+    fn receive_text(&mut self, deadline: Deadline) -> Result<String, AppError> {
+        self.socket.receive_text(deadline)
+    }
+
+    fn poll_text(&mut self) -> Result<Option<String>, AppError> {
+        self.socket.poll_text()
+    }
+}
+
+#[test]
+fn a_settlement_read_timeout_reports_the_elapsed_hard_cap() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[("/", "<input aria-label='Name'>")]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    command
+        .call(
+            "Page.bringToFront",
+            json!({}),
+            Some(&page.session_id),
+            deadline(),
+        )
+        .unwrap();
+    let endpoint = chrome.browser.endpoint().unwrap();
+    let timed_out = Arc::new(AtomicBool::new(false));
+    let transport = TimeOutSettlementFlush {
+        socket: WebSocketTransport::connect(&endpoint.websocket_url, deadline()).unwrap(),
+        timed_out: Arc::clone(&timed_out),
+        after_page_turn: false,
+    };
+    let hard_cap_ms = 1_000;
+    let mut config = EngineConfig::default();
+    config.settle.hard_cap_ms = hard_cap_ms;
+    let mut engine = MirrorEngine::new(CdpConnection::new(Box::new(transport)), config);
+    let outcome = engine
+        .act(
+            &page.target_id,
+            Target::Locate(Locator {
+                name: Some("Name".into()),
+                ..Locator::default()
+            }),
+            Action::Fill { text: "Ada".into() },
+            ActOptions::default(),
+            deadline(),
+        )
+        .unwrap();
+    assert!(timed_out.load(Ordering::Relaxed));
+    assert_eq!(outcome.settle.end, SettleEnd::Capped, "{outcome:?}");
+    assert!(outcome.settle.ms >= hard_cap_ms, "{outcome:?}");
+    assert!(matches!(outcome.delivery, Delivery::Delivered { .. }));
     engine.shutdown(deadline());
 }
