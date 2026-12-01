@@ -2,10 +2,15 @@
 
 mod common;
 
-use common::{harness, live, serve, slow_serve::run_env};
+#[cfg(unix)]
+use common::slow_serve::run_env;
+use common::{harness, live, serve};
+#[cfg(unix)]
 use serde_json::Value;
 
+#[cfg(unix)]
 const DEFINITIONS: &str = include_str!("fixtures/view/definitions.html");
+#[cfg(unix)]
 const OTHER: &str = include_str!("fixtures/view/hidden.html");
 
 #[test]
@@ -41,6 +46,7 @@ fn cold_miss_for_a_previously_shown_ref_is_stale() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn see_do_open_and_tabs_in_both_connection_modes() {
     if !live() {
@@ -50,9 +56,6 @@ fn see_do_open_and_tabs_in_both_connection_modes() {
     let url = format!("http://127.0.0.1:{port}/definitions");
     let other = format!("http://127.0.0.1:{port}/other");
     for no_daemon in ["1", ""] {
-        if no_daemon.is_empty() && !cfg!(unix) {
-            continue;
-        }
         for engine in ["legacy", "mirror"] {
             let harness = harness("v03-commands");
             let env = [("TABREF_NO_DAEMON", no_daemon), ("TABREF_ENGINE", engine)];
