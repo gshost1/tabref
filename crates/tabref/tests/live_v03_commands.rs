@@ -25,6 +25,8 @@ mod queries;
 mod resolve_swap;
 #[path = "live_v03_commands/saved_order.rs"]
 mod saved_order;
+#[path = "live_v03_commands/wait_ref.rs"]
+mod wait_ref;
 
 #[cfg(unix)]
 use common::slow_serve::run_env;

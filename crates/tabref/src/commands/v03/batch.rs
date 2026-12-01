@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use serde_json::json;
-use tabref_core::contract::{ActOptions, Action, Event, ScrollTo, Target, Word, redact_url};
+use tabref_core::contract::{ActOptions, Action, Event, Target, Word, redact_url};
 use tabref_core::{AppError, ErrorCode};
 
 use crate::cli::five::{note_step, see_step_command};
@@ -274,7 +274,7 @@ fn action_step(
                 },
             )
         }
-        "scroll" => return scroll(session, state, args),
+        "scroll" => return super::scroll::step(session, state, args),
         "upload" => {
             let (file, aim) = args
                 .split_last()
@@ -293,102 +293,4 @@ fn action_step(
         }
     };
     Ok(pair)
-}
-
-fn scroll(
-    session: &mut Session,
-    state: &State,
-    args: &[Word],
-) -> Result<(Target, Action), AppError> {
-    let mut args = args;
-    let direction = args.first().map_or("down", |word| word.text.as_str());
-    let Some((dx, dy)) = scroll_delta(direction, 600) else {
-        let target = action::target(session, state, action::target_words(args)?)?;
-        return scroll_into(target);
-    };
-    args = args.get(1..).unwrap_or_default();
-    let target = match args {
-        [] => Target::Page,
-        [scope, label] if scope.is_keyword("in") && label.quoted => {
-            Target::Block(label.text.clone())
-        }
-        words => {
-            let words = words.strip_prefix(&[Word::bare("in")]).unwrap_or(words);
-            action::target(session, state, action::target_words(words)?)?
-        }
-    };
-    Ok((target, Action::Scroll(ScrollTo::By { dx, dy })))
-}
-
-pub(super) struct ScrollRequest<'a> {
-    pub(super) direction: &'a str,
-    pub(super) container: Option<&'a str>,
-    pub(super) px: Option<u32>,
-    pub(super) until: Option<&'a [String]>,
-    pub(super) to_end: bool,
-}
-
-pub(super) fn scroll_command(
-    session: &mut Session,
-    state: &State,
-    request: ScrollRequest<'_>,
-) -> Result<Outcome, AppError> {
-    let ScrollRequest {
-        direction,
-        container,
-        px,
-        until,
-        to_end,
-    } = request;
-    let mut target = |text| action::target(session, state, action::target_arg(text)?);
-    let (target, action) = if let Some((dx, dy)) = scroll_delta(direction, px.unwrap_or(600)) {
-        let target = container
-            .map(&mut target)
-            .transpose()?
-            .unwrap_or(Target::Page);
-        let scroll = if let Some(text) = until {
-            ScrollTo::Until {
-                text: text.join(" "),
-                dx,
-                dy,
-            }
-        } else if to_end {
-            ScrollTo::End { dx, dy }
-        } else {
-            ScrollTo::By { dx, dy }
-        };
-        (target, Action::Scroll(scroll))
-    } else {
-        scroll_into(target(direction)?)?
-    };
-    action::run(
-        session,
-        state,
-        action::Call {
-            command: "tabref do scroll",
-            target,
-            action: &action,
-            options: ActOptions {
-                follow_late_navigation: false,
-            },
-        },
-    )
-}
-
-fn scroll_delta(direction: &str, px: u32) -> Option<(f64, f64)> {
-    let px = f64::from(px);
-    match direction.trim().to_ascii_lowercase().as_str() {
-        "down" => Some((0.0, px)),
-        "up" => Some((0.0, -px)),
-        "left" => Some((-px, 0.0)),
-        "right" => Some((px, 0.0)),
-        _ => None,
-    }
-}
-
-fn scroll_into(target: Target) -> Result<(Target, Action), AppError> {
-    let Target::Id(id) = target else {
-        return Err(AppError::invalid_args("scroll into view needs a ref"));
-    };
-    Ok((Target::Id(id), Action::Scroll(ScrollTo::Into(id))))
 }

@@ -201,7 +201,7 @@ pub(crate) fn display_target_refusal(
             ),
             None,
         ),
-        StaleRef => {
+        StaleRef | CdpNodeGone if refusal.code == StaleRef || target_is_ref => {
             let target = context.target?;
             let (old, number) = token(context, target);
             let reference =
@@ -356,6 +356,10 @@ fn token(context: &mut RefusalContext<'_>, control: &Control) -> (String, Option
 #[cfg(test)]
 #[path = "errors/target_kind_tests.rs"]
 mod target_kind_tests;
+
+#[cfg(test)]
+#[path = "errors/node_gone_tests.rs"]
+mod node_gone_tests;
 
 #[cfg(test)]
 mod timeout_tests {

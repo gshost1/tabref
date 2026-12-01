@@ -254,7 +254,7 @@ fn bound_target_id_refusals_consume_engine_placeholders() {
             RefusalCode::CdpNodeGone,
             "DOM node 9 no longer exists in target T{fresh}",
             "DOM node 9 no longer exists in target T",
-            "error cdp_node_gone: [e12 button Save] left the page before input was sent\n",
+            "error cdp_node_gone: e12 is gone (was [e12 button Save])\nhint: fresh: [e40 button Save]\n",
         ),
     ] {
         let mut connection = CdpConnection::new(Box::new(IdentityTransport {
