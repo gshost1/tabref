@@ -1,8 +1,9 @@
 use serde_json::json;
-use tabref_core::DeliverySemantics;
 use tabref_core::contract::legacy::{LegacyChecked, PageChanges, SettleOutcome};
+use tabref_core::{AccessibilityNode, DeliverySemantics};
 
 use super::*;
+use crate::session::ref_target::append_fresh_candidate;
 
 fn saved_ref() -> (RefId, RefEntry) {
     (
@@ -20,7 +21,6 @@ fn words<'a>(ref_id: &'a RefId, entry: &'a RefEntry) -> RefWords<'a> {
         subject: r#"@s1:e4 button "Save {ref}""#,
         ref_id,
         entry,
-        fresh_tree: None,
     }
 }
 
@@ -34,10 +34,17 @@ fn substitutes_refusal_placeholders_without_interpreting_label_text() {
         ..original.clone()
     };
     assert_eq!(
-        error_for_target(original.clone(), Some(words(&ref_id, &entry))),
+        error_for_target(original.clone(), Some(words(&ref_id, &entry)), no_capture),
         expected
     );
-    assert_eq!(error_for_target(original.clone(), None), original);
+    assert_eq!(
+        error_for_target(original.clone(), None, no_capture),
+        original
+    );
+}
+
+fn no_capture(_: AppError, _: &RefId, _: &RefEntry) -> AppError {
+    panic!("an error without the marker must not capture")
 }
 
 #[test]
@@ -64,12 +71,10 @@ fn stale_ref_matches_02_for_the_same_fresh_snapshot() {
             tree,
         );
         let actual = error_for_target(
-            AppError::stale_ref_because("{ref} changed since its snapshot")
+            AppError::stale_ref_because("{ref} changed since its snapshot{fresh}")
                 .with_details(details.clone()),
-            Some(RefWords {
-                fresh_tree: Some(tree),
-                ..words(&ref_id, &entry)
-            }),
+            Some(words(&ref_id, &entry)),
+            |error, reference, entry| append_fresh_candidate(error, reference, entry, tree),
         );
         assert_eq!(actual, expected);
         assert!(
@@ -79,6 +84,76 @@ fn stale_ref_matches_02_for_the_same_fresh_snapshot() {
         );
         assert!(actual.message.ends_with(suffix));
     }
+}
+
+#[test]
+fn fresh_marker_limits_display_to_three_candidates_and_keeps_all_in_details() {
+    let (ref_id, entry) = saved_ref();
+    let children: Vec<_> = (1..=4)
+        .map(|number| {
+            json!({
+                "ref": format!("@s2:e{number}"), "role": "button", "name": "Save {ref}"
+            })
+        })
+        .collect();
+    let tree = serde_json::from_value(json!({"role": "document", "children": children})).unwrap();
+    let original = AppError::stale_ref_because("{ref} changed since its snapshot{fresh}")
+        .with_details(json!({"kind": "cdp_node_drift"}))
+        .with_suggestion("retry");
+    let expected = append_fresh_candidate(
+        AppError {
+            message: "@s1:e4 changed since its snapshot".to_owned(),
+            ..original.clone()
+        },
+        &ref_id,
+        &entry,
+        &tree,
+    );
+    let actual = error_for_target(
+        original,
+        Some(words(&ref_id, &entry)),
+        |error, id, entry| append_fresh_candidate(error, id, entry, &tree),
+    );
+    assert_eq!(actual, expected);
+    assert!(actual.message.contains("fresh candidates:"));
+    assert!(!actual.message.contains("@s2:e4"));
+    assert!(actual.suggestion.is_none());
+    assert_eq!(
+        actual.details.unwrap()["fresh"].as_array().unwrap().len(),
+        4
+    );
+}
+
+#[test]
+fn failed_capture_preserves_the_direct_error_suggestion_and_details() {
+    let (ref_id, entry) = saved_ref();
+    let engine_error = AppError::stale_ref_because("The node no longer exists in the page{fresh}")
+        .with_details(json!({"kind": "cdp_node_gone"}))
+        .with_suggestion("retry");
+    let direct = AppError {
+        message: "The node no longer exists in the page".to_owned(),
+        ..engine_error.clone()
+    };
+    let actual = error_for_target(engine_error, Some(words(&ref_id, &entry)), |error, _, _| {
+        error
+    });
+    assert_eq!(actual, direct);
+}
+
+#[test]
+fn an_unbound_ref_and_a_locator_error_keep_their_suggestions() {
+    let (ref_id, entry) = saved_ref();
+    assert_eq!(
+        error_for_target(
+            AppError::stale_ref("{ref}"),
+            Some(words(&ref_id, &entry)),
+            no_capture,
+        ),
+        AppError::stale_ref("@s1:e4"),
+    );
+    let locator =
+        AppError::invalid_args(r#"no control named "Save {ref}""#).with_suggestion("try a ref");
+    assert_eq!(error_for_target(locator.clone(), None, no_capture), locator);
 }
 
 #[test]
@@ -93,7 +168,7 @@ fn formats_report_error_without_changing_delivery() {
             ..LegacyReport::default()
         },
         Vec::new(),
-        Some(words),
+        |error| error_for_target(error, Some(words), no_capture),
     );
     assert_eq!(
         result.err(),
@@ -120,7 +195,7 @@ fn preserves_watched_effects_and_absent_page() {
         }),
         ..LegacyReport::default()
     };
-    let receipt = watched_receipt(report.clone(), Vec::new(), None).unwrap();
+    let receipt = watched_receipt(report.clone(), Vec::new(), std::convert::identity).unwrap();
     assert_eq!(receipt.effects.settled, report.settle);
     assert_eq!(receipt.effects.new_tab, report.new_tab);
     assert_eq!(receipt.effects.url_before, report.url_before);
@@ -133,7 +208,7 @@ fn preserves_watched_effects_and_absent_page() {
         ..report
     };
     assert_eq!(
-        watched_receipt(report, Vec::new(), None)
+        watched_receipt(report, Vec::new(), std::convert::identity)
             .unwrap()
             .effects
             .page,
