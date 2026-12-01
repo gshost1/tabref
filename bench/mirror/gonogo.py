@@ -669,6 +669,7 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_mis
         "nodes": legacy.nodes,
         "engine_check": [problem for arm in checked_arms if arm for problem in arm.engine_problems],
         "a_gate_point": "after_open",
+        # Timings: a_changed/a_unchanged are after the script; verdict.a_changed is the after-open one (a_gate_point).
         "a_changed": changed, "a_unchanged": timings.get("a_unchanged"),
         "after_open": {"a_changed": open_changed, "a_unchanged": open_timings.get("a_unchanged")},
         "tokens": {

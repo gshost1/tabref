@@ -434,9 +434,11 @@ def mirror(path):
             if "a_changed_after_script" in verdicts:
                 # Since the after-open point gates (a): a_changed is after open, after script is reported only.
                 a_verdict = f"after open {a_verdict}; after script {verdicts['a_changed_after_script']} (not gated)"
-            elif "a_changed_after_open" in verdicts:
-                # Older runs gated after the script and reported after open.
-                a_verdict += f" / after open {verdicts['a_changed_after_open']}"
+            else:
+                # Older runs gated after the script (#200's also reported after open).
+                a_verdict = f"after script {a_verdict} (gated)"
+                if "a_changed_after_open" in verdicts:
+                    a_verdict += f"; after open {verdicts['a_changed_after_open']} (not gated)"
             cells.append(a_verdict)
             cells += ["— (old run)" if old_run else row["verdict"]["b"], row["verdict"]["c1"]]
             c2 = row["verdict"]["c2"]

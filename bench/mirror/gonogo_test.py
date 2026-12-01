@@ -108,7 +108,8 @@ class GoNoGoTest(unittest.TestCase):
 
         def command(_binary, args, arm):
             calls.append((arm, verb_args(args)[0]))
-            return "[e1 button] Same", "", 1, 0
+            # The warmup sees take a sentinel time that must not reach any sample list.
+            return "[e1 button] Same", "", 999 if len(calls) <= 2 * gonogo.OPEN_SEE_WARMUPS else 1, 0
 
         with patch.object(gonogo, "command", side_effect=command):
             timings, _ = gonogo.measure_views("bin", "legacy", "mirror", "after_open", see_warmups=gonogo.OPEN_SEE_WARMUPS)
@@ -118,6 +119,8 @@ class GoNoGoTest(unittest.TestCase):
         per_mode = 2 * (gonogo.WARMUPS + gonogo.SAMPLES)
         self.assertEqual(len(calls), warmups + per_mode + 2 * per_mode)  # a_unchanged: see; a_changed: js + see
         self.assertEqual(len(timings["a_changed"]["legacy"]["samples_ms"]), gonogo.SAMPLES)
+        self.assertNotIn(999, [value for mode in ("a_unchanged", "a_changed") for name in ("legacy", "mirror")
+                               for value in timings[mode][name]["samples_ms"]])
         calls.clear()
         with patch.object(gonogo, "command", side_effect=command):
             gonogo.measure_views("bin", "legacy", "mirror")
@@ -277,9 +280,9 @@ class GoNoGoTest(unittest.TestCase):
         script_gated = {**rows[0], "verdict": {**rows[0]["verdict"], "a_changed": "pass", "a_changed_after_open": "fail"}}
         del script_gated["verdict"]["a_changed_after_script"]
         with tempfile.TemporaryDirectory() as directory:
-            for row, cells in ((script_gated, "| 0 | pass / after open fail | pass |"),
+            for row, cells in ((script_gated, "| 0 | after script pass (gated); after open fail (not gated) | pass |"),
                                (rows[0], "| — | — | 10.00 / 9.00 / 5.00 (mirror inferred) | 10.00 / 12.00 / 11.00 (fail) | 0 | after open not measured; after script not measured (not gated) | pass |"),
-                               (old, "| — | — | — | 10.00 / 12.00 / 11.00 (fail) | 0 | not measured | — (old run) |")):
+                               (old, "| — | — | — | 10.00 / 12.00 / 11.00 (fail) | 0 | after script not measured (gated) | — (old run) |")):
                 result_path = Path(directory) / "result.json"
                 result_path.write_text(json.dumps({"rows": [row], "spawn_floor_ms": None}), encoding="utf-8")
                 report = subprocess.check_output(
