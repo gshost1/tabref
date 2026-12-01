@@ -134,10 +134,7 @@ mod tests {
         }
         .error("button \"Save\"");
         for (error, code) in [
-            (
-                super::super::missing_node(tabref_core::contract::NodeId(1)),
-                RefusalCode::StaleRef,
-            ),
+            (AppError::stale_ref("{ref}"), RefusalCode::StaleRef),
             (
                 AppError::new(ErrorCode::ElementNotFound, "nothing matches")
                     .with_details(json!({"kind":"locate_not_found","closest":[]})),

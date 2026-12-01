@@ -213,8 +213,14 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
   `LegacyReport.error` for an error after delivery. MirrorEngine leaves these fields `None`.
   `{subject}` = the ref label, `{ref}` = the ref as 0.2 prints it, e.g. `@s1:e4`.
   The surface replaces these in `Refusal.legacy` and `LegacyReport.error` messages for `Target::Id`.
-  Stale ID-resolution messages end in `{fresh}`, which the surface replaces with
-  `; fresh: <ref> (retry with it)` or with nothing if it has no fresh ref.
+  `{fresh}` marks where 0.2 appends its fresh-candidate text. The surface replaces it by running
+  0.2's `with_fresh_candidate` logic: no candidate gives `; the page no longer shows <role> "<name>"`
+  (using 0.2's name formatting), one gives `; fresh: <line> (retry with it)`, and several give
+  `; fresh candidates: a; b; c` (up to three shown). Whenever it appends text, it clears the
+  suggestion and adds `details.fresh` and `details.stale_ref` to existing details.
+  If capture fails, `{fresh}` becomes empty and the suggestion and details stay unchanged.
+  Substitute all placeholders in one pass (or substitute `{subject}` last), since the ref label
+  can contain literal `{fresh}` or `{ref}` from the page.
   Locator subjects use 0.2's quoted text form. Late follow failures are reported in `late`, not
   `error`, and do not change delivery verification.
   `new_tab` identifies a popup that attached; the surface persists the tab switch and owns
