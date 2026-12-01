@@ -66,4 +66,4 @@ Command names in printed suggestions are 0.2's (`tabref snap`, `tabref find`, `t
 | Errors | `error CLASS (kind): …` + `detail:` + `hint:` | `error <snake_case code>: …` + `hint:`; details in `--json` only |
 | Commands in hints | `snap`, `find`, `read`, `tab` | `see`, `see --find`, `see --text`, `tabs` |
 | Notes line, settle lines, churn line, delta cap | none | §A10, §A7.2, §A8, §A9 |
-| `--json` | `{version, ok, command, data\|error}` | `{format: "0.3", ok, command, text, data\|error}` |
+| `--json` | `{version, ok, command, data\|error}` | `{version: "0.3", ok, command, text, data\|error}`, error has `hint` |

@@ -25,7 +25,7 @@ Part A uses placeholders that each tool fills in its own section:
 | `{cap}` | `5s` (contract §7 `hard_cap_ms`) | `5s` |
 | `{subject}` | `page` | `app` |
 
-Every example in this file is a golden (§A14). An example the binary does not print byte for byte is a defect in
+Every example in this file is a golden (§A15). An example the binary does not print byte for byte is a defect in
 one of the two.
 
 ---
@@ -67,8 +67,8 @@ one `{see}` away.
 
 - Order: ref, role word, name, ` = "value"`, ` options: `, then each state in its own parentheses.
 - Role words are a small fixed set the engine maps to (deskref's appendix lists its own mapping): `button`,
-  `textbox`, `checkbox`, `radio`, `switch`, `select`, `slider`, `tab`, `menuitem`, `disclosure`, `row`, `cell`,
-  `item`. Part B adds the link form.
+  `link`, `textbox`, `checkbox`, `radio`, `switch`, `select`, `slider`, `stepper`, `tab`, `menuitem`,
+  `disclosure`, `row`, `cell`, `item`. Part B prints links that have an address in its own form (§B3).
 - A control with no name prints its role alone: `[e7 button]`.
 - Name: as the engine gives it, cut at 80 characters with `…`; `]` and `[` inside a name are escaped as `\]`
   and `\[` so page text cannot close the token.
@@ -313,12 +313,26 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 
 ## A13. `--json`
 
-`{"format": "0.3", "ok": true, "command": "<command>", "text": "<the text reply>", "data": {…}}`, or `"ok": false`
-with `"error": {"code", "message", "hint", "details"}`. `data` holds the contract values with refs added:
+`{"version": "<the tool's format version>", "ok": true, "command": "<command>", "text": "<the text reply>",
+"data": {…}}`, or `"ok": false` with `"error": {"code", "message", "hint", "details"}`. tabref prints
+`"version": "0.3"`; deskref its own. `data` holds the contract values with refs added:
 `view` (PageModel / AppModel), `outcome` (ActionOutcome), `changes`, `events`, `notes`. `StableKey`, `verified`,
 `coverage` and refusal `details` appear only here.
 
-## A14. Determinism and goldens
+## A14. Targets
+
+`T` in any command is one of:
+
+- a ref: `e5`;
+- a quoted name the view shows: `"Save"`;
+- a role word and a name: `button "Save"`;
+- either of the last two followed by `nth N` (the Nth match in page order), `in "<text>"` (inside the block or row
+  that holds the text) or `after "<text>"` (the first match after the text).
+
+A name that matches several controls fails `locate_ambiguous` and lists them as tokens (§A11). deskref adds the
+menu-path target in its appendix.
+
+## A15. Determinism and goldens
 
 - Given the same contract values and the same session state (counter, cursors, notes), the text is the same byte
   for byte. No clock time, no measured millisecond, no random id ever prints in text.
