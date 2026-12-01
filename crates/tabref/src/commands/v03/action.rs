@@ -14,7 +14,8 @@ use crate::session::Session;
 use crate::view::v03::RefBook;
 use crate::view::v03::reply::{
     ActionReply, Delta, DownloadDisplay, ErrorDisplay, ErrorText, NewTab, RefusalContext,
-    action_json, display_refusal, error_json, refusal_text, render_action, render_error,
+    action_json, display_refusal, error_json, refusal_text, render_action,
+    render_action_without_view, render_error,
 };
 
 use super::engine_call::with_engine;
@@ -55,7 +56,7 @@ pub(super) fn run(
         let before = engine.look(&tab, None, None, deadline)?;
         let result = engine.act(&tab, target, action.clone(), options, deadline);
         let since = cursor.map(|cursor| cursor.version);
-        let after = engine.look(&tab, None, since, deadline)?;
+        let after = engine.look(&tab, None, since, deadline);
         let last_popup = result.as_ref().ok().and_then(|outcome| {
             outcome.events.iter().rev().find_map(|event| match event {
                 Event::TabOpened { tab, .. } => Some(tab),
@@ -63,10 +64,14 @@ pub(super) fn run(
             })
         });
         let popup = if let Some(id) = last_popup {
-            match engine.tabs()?.into_iter().find(|tab| &tab.id == id) {
-                Some(info) => Some((info, engine.look(id, None, None, deadline)?)),
-                None => None,
-            }
+            engine
+                .tabs()
+                .ok()
+                .and_then(|tabs| tabs.into_iter().find(|tab| &tab.id == id))
+                .and_then(|info| {
+                    let look = engine.look(id, None, None, deadline).ok()?;
+                    Some((info, look))
+                })
         } else {
             None
         };
@@ -81,32 +86,42 @@ pub(super) fn run(
                 Some(action),
                 target_id,
                 &before,
-                &after,
+                after.as_ref().unwrap_or(&before),
                 &caller,
                 &mut refs,
             ));
         }
     };
-    let popup_caller = if let Some((info, _)) = &popup {
-        session.use_tab(&info.id)?;
-        Some(state.read(&info.id)?)
-    } else {
-        None
-    };
+    let closed = after
+        .as_ref()
+        .is_err_and(|error| error.kind() == Some("cdp_target_gone"));
+    if closed {
+        session.forget_tab();
+    }
+    let popup = popup.filter(|(info, _)| session.use_tab(&info.id).is_ok());
+    let popup_caller = popup
+        .as_ref()
+        .and_then(|(info, _)| state.read(&info.id).ok());
+    let has_view = after.is_ok() || popup.is_some();
+    let look = after.as_ref().unwrap_or(&before);
     let downloads = downloads(&outcome.events, download_cap);
     let input = ActionReply {
         action,
         outcome: &outcome,
-        look: &after,
+        look,
         before: Some(&before.model),
         url_before: &before.model.url,
-        cursor,
-        since_cursor: after.since.as_ref(),
+        cursor: if after.is_ok() { cursor } else { None },
+        since_cursor: look.since.as_ref(),
         notes: &caller.notes,
         new_tab: popup.as_ref().map(|(tab, look)| NewTab { tab, look }),
         downloads: &downloads,
     };
-    let reply = render_action(&input, &mut refs);
+    let reply = if has_view {
+        render_action(&input, &mut refs)
+    } else {
+        render_action_without_view(&input, &mut refs, closed)
+    };
     if let Some(error) = refs.take_error() {
         return Err(error);
     }

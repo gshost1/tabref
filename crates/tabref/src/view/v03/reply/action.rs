@@ -78,6 +78,27 @@ pub(crate) fn render_wait_satisfied(args: &str, notes: &[String]) -> Reply {
 }
 
 pub(crate) fn render_action(input: &ActionReply<'_>, refs: &mut RefBook) -> Reply {
+    render_action_with_effect(input, refs, None)
+}
+
+pub(crate) fn render_action_without_view(
+    input: &ActionReply<'_>,
+    refs: &mut RefBook,
+    closed: bool,
+) -> Reply {
+    let effect = if closed {
+        "page changed: tab closed"
+    } else {
+        "page changed: view unavailable"
+    };
+    render_action_with_effect(input, refs, Some(effect))
+}
+
+fn render_action_with_effect(
+    input: &ActionReply<'_>,
+    refs: &mut RefBook,
+    missing_view: Option<&str>,
+) -> Reply {
     let model = &input.look.model;
     let (receipt, shown) = receipt::receipt(input, refs);
     let mut lines = vec![receipt.clone()];
@@ -91,6 +112,10 @@ pub(crate) fn render_action(input: &ActionReply<'_>, refs: &mut RefBook) -> Repl
     }
     lines.extend(events::events(&input.outcome.events, input.downloads));
     lines.extend(notes_line(input.notes));
+    if let Some(effect) = missing_view {
+        lines.push(effect.to_owned());
+        return Reply::text(lines, format!("{receipt}; {effect}"), None);
+    }
     let (update, tab) = effects(input, shown, refs);
     let digest = update
         .lines

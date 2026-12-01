@@ -107,9 +107,14 @@ pub(crate) fn action_json<'a>(
     for root in [&mut model_data.body, &mut model_data.dialogs] {
         mask_block(root, |id| secured.contains(&id));
     }
-    let mut view = json!(model_data);
-    annotate(&mut view["body"], &printed, &model.tab, refs);
-    annotate(&mut view["dialogs"], &printed, &model.tab, refs);
+    let view = if reply.cursor.is_some() {
+        let mut view = json!(model_data);
+        annotate(&mut view["body"], &printed, &model.tab, refs);
+        annotate(&mut view["dialogs"], &printed, &model.tab, refs);
+        view
+    } else {
+        Value::Null
+    };
     ActionJson {
         version: "0.3",
         ok: true,

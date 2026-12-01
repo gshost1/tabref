@@ -48,6 +48,37 @@ fn cold_miss_for_a_previously_shown_ref_is_stale() {
 
 #[cfg(unix)]
 #[test]
+fn click_that_closes_its_tab_keeps_the_receipt() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[
+        ("/", "<a href='/popup' target='_blank'>Open popup</a>"),
+        (
+            "/popup",
+            "<button onclick='window.close()'>Close me</button>",
+        ),
+    ]);
+    let harness = harness("v03-close-receipt");
+    let run = |args: &[&str]| harness.run(&[&["--format", "0.3", "--json"][..], args].concat());
+    assert!(run(&["open", &format!("http://127.0.0.1:{port}/")]).ok);
+    let opened = run(&["do", "click \"Open popup\""]);
+    assert!(opened.ok, "{}", opened.stdout);
+    assert!(opened.stdout.contains("Close me"), "{}", opened.stdout);
+    let closed = run(&["do", "click \"Close me\""]);
+    assert!(closed.ok, "{}{}", closed.stdout, closed.stderr);
+    let json = closed.json();
+    let text = json["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("ok click ") && text.contains("Close me"),
+        "{text}"
+    );
+    assert!(text.contains("page changed: tab closed"), "{text}");
+    assert!(json["data"]["view"].is_null());
+}
+
+#[cfg(unix)]
+#[test]
 fn ordered_replies_preserve_batch_receipts_notes_and_js_details() {
     if !live() {
         return;
