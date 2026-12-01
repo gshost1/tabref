@@ -32,7 +32,7 @@ const SECRETS: &[&str] = &[
     "hunter",
     "attrsecret9",
     "4242secret",
-    "xyz",
+    "typedsecret7",
     "togglesecret3",
     "switchsecret5",
     "maskedpin77",
@@ -139,14 +139,18 @@ fn fill_and_type_receipts_hide_the_password_before_and_after() {
         filled.stdout.lines().next().unwrap(),
         format!("filled \"Password\" \"\" -> \"{HIDDEN}\"")
     );
-    let typed = tabref.ok(&["--json", "type", "Password", "xyz"]);
+    let typed = tabref.ok(&["--json", "type", "Password", "typedsecret7"]);
     assert_hidden("type --json", &typed);
     assert_eq!(typed.json()["data"]["observed"], HIDDEN);
     assert_eq!(typed.json()["data"]["typed"], HIDDEN);
     let refilled = tabref.ok(&["--json", "fill", "Password", "hunter4"]);
     assert_hidden("fill --json", &refilled);
     assert_eq!(refilled.json()["data"]["previous"], HIDDEN);
-    let batch_ok = batch(&tabref, false, "type Password xyz\nfill User bob\n");
+    let batch_ok = batch(
+        &tabref,
+        false,
+        "type Password typedsecret7\nfill User bob\n",
+    );
     assert!(batch_ok.ok, "{}", printed(&batch_ok));
     assert_hidden("do receipts", &batch_ok);
 }

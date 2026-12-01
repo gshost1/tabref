@@ -154,7 +154,13 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 - **LegacyEngine** returns `Gone` from `changes_since` and, in action outcomes, `overflow: true` with
   empty records plus `legacy: Some(LegacyReport)` (§5) [E-F8].
 - Per-caller cursors are the surface's (daemon side), keyed by (caller, tab).
-  `WireRequest.caller: Option<String>` = `TABREF_CALLER` if set, else client session id + tty. A
+  `WireRequest.caller: Option<String>` = `TABREF_CALLER` if set, else the client's controlling tty, else one
+  default caller per tabref session (never a process or session id: agent harnesses start each command in a
+  new process session, which made every command a first look). Parallel agents sharing one tabref session set
+  `TABREF_CALLER`. A cursor unused for more than 10 minutes, or whose tab or document no longer matches, gives a
+  first look (full view) instead of a delta, so an agent that inherits a reused tty or the default caller never
+  gets a delta against a page it did not see. Caller state is stored per caller and bounded (cursors for at most 16 tabs per caller, at
+  most 32 callers, least recently used evicted), so a command reads and writes only its own caller's state. A
   cursor moves to `to` only when that view or delta went out in a successful reply [N7].
 - Output rules agreed with agent-data-gen: a delta never replaces the view; first look at a document
   = full view; a reply = receipt + delta with the full view one command away; a pinnable notes line
@@ -169,7 +175,7 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 
 ```
 act(tab, Target, Action, ActOptions, Deadline) -> Result<ActionOutcome, Refusal>
-ActOptions { follow_late_navigation: bool } // defaults to true
+ActOptions { follow_late_navigation: bool, report_navigation_event: bool } // both default to true
 Target   = Id(NodeId) | Locate(Locator) | Page | Css(String) | Block(String)
 Action   = Click { count: u8 /* 1..=3 */ } | Fill { text } | Type { text } | Append { text }
          | Select { option: String } | SetChecked(bool) | Press { key, in_target: bool }
@@ -367,8 +373,9 @@ outside your area: ask the orchestrator; do not make it.
    `near_empty: true`, never to `Busy`.
    4b. **Prototype go/no-go** (George, 2026-11-30), `bench/mirror/gonogo.py`, free, local, laptop
    [G-F13]: on 3 dev pages, (a) `see` right after a page change (legacy can't serve it from its
-   capture cache): median CLI wall time ≥ 5× faster than legacy; snaps of an unchanged page are reported,
-   not gated; (b) output tokens over the scripted sequence ≤ the v0.2.1 binary; (c) 0 missed changes,
+   capture cache) on the page as opened, the full page (once, before timing there, 3 untimed `see` per arm): legacy median
+   CLI wall time ÷ mirror median ≥ 5; the same ratio after the scripted sequence and snaps of an unchanged
+   page are reported, not gated; (b) output tokens over the scripted sequence ≤ the v0.2.1 binary; (c) 0 missed changes,
    checked by `TABREF_MIRROR_VERIFY=<file>`: after each settle the engine builds a fresh legacy outline
    and compares it with its model and with `apply`, appending one JSON line per step to `<file>`
    (`{tab, version, missed: [...], extra: [...], shadow_gaps: n, unchecked: n}`); the harness sums

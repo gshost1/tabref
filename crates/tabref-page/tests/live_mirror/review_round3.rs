@@ -1,9 +1,10 @@
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::TcpListener;
 use std::sync::mpsc;
 use std::time::Duration;
 
 use super::*;
+use common::request::first_request;
 
 #[test]
 fn flush_finds_shadows_attached_after_dom_content_loaded() {
@@ -14,9 +15,7 @@ fn flush_finds_shadows_attached_after_dom_content_loaded() {
     let script_port = listener.local_addr().unwrap().port();
     let (release, unblock) = mpsc::channel();
     let script = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut request = [0; 8192];
-        assert_ne!(stream.read(&mut request).unwrap(), 0);
+        let mut stream = first_request(&listener);
         unblock.recv_timeout(Duration::from_secs(15)).unwrap();
         stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
     });
