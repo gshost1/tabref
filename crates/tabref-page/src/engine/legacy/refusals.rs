@@ -11,12 +11,14 @@ pub(super) fn refusal(error: AppError) -> Refusal {
     let tagged = error
         .kind()
         .and_then(|kind| serde_json::from_value(Value::String(kind.to_owned())).ok());
-    let code = if tagged == Some(RefusalCode::CdpNodeDrift)
-        || (tagged == Some(RefusalCode::CdpNodeGone)
-            && error
-                .details
-                .as_ref()
-                .is_some_and(|details| details.get("node_id").is_some()))
+    let code = if matches!(
+        tagged,
+        Some(RefusalCode::CdpNodeDrift | RefusalCode::CdpDocumentReplaced)
+    ) || (tagged == Some(RefusalCode::CdpNodeGone)
+        && error
+            .details
+            .as_ref()
+            .is_some_and(|details| details.get("node_id").is_some()))
     {
         RefusalCode::StaleRef
     } else {
@@ -40,17 +42,6 @@ pub(super) fn refusal(error: AppError) -> Refusal {
         candidates: Vec::new(),
         legacy: Some(error),
     }
-}
-
-pub(super) fn id_error(mut error: AppError) -> AppError {
-    if error.kind() == Some("cdp_document_replaced") {
-        error.details = error.details.take().map(|mut details| {
-            details["kind"] = json!("stale_ref");
-            details
-        });
-        error.disposition = DeliverySemantics::NotDelivered;
-    }
-    error
 }
 
 pub(super) fn delivery_after_input(error: &AppError) -> Delivery {

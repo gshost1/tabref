@@ -11,7 +11,7 @@ use tabref_core::{AppError, Deadline, ErrorCode};
 use super::LegacyEngine;
 use super::action_dispatch::{standalone_error, standalone_outcome};
 use super::id::hash;
-use super::refusals::{id_error, refusal, target_kind};
+use super::refusals::{refusal, target_kind};
 use crate::page::scroll_site::SiteScript;
 use crate::settle::scroll_settle::settle_step;
 use crate::{ElementToken, LocateIntent, PageSession, ScrollOutcome, ScrollSite, scroll_into_view};
@@ -60,10 +60,9 @@ impl LegacyEngine<'_> {
                         None,
                     ),
                 )),
-                Err(error) => standalone_error(*id, self.version, started, id_error(error)),
+                Err(error) => standalone_error(*id, self.version, started, error),
             };
         }
-        let by_id = matches!(target, Target::Id(_));
         let (id, page, token) = match target {
             Target::Page => (
                 hash(tab),
@@ -90,8 +89,9 @@ impl LegacyEngine<'_> {
         };
         let loop_deadline = deadline.capped(MAX_TIME);
         let found = match step_loop.flatten() {
-            Some(text) => visible_text(self.connection, &page, site, text, loop_deadline)
-                .map_err(|error| refusal(if by_id { id_error(error) } else { error }))?,
+            Some(text) => {
+                visible_text(self.connection, &page, site, text, loop_deadline).map_err(refusal)?
+            }
             None => false,
         };
         let result = match step_loop {
@@ -104,12 +104,7 @@ impl LegacyEngine<'_> {
         let (result, moved, head) = match result {
             Ok(result) => result,
             Err(error) => {
-                return standalone_error(
-                    id,
-                    self.version,
-                    started,
-                    if by_id { id_error(error) } else { error },
-                );
+                return standalone_error(id, self.version, started, error);
             }
         };
         let readback = Readback::Scroll {

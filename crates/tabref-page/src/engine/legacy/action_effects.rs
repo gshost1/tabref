@@ -6,7 +6,7 @@ use tabref_core::contract::{Deadline, Event, redact_url};
 
 use super::LegacyEngine;
 use super::events::dialog_event;
-use crate::{PageInfo, WatchedAction, follow_late_navigation, note_downloads};
+use crate::{PageInfo, WatchedAction, follow_late_navigation};
 
 impl LegacyEngine<'_> {
     pub(super) fn action_effects(
@@ -25,33 +25,24 @@ impl LegacyEngine<'_> {
             self.record_event(&owner, dialog_event(dialog));
         }
         let opened = self.capture_target_events(tab);
-        let before = self.downloads.clone();
-        let _ = note_downloads(self.connection, &mut self.downloads, deadline);
-        self.record_download_changes(tab, &before);
-        let attached = if let Some(opened) = opened {
+        if let Some(opened) = opened {
             match self.attach(&opened, deadline) {
                 Ok(opened) => {
-                    self.set_current_tab(opened.target_id.clone());
                     let _ = tabref_cdp::wait_for_load(
                         self.connection,
                         &opened,
                         deadline.capped(Duration::from_secs(3)),
                     );
-                    true
+                    report.new_tab = Some(opened.target_id);
                 }
                 Err(error)
                     if tabref_cdp::is_target_gone(&error)
-                        || tabref_cdp::is_protocol_error(&error) =>
-                {
-                    false
-                }
+                        || tabref_cdp::is_protocol_error(&error) => {}
                 Err(error) => return Err(error),
             }
-        } else {
-            false
-        };
+        }
         let mut navigated = report.settle.navigated;
-        if follow_late && !navigated && !attached && !watched.main_frame.is_empty() {
+        if follow_late && !navigated && report.new_tab.is_none() && !watched.main_frame.is_empty() {
             report.late = match follow_late_navigation(
                 self.connection,
                 page,
@@ -121,6 +112,38 @@ mod tests {
             main_frame: "F".into(),
             mark: Default::default(),
         }
+    }
+
+    #[test]
+    fn attached_popup_is_reported_without_switching_tabs_or_draining_downloads() {
+        let transport = ScriptedTransport::new()
+            .push_inbound(json!({"method":"Target.targetCreated", "params":{"targetInfo":{
+                "targetId":"new","type":"page","openerId":"T"
+            }}}))
+            .push_inbound(json!({"method":"Browser.downloadWillBegin","params":{
+                "guid":"download","frameId":"F","url":"https://example.test/file","suggestedFilename":"file"
+            }}))
+            .expect("Target.attachToTarget", json!({"sessionId":"new-session"}))
+            .expect("Runtime.runIfWaitingForDebugger", json!({}))
+            .expect("Page.enable", json!({}))
+            .expect("Page.setLifecycleEventsEnabled", json!({}))
+            .expect("Runtime.evaluate", json!({"result":{"value":"complete"}}));
+        let mut connection = CdpConnection::new(transport.boxed());
+        connection.poll_pending(deadline()).unwrap();
+        let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+        engine.set_current_tab("T".into());
+        let mut report = LegacyReport::default();
+        assert!(
+            !engine
+                .action_effects(&watched(), &mut report, true, deadline())
+                .unwrap()
+        );
+        assert_eq!(report.new_tab.as_deref(), Some("new"));
+        assert!(report.late.is_none());
+        assert_eq!(engine.current.as_deref(), Some("T"));
+        let mut downloads = Vec::new();
+        assert!(crate::note_downloads(engine.connection, &mut downloads, deadline()).unwrap());
+        assert_eq!(downloads[0].guid, "download");
     }
 
     #[test]

@@ -11,7 +11,7 @@ use tabref_core::{AppError, DeliverySemantics};
 use super::LegacyEngine;
 use super::id::element_id;
 use super::queries::millis;
-use super::refusals::{delivery_after_input, id_error, refusal, target_kind};
+use super::refusals::{delivery_after_input, refusal, target_kind};
 use super::resolve::Resolved;
 use crate::{
     LocateIntent, append_text, click_times, fill, hover, press_key, select_option, set_checked,
@@ -70,7 +70,6 @@ impl LegacyEngine<'_> {
         deadline: Deadline,
     ) -> Result<ActionOutcome, Refusal> {
         let started = Instant::now();
-        let by_id = matches!(target, Target::Id(_));
         let (id, result) = match target {
             Target::Css(selector) => {
                 let page = self.attach(tab, deadline).map_err(refusal)?;
@@ -98,7 +97,7 @@ impl LegacyEngine<'_> {
             }
             _ => return Err(refusal(target_kind())),
         };
-        match result.map_err(|error| if by_id { id_error(error) } else { error }) {
+        match result {
             Ok(result) => Ok(standalone_outcome(
                 id,
                 self.version,

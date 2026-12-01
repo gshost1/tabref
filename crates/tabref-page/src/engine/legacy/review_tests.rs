@@ -300,14 +300,14 @@ fn old_document_ids_are_stale_and_non_element_ids_are_the_wrong_kind() {
             )
             .unwrap_err();
         assert_eq!(error.code, RefusalCode::StaleRef);
-        assert_eq!(error.legacy.unwrap().kind(), Some("stale_ref"));
+        assert_eq!(error.legacy.unwrap().kind(), Some("cdp_document_replaced"));
     }
     assert_eq!(
         engine
             .screenshot(&tab, Some(id), deadline())
             .unwrap_err()
             .kind(),
-        Some("stale_ref")
+        Some("cdp_document_replaced")
     );
     let text = NodeId(10);
     engine

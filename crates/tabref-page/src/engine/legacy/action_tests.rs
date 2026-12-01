@@ -2,13 +2,213 @@ use serde_json::json;
 use tabref_cdp::ScriptedTransport;
 use tabref_core::contract::legacy::LegacyReadback;
 use tabref_core::contract::{
-    ActOptions, Action, Engine, EngineConfig, NodeId, RefusalCode, Target,
+    ActOptions, Action, Delivery, Engine, EngineConfig, NodeId, RefusalCode, ScrollTo, Target,
+    UncertainCode,
 };
 
 use super::LegacyEngine;
 use super::resolve::Resolved;
 use crate::act::act_fixture::{deadline, proven, resolved, session, token};
 use crate::{ActionNeed, CdpConnection};
+
+fn start_watch(transport: ScriptedTransport) -> ScriptedTransport {
+    transport
+        .expect("Page.enable", json!({}))
+        .expect("Network.enable", json!({}))
+        .expect(
+            "Page.getFrameTree",
+            json!({"frameTree":{"frame":{"id":"F","loaderId":"L"}}}),
+        )
+        .expect("Runtime.evaluate", json!({"result":{"value":{}}}))
+        .expect("Target.setDiscoverTargets", json!({}))
+}
+
+fn ready(transport: ScriptedTransport) -> ScriptedTransport {
+    resolved(transport)
+        .expect("Runtime.callFunctionOn", json!({"result":{"value":{}}}))
+        .expect("Runtime.releaseObject", json!({}))
+}
+
+fn focus_ready() -> ScriptedTransport {
+    let transport = ready(proven(ScriptedTransport::new()));
+    let transport = resolved(transport)
+        .expect("Runtime.callFunctionOn", json!({"result":{"value":null}}))
+        .expect("Runtime.releaseObject", json!({}));
+    resolved(proven(transport).expect("DOM.describeNode", json!({"node":{}})))
+        .expect("Runtime.callFunctionOn", json!({"result":{"value":true}}))
+        .expect("Runtime.releaseObject", json!({}))
+}
+
+fn engine_with_id(connection: &mut CdpConnection) -> LegacyEngine<'_> {
+    let mut engine = LegacyEngine::new(connection, EngineConfig::default(), None);
+    let tab = session().target_id;
+    engine.sessions.insert(tab.clone(), session());
+    engine
+        .tokens
+        .entry(tab)
+        .or_default()
+        .insert(NodeId(9), token(9));
+    engine
+}
+
+#[test]
+fn focus_document_replacement_after_input_is_uncertain_and_leaves_dialog_buffered() {
+    let dialog = json!({"method": "Page.javascriptDialogOpening", "sessionId": "S",
+        "params": {"type": "alert", "message": "Focus changed the page"}});
+    let transport = proven(start_watch(focus_ready()))
+        .expect_with_events("DOM.focus", vec![dialog], json!({}))
+        .expect("Page.handleJavaScriptDialog", json!({}))
+        .expect("Runtime.releaseObjectGroup", json!({}))
+        .expect("Runtime.evaluate", json!({"result":{"type":"undefined"}}))
+        .expect(
+            "Page.getFrameTree",
+            json!({"frameTree":{"frame":{"id":"F","loaderId":"new"}}}),
+        );
+    let mut connection = CdpConnection::new(transport.boxed());
+    let mut engine = engine_with_id(&mut connection);
+    engine.set_launched_by_tabref(true);
+    let outcome = engine
+        .act(
+            &session().target_id,
+            Target::Id(NodeId(9)),
+            Action::Focus,
+            ActOptions::default(),
+            deadline(),
+        )
+        .unwrap();
+    assert!(matches!(
+        outcome.delivery,
+        Delivery::Uncertain {
+            code: UncertainCode::CdpDocumentReplaced,
+            ..
+        }
+    ));
+    let report = outcome.legacy.unwrap();
+    let error = report.error.unwrap();
+    assert_eq!(error.kind(), Some("cdp_document_replaced"));
+    assert_eq!(
+        error.disposition,
+        tabref_core::DeliverySemantics::DeliveredUnverified
+    );
+    assert!(report.settle.dialogs.is_empty());
+    let dialogs = crate::drain_dialogs(engine.connection, Some("T"));
+    assert_eq!(dialogs[0]["answer"]["accept"], true);
+    assert_eq!(dialogs[0]["message"], "Focus changed the page");
+}
+
+#[test]
+fn page_focus_probe_failure_refuses_before_dispatch_on_an_attached_browser() {
+    let transport = focus_ready().expect_error("Runtime.evaluate", -32000, "focus probe failed");
+    let mut connection = CdpConnection::new(transport.boxed());
+    let mut engine = engine_with_id(&mut connection);
+    let error = engine
+        .act(
+            &session().target_id,
+            Target::Id(NodeId(9)),
+            Action::Focus,
+            ActOptions::default(),
+            deadline(),
+        )
+        .unwrap_err();
+    assert_eq!(error.code, RefusalCode::CdpProtocolError);
+    assert_eq!(
+        error.legacy.unwrap().platform_detail.as_deref(),
+        Some("focus probe failed")
+    );
+}
+
+#[test]
+fn focus_reads_its_watch_after_the_new_tab_load_wait() {
+    let transport = proven(start_watch(focus_ready()))
+        .expect("DOM.focus", json!({}))
+        .expect("Runtime.releaseObjectGroup", json!({}))
+        .expect("Runtime.evaluate", json!({"result":{"type":"undefined"}}));
+    let transport = resolved(transport)
+        .expect(
+            "Runtime.callFunctionOn",
+            json!({"result":{"objectId":"watch"}}),
+        )
+        .expect("Runtime.releaseObject", json!({}))
+        .expect_with_events(
+            "Runtime.evaluate",
+            vec![json!({
+                "method":"Target.targetCreated", "params":{"targetInfo":{
+                    "targetId":"new","type":"page","openerId":"T"
+                }}
+            })],
+            json!({"result":{}}),
+        )
+        .expect("Network.disable", json!({}))
+        .expect("Runtime.evaluate", json!({"result":{"value":{}}}))
+        .expect("Target.attachToTarget", json!({"sessionId":"new-session"}))
+        .expect("Runtime.runIfWaitingForDebugger", json!({}))
+        .expect("Page.enable", json!({}))
+        .expect("Page.setLifecycleEventsEnabled", json!({}))
+        .expect("Runtime.evaluate", json!({"result":{"value":"complete"}}))
+        .expect("Runtime.awaitPromise", json!({"result":{"value":true}}))
+        .expect("Runtime.releaseObjectGroup", json!({}));
+    let mut connection = CdpConnection::new(transport.boxed());
+    let mut engine = engine_with_id(&mut connection);
+    engine.set_launched_by_tabref(true);
+    let outcome = engine
+        .act(
+            &session().target_id,
+            Target::Id(NodeId(9)),
+            Action::Focus,
+            ActOptions::default(),
+            deadline(),
+        )
+        .unwrap();
+    let report = outcome.legacy.unwrap();
+    assert_eq!(report.new_tab.as_deref(), Some("new"));
+    assert_eq!(report.readback, Some(LegacyReadback::Focus { kept: true }));
+    assert!(report.error.is_none());
+}
+
+#[test]
+fn document_replacement_after_a_scroll_step_is_not_a_refusal() {
+    let transport = resolved(proven(ScriptedTransport::new()))
+        .expect("Runtime.callFunctionOn", json!({"result":{"value":false}}))
+        .expect("Runtime.releaseObject", json!({}));
+    let transport = resolved(transport)
+        .expect(
+            "Runtime.callFunctionOn",
+            json!({"result":{"value":{"moved":true,"movedPx":500}}}),
+        )
+        .expect("Runtime.releaseObject", json!({}))
+        .expect(
+            "Page.getFrameTree",
+            json!({"frameTree":{"frame":{"id":"F","loaderId":"new"}}}),
+        );
+    let mut connection = CdpConnection::new(transport.boxed());
+    let mut engine = engine_with_id(&mut connection);
+    let outcome = engine
+        .act(
+            &session().target_id,
+            Target::Id(NodeId(9)),
+            Action::Scroll(ScrollTo::Until {
+                text: "marker".into(),
+                dx: 0.0,
+                dy: 500.0,
+            }),
+            ActOptions::default(),
+            deadline(),
+        )
+        .unwrap();
+    assert!(matches!(
+        outcome.delivery,
+        Delivery::Uncertain {
+            code: UncertainCode::CdpDocumentReplaced,
+            ..
+        }
+    ));
+    let error = outcome.legacy.unwrap().error.unwrap();
+    assert_eq!(error.kind(), Some("cdp_document_replaced"));
+    assert_eq!(
+        error.disposition,
+        tabref_core::DeliverySemantics::DeliveryUncertain
+    );
+}
 
 #[test]
 fn a_document_replaced_before_press_focus_is_stale_for_ids() {
@@ -35,11 +235,12 @@ fn a_document_replaced_before_press_focus_is_stale_for_ids() {
                 key: "Enter".into(),
                 in_target: true,
             },
-            (ActionNeed::Press, true),
+            ActionNeed::Press,
             deadline(),
         )
         .unwrap_err();
     assert_eq!(error.code, RefusalCode::StaleRef);
+    assert_eq!(error.legacy.unwrap().kind(), Some("cdp_document_replaced"));
 }
 
 #[test]

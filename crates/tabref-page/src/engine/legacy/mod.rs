@@ -146,8 +146,7 @@ impl<'a> LegacyEngine<'a> {
             .ok_or_else(|| missing_node(id))?;
         let page = self.attach(&token.target_id, deadline)?;
         if let Some((role, name)) = self.identities.get(tab).and_then(|items| items.get(&id)) {
-            let mut live = crate::read_node_identity(self.connection, &page, &token, deadline)
-                .map_err(refusals::id_error)?;
+            let mut live = crate::read_node_identity(self.connection, &page, &token, deadline)?;
             if intent != crate::LocateIntent::Read
                 && (&live.role != role || live.identity_name() != name.as_deref())
                 && tabref_core::state::has_state(
@@ -161,13 +160,10 @@ impl<'a> LegacyEngine<'a> {
                     &token,
                     crate::ActionNeed::Shown,
                     deadline,
-                )
-                .map_err(refusals::id_error)?
-                {
+                )? {
                     return Err(blocked.error("{subject}"));
                 }
-                live = crate::read_node_identity(self.connection, &page, &token, deadline)
-                    .map_err(refusals::id_error)?;
+                live = crate::read_node_identity(self.connection, &page, &token, deadline)?;
             }
             if &live.role != role || live.identity_name() != name.as_deref() {
                 return Err(
@@ -181,8 +177,7 @@ impl<'a> LegacyEngine<'a> {
                 );
             }
         } else {
-            crate::act::remote_element::prove_document(self.connection, &page, &token, deadline)
-                .map_err(refusals::id_error)?;
+            crate::act::remote_element::prove_document(self.connection, &page, &token, deadline)?;
         }
         Ok(token)
     }
@@ -278,21 +273,12 @@ impl Engine for LegacyEngine<'_> {
                 token,
                 crate::ActionNeed::Shown,
                 deadline,
-            )
-            .map_err(refusals::id_error)?
+            )?
         {
             return Err(blocked.error("{subject}"));
         }
         let screenshot =
-            crate::capture_screenshot(self.connection, &page, token.as_ref(), deadline).map_err(
-                |error| {
-                    if root.is_some() {
-                        refusals::id_error(error)
-                    } else {
-                        error
-                    }
-                },
-            )?;
+            crate::capture_screenshot(self.connection, &page, token.as_ref(), deadline)?;
         Ok(Screenshot {
             png: screenshot.png,
             device_scale: screenshot.device_scale,
