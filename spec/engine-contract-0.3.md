@@ -351,7 +351,11 @@ outside your area: ask the orchestrator; do not make it.
    checked by `TABREF_MIRROR_VERIFY=<file>`: after each settle the engine builds a fresh legacy outline
    and compares it with its model and with `apply`, appending one JSON line per step to `<file>`
    (`{tab, version, missed: [...], extra: [...], shadow_gaps: n}`); the harness sums `missed` and
-   reports `shadow_gaps` separately. `daemon status` reports the running engine. A miss goes to George;
+   reports `shadow_gaps` separately. `missed` lists every difference between the mirror model and the
+   fresh legacy outline in either direction (structure, text, states, href; a stale leftover is a
+   missed removal); `extra` is only the stale-leftover part of `missed`, never added to it. A line is
+   written after every settle that ends a `look`, `act` or `wait` on a mirror tab, and flushed before
+   the call returns. `daemon status` reports the running engine. A miss goes to George;
    we don't switch to engine-internal timings.
 5. MirrorEngine becomes default when, in order [G-F12]: (a) gate 4 green on both engines;
    (b) 0.2.1 goldens through MirrorEngine identical after ref renaming (§2); (c) free gates:
