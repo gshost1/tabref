@@ -1,4 +1,4 @@
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 
 use tabref_core::{AppError, RefStore, create_private_dir};
 
@@ -9,6 +9,15 @@ pub(crate) fn allocate<T>(
     store: &RefStore,
     reserve: impl FnOnce(&mut u32) -> T,
 ) -> Result<T, AppError> {
+    let _lock = lock_numbering(store)?;
+    let stored = next_number(store);
+    let mut next = stored;
+    let result = reserve(&mut next);
+    write_next_number(store, stored.max(next))?;
+    Ok(result)
+}
+
+pub(super) fn lock_numbering(store: &RefStore) -> Result<File, AppError> {
     create_private_dir(store.base_dir())?;
     let lock = OpenOptions::new()
         .create(true)
@@ -16,11 +25,7 @@ pub(crate) fn allocate<T>(
         .write(true)
         .open(store.base_dir().join(NEXT_NUMBER_LOCK))?;
     lock.lock()?;
-    let stored = next_number(store);
-    let mut next = stored;
-    let result = reserve(&mut next);
-    write_next_number(store, stored.max(next))?;
-    Ok(result)
+    Ok(lock)
 }
 
 pub(crate) fn next_number(store: &RefStore) -> u32 {
