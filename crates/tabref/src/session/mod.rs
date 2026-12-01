@@ -119,6 +119,10 @@ impl Session {
         &mut self.connection
     }
 
+    pub(crate) fn format(&self) -> crate::cli::OutputFormat {
+        self.scope.format
+    }
+
     pub(crate) fn store(&self) -> &RefStore {
         &self.store
     }

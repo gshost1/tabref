@@ -1,5 +1,5 @@
-use serde_json::json;
-use tabref_core::{AppError, Deadline};
+use serde_json::{Value, json};
+use tabref_core::{AppError, Deadline, Point};
 use tabref_page::{ActionNeed, LocateIntent, click_times};
 
 use super::act_target::{ActTarget, resolve_target};
@@ -41,9 +41,13 @@ pub(crate) fn act(
     let verb = if count >= 2 { "double-click" } else { "click" };
     Ok(Acted {
         verb,
-        data: json!({ "action": verb, "target": target.label, "point": point, "count": count }),
+        data: click_data(verb, &target.label, &point, count),
         summary: target.label,
         effects: Some(effects),
         known: target.known,
     })
+}
+
+pub(super) fn click_data(verb: &str, label: &str, point: &Point, count: u32) -> Value {
+    json!({ "action": verb, "target": label, "point": point, "count": count })
 }

@@ -61,6 +61,33 @@ pub(crate) struct Globals {
     /// answered in the browser
     #[arg(long, global = true, value_name = "ANSWER", value_parser = dialog_choice)]
     pub(crate) dialog: Option<DialogChoice>,
+    /// Output format
+    #[arg(
+        long,
+        global = true,
+        value_name = "FORMAT",
+        default_value = "0.2",
+        hide = true,
+        allow_hyphen_values = true
+    )]
+    pub(crate) format: OutputFormat,
+}
+
+#[derive(Debug, Clone, Copy, Default, clap::ValueEnum)]
+pub(crate) enum OutputFormat {
+    #[default]
+    #[value(name = "0.2")]
+    V02,
+}
+
+pub(crate) fn is_format_error(error: &clap::Error) -> bool {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+
+    error.kind() == ErrorKind::InvalidValue
+        && matches!(
+            error.get(ContextKind::InvalidArg),
+            Some(ContextValue::String(arg)) if arg == "--format <FORMAT>"
+        )
 }
 
 impl std::ops::Deref for ParsedCli {
@@ -172,9 +199,51 @@ impl Parser for Cli {
     {
         let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
         let mut command = Self::command();
-        let matches = five::matches(&mut command, &args)?;
+        let matches = five::matches(&mut command, &args)
+            .map_err(|error| without_format_suggestion(error, &args))?;
         Self::from_arg_matches(&matches).map_err(|error| error.format(&mut command))
     }
+}
+
+fn without_format_suggestion(error: clap::Error, args: &[OsString]) -> clap::Error {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+
+    if error.kind() != ErrorKind::UnknownArgument
+        || !matches!(error.get(ContextKind::InvalidArg), Some(ContextValue::String(arg)) if arg.starts_with("--"))
+    {
+        return error;
+    }
+    const DIAGNOSTIC_FLAG: &str = "-F";
+    let mut command = five::command(qualifiers::command(
+        ParsedCli::command().mut_arg("format", |arg| arg.long(None::<&str>).short('F')),
+    ));
+    let mut trailing = false;
+    let diagnostic_args: Vec<_> = args
+        .iter()
+        .map(|arg| {
+            if arg == "--" {
+                trailing = true;
+            }
+            if !trailing && arg == "--format" {
+                DIAGNOSTIC_FLAG.into()
+            } else if !trailing
+                && let Some(value) = arg.to_str().and_then(|arg| arg.strip_prefix("--format="))
+            {
+                format!("{DIAGNOSTIC_FLAG}={value}").into()
+            } else {
+                arg.clone()
+            }
+        })
+        .collect();
+    if let Err(base) = five::matches(&mut command, &diagnostic_args)
+        && matches!(
+            (base.get(ContextKind::InvalidArg), error.get(ContextKind::InvalidArg)),
+            (Some(ContextValue::String(base)), Some(ContextValue::String(actual))) if base == actual
+        )
+    {
+        return base;
+    }
+    error
 }
 
 fn dialog_choice(text: &str) -> Result<DialogChoice, String> {
