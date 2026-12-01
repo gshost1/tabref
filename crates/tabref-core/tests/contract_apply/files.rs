@@ -12,6 +12,7 @@ use tabref_core::contract::{ApplyErrorReason, ChangeSet, Event, PageModel};
 pub enum RejectCheck {
     Apply,
     CheckOrder,
+    Both,
 }
 
 #[derive(Deserialize, Serialize)]

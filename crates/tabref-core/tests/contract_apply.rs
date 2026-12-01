@@ -157,28 +157,35 @@ fn recorded_rejections_have_exact_errors() {
             from_model,
         } = recording.expectation(&directory);
         let from = recording.model(from_model.unwrap_or(set.from), path);
-        let error = match check {
-            RejectCheck::Apply => apply(from, set).err(),
-            RejectCheck::CheckOrder => {
-                let to = recording.model(set.to, path);
+        let expected = Some(ApplyError {
+            index: *index,
+            reason: reason.clone(),
+        });
+        if matches!(check, RejectCheck::Apply | RejectCheck::Both) {
+            assert_eq!(
+                apply(from, set).err(),
+                expected,
+                "{}: apply",
+                path.display()
+            );
+        }
+        if matches!(check, RejectCheck::CheckOrder | RejectCheck::Both) {
+            let to = recording.model(set.to, path);
+            if matches!(check, RejectCheck::CheckOrder) {
                 assert_eq!(
                     apply(from, set).as_ref(),
                     Ok(to),
                     "{}: ordering reject must replay to the target model",
                     path.display()
                 );
-                check_order(from, to, set).err()
             }
-        };
-        assert_eq!(
-            error,
-            Some(ApplyError {
-                index: *index,
-                reason: reason.clone()
-            }),
-            "{}: {check:?}",
-            path.display()
-        );
+            assert_eq!(
+                check_order(from, to, set).err(),
+                expected,
+                "{}: check_order",
+                path.display()
+            );
+        }
         checked += 1;
     }
     println!("{checked} rejection fixtures checked");
