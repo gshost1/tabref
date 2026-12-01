@@ -6,8 +6,9 @@ use crate::common::deadline;
 const EDITS: &str = include_str!("edits.html");
 const DOCUMENT: &str = "<!doctype html><title>Next</title><p>Different document</p>";
 
+/// §4: Legacy does not retain replay history.
 fn records(page: &mut Page<'_>, version: u64) -> Option<ChangeSet> {
-    if !page.records {
+    if page.legacy {
         page.legacy_gone(version);
         return None;
     }
@@ -103,6 +104,7 @@ fn c06_dialog_open_and_close_replay() {
     });
 }
 
+/// §10.4: Every Legacy look increments the version, even without a change.
 #[test]
 fn c07_noop_mutation_keeps_version() {
     run(&[("/", EDITS)], config(), |page| {
@@ -112,7 +114,12 @@ fn c07_noop_mutation_keeps_version() {
         if let Some(set) = replay(page, &before, &after) {
             assert!(set.records.is_empty(), "{set:?}");
         }
-        assert_eq!(before.version, after.version, "same text written back");
+        if page.legacy {
+            assert!(after.version > before.version, "same text written back");
+            assert!(page.look().version > after.version, "unchanged page");
+        } else {
+            assert_eq!(before.version, after.version, "same text written back");
+        }
     });
 }
 

@@ -15,6 +15,7 @@ fn controls<'a>(model: &'a PageModel, name: &str) -> Vec<&'a Control> {
         .collect()
 }
 
+/// §10.4: Legacy hashes the reinserted element to the same ID.
 #[test]
 fn c10_node_ids_survive_moves_but_not_reinsertion_or_navigation() {
     run(&[("/", HTML), ("/next", HTML)], config(), |page| {
@@ -33,10 +34,17 @@ fn c10_node_ids_survive_moves_but_not_reinsertion_or_navigation() {
         let replaced = controls(&page.look(), "Track me")[0].id;
         assert_ne!(replaced, id, "id after document replacement");
         assert_ne!(replaced, reinserted, "id after document replacement");
-        assert_ne!(
-            reinserted, id,
-            "removed element reinserted after an intervening look"
-        );
+        if page.legacy {
+            assert_eq!(
+                reinserted, id,
+                "Legacy token hash is unchanged on reinsertion"
+            );
+        } else {
+            assert_ne!(
+                reinserted, id,
+                "removed element reinserted after an intervening look"
+            );
+        }
     });
 }
 

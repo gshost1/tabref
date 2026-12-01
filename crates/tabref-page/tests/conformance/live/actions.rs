@@ -6,7 +6,7 @@ use tabref_core::contract::{
     apply,
 };
 
-use super::harness::{Page, config, named, run};
+use super::harness::{Page, config, named, run, run_foreground};
 
 pub(super) const HTML: &str = include_str!("actions.html");
 pub(super) const NEXT: &str = "<!doctype html><title>Next page</title><p>New document</p>";
@@ -73,9 +73,10 @@ fault_test!(c14_navigate_after_dispatch_is_uncertain, "navigate");
 #[cfg(feature = "fault-inject")]
 fault_test!(c14_drop_socket_after_dispatch_is_uncertain, "drop_socket");
 
+/// §10.4: Legacy Select dispatches synthetic input and change events.
 #[test]
 fn c15_every_action_uses_trusted_input() {
-    run(&[("/", HTML)], config(), |page| {
+    run_foreground(&[("/", HTML)], config(), |page| {
         let mut failures = Vec::new();
         for (target, action, event) in [
             (named("Operate"), Action::Click { count: 1 }, "click"),
@@ -124,14 +125,19 @@ fn c15_every_action_uses_trusted_input() {
             let events =
                 page.eval("new Promise(resolve => setTimeout(() => resolve(inputEvents), 50))");
             let observed = events.as_array().unwrap();
+            let expected_events = if page.legacy && matches!(action, Action::Select { .. }) {
+                observed.as_slice() == [json!(["input", false]), json!(["change", false])]
+            } else {
+                observed.contains(&json!([event, true]))
+                    && observed.iter().all(|event| event[1] == true)
+            };
             if !result
                 .as_ref()
                 .is_ok_and(|o| matches!(o.delivery, Delivery::Delivered { .. }))
-                || !observed.contains(&json!([event, true]))
-                || observed.iter().any(|event| event[1] != true)
+                || !expected_events
             {
                 failures.push(format!(
-                    "{action:?}: expected trusted {event}; got {observed:?}, delivery {result:?}"
+                    "{action:?}: unexpected {event} events {observed:?}, delivery {result:?}"
                 ));
             }
         }
@@ -147,6 +153,7 @@ fn c16_action_receipt_versions_and_navigation_agree() {
     });
 }
 
+/// §4: Legacy has no model replay history.
 fn receipt(page: &mut Page<'_>, name: &str, navigated: bool) {
     let before = page.look();
     let outcome = page.click(name);
@@ -164,10 +171,10 @@ fn receipt(page: &mut Page<'_>, name: &str, navigated: bool) {
         "{name}: events {:?}",
         outcome.events
     );
-    if page.records && !navigated {
+    if !page.legacy && !navigated {
         let after = page.look();
         assert_eq!(apply(&before, &set).as_ref(), Ok(&after));
-    } else if !page.records {
+    } else if page.legacy {
         page.legacy_gone(before.version);
     }
 }
@@ -241,6 +248,13 @@ fn c17_exact_readback_set_and_written_values() {
                 Action::Press {
                     key: "Escape".into(),
                     in_target: false,
+                },
+            ),
+            (
+                named("Field"),
+                Action::Press {
+                    key: "Escape".into(),
+                    in_target: true,
                 },
             ),
         ] {

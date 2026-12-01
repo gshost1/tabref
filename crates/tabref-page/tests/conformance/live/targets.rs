@@ -21,25 +21,38 @@ fn upload() -> Action {
     }
 }
 
+/// §2 and §10.4: Legacy IDs resolve across instances, not documents.
+/// §10.4: A removed Legacy ID is stale_ref, not cdp_node_gone.
 #[test]
 fn c13_refusals_deliver_no_input() {
     use RefusalCode::*;
 
     run_with_issuer(
         config(),
-        || format!("http://127.0.0.1:{}/", crate::common::serve(&[("/", HTML)])),
-        false,
-        Some(|issuer: &mut super::harness::Page<'_>| {
-            issuer
-                .look()
+        || {
+            format!(
+                "http://127.0.0.1:{}/",
+                crate::common::serve(&[("/", HTML), ("/next", HTML)])
+            )
+        },
+        |issuer| {
+            let model = issuer.look();
+            let id = model
                 .ref_order
                 .iter()
                 .find(|node| node.name.as_deref() == Some("Foreign id"))
                 .unwrap()
-                .id
-        }),
+                .id;
+            if issuer.legacy {
+                let next = format!("{}/next", model.url.trim_end_matches('/'));
+                assert_eq!(
+                    issuer.engine.open(&next, false, deadline()).unwrap().url,
+                    next
+                );
+            }
+            id
+        },
         |page, foreign| {
-            let foreign = foreign.unwrap();
             let mut failures = Vec::new();
             let actual = refuse(
                 page,
@@ -51,7 +64,7 @@ fn c13_refusals_deliver_no_input() {
             .0;
             let foreign_input = no_input(page);
             if actual != Some(StaleRef) || foreign_input != 0 {
-                failures.push(format!("Id issued by another engine: expected StaleRef and zero input, got {actual:?} and {foreign_input} input events"));
+                failures.push(format!("{}: expected StaleRef and zero input, got {actual:?} and {foreign_input} input events", if page.legacy { "Id from the previous document" } else { "Id issued by another engine" }));
             }
             let model = page.look();
             let tab = page.tab.clone();
@@ -135,9 +148,10 @@ fn c13_refusals_deliver_no_input() {
             assert!(!page.look().ref_order.iter().any(|node| node.id == id));
             let actual = refuse(page, &tab, Target::Id(id), click(), deadline()).0;
             let input = no_input(page);
-            if actual != Some(CdpNodeGone) || input != foreign_input {
+            let expected = if page.legacy { StaleRef } else { CdpNodeGone };
+            if actual != Some(expected) || input != foreign_input {
                 failures.push(format!(
-                    "removed advertised Id: expected CdpNodeGone and no new input; got {actual:?}, input counter {foreign_input} -> {input}"
+                    "removed advertised Id: expected {expected:?} and no new input; got {actual:?}, input counter {foreign_input} -> {input}"
                 ));
             }
             if input != 0 {
@@ -174,6 +188,7 @@ fn accepts(action: &Action, target: &Target) -> bool {
     }
 }
 
+/// §10.4: Legacy increments the version even when the page is unchanged.
 #[test]
 fn target_kind_disallowed_matrix_sends_no_input_or_mutation() {
     run(&[("/", HTML)], config(), |page| {
@@ -232,7 +247,21 @@ fn target_kind_disallowed_matrix_sends_no_input_or_mutation() {
         if input != 0 {
             failures.push(format!("refusals caused {input} input events"));
         }
-        if before.version != after.version {
+        if page.legacy {
+            if after.version <= before.version {
+                failures.push(format!(
+                    "Legacy version did not increase across looks: {} -> {}",
+                    before.version, after.version
+                ));
+            }
+            let unchanged = page.look().version;
+            if unchanged <= after.version {
+                failures.push(format!(
+                    "Legacy version did not increase on an unchanged page: {} -> {unchanged}",
+                    after.version
+                ));
+            }
+        } else if before.version != after.version {
             failures.push(format!(
                 "version changed across refusals: {} -> {}",
                 before.version, after.version

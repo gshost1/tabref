@@ -1,7 +1,7 @@
 use std::sync::Once;
 
 use serde_json::Value;
-use tabref_cdp::CdpConnection;
+use tabref_cdp::{CdpConnection, activate_target};
 use tabref_core::contract::{
     ActOptions, Action, ActionOutcome, Block, Engine, EngineConfig, Item, Locator, PageModel,
     SettleConfig, Since, TabId, Target,
@@ -23,7 +23,13 @@ struct Session {
 pub(super) struct Page<'a> {
     pub engine: Box<dyn Engine + 'a>,
     pub tab: TabId,
-    pub records: bool,
+    pub legacy: bool,
+}
+
+enum TabSetup {
+    Background,
+    Download,
+    Foreground,
 }
 
 fn engine_under_test(
@@ -45,7 +51,7 @@ fn engine_under_test(
             Some(Page {
                 engine: Box::new(engine),
                 tab: tab.clone(),
-                records: false,
+                legacy: true,
             })
         }
         other => panic!("expected TABREF_ENGINE=legacy or mirror, got {other:?}"),
@@ -78,10 +84,28 @@ pub(super) fn run_at(
     downloads: bool,
     test: impl FnOnce(&mut Page<'_>),
 ) {
-    run_with_issuer(
+    run_session(
         config,
         url,
-        downloads,
+        if downloads {
+            TabSetup::Download
+        } else {
+            TabSetup::Background
+        },
+        None::<fn(&mut Page<'_>)>,
+        |page, _| test(page),
+    );
+}
+
+pub(super) fn run_foreground(
+    pages: &[(&str, &str)],
+    config: EngineConfig,
+    test: impl FnOnce(&mut Page<'_>),
+) {
+    run_session(
+        config,
+        || format!("http://127.0.0.1:{}/", serve(pages)),
+        TabSetup::Foreground,
         None::<fn(&mut Page<'_>)>,
         |page, _| test(page),
     );
@@ -90,7 +114,23 @@ pub(super) fn run_at(
 pub(super) fn run_with_issuer<T>(
     config: EngineConfig,
     url: impl FnOnce() -> String,
-    downloads: bool,
+    issue: impl FnOnce(&mut Page<'_>) -> T,
+    test: impl FnOnce(&mut Page<'_>, T),
+) {
+    run_session(
+        config,
+        url,
+        TabSetup::Background,
+        Some(issue),
+        |page, issued| test(page, issued.unwrap()),
+    );
+}
+
+/// §2 and §10.4: Legacy's token-hash IDs are stable across engine instances.
+fn run_session<T>(
+    config: EngineConfig,
+    url: impl FnOnce() -> String,
+    setup_tab: TabSetup,
     issue: Option<impl FnOnce(&mut Page<'_>) -> T>,
     test: impl FnOnce(&mut Page<'_>, Option<T>),
 ) {
@@ -105,7 +145,7 @@ pub(super) fn run_with_issuer<T>(
         let url = url();
         let chrome = launch();
         let mut connection = connect_to(&chrome);
-        if downloads {
+        if matches!(setup_tab, TabSetup::Download) {
             tabref_page::enable_downloads(
                 &mut connection,
                 Some(&chrome.browser.profile_dir),
@@ -114,6 +154,9 @@ pub(super) fn run_with_issuer<T>(
             .unwrap();
         }
         let tab = open_tab(&mut connection, &url).target_id;
+        if matches!(setup_tab, TabSetup::Foreground) {
+            activate_target(&mut connection, &tab, deadline()).unwrap();
+        }
         Session {
             connection,
             tab,
@@ -128,6 +171,10 @@ pub(super) fn run_with_issuer<T>(
         return;
     };
     let issued = issue(&mut issuer);
+    if issuer.legacy {
+        test(&mut issuer, Some(issued));
+        return;
+    }
     drop(issuer);
     let mut page = engine_under_test(&mut session, || unreachable!(), config).unwrap();
     test(&mut page, Some(issued));

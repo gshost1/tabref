@@ -1,12 +1,23 @@
 use std::process::{Command, Output};
 
-use tabref_core::contract::{Event, SECRET_QUERY_KEYS};
+use tabref_core::contract::{Event, FrameSkipReason, Item, SECRET_QUERY_KEYS};
 
 use super::{
     harness::{MIRROR_NOTICE, SILENCE_CHILD, config, items, run_at},
     server,
 };
 
+fn assert_no_legacy_events(events: &[Event]) {
+    assert!(
+        events.iter().all(|event| !matches!(
+            event,
+            Event::Console { .. } | Event::Exception { .. } | Event::Request { .. }
+        )),
+        "unexpected Legacy console, exception or request events: {events:?}"
+    );
+}
+
+/// §8 and §10.4: Legacy omits Console, Exception and Request events.
 #[test]
 fn c18_action_events_exclude_the_predispatch_console_line() {
     run_at(config(), server::url, false, |page| {
@@ -20,10 +31,15 @@ fn c18_action_events_exclude_the_predispatch_console_line() {
                 _ => None,
             })
             .collect();
-        assert_eq!(console, ["from click"]);
+        if page.legacy {
+            assert_no_legacy_events(&outcome.events);
+        } else {
+            assert_eq!(console, ["from click"]);
+        }
     });
 }
 
+/// §8 and §10.4: Legacy omits Console, Exception and Request events.
 #[test]
 fn c24_console_and_request_rings_have_separate_caps() {
     let settings = config();
@@ -38,6 +54,21 @@ fn c24_console_and_request_rings_have_separate_caps() {
         let console_slice = page.engine.events_since(&page.tab, cursor).unwrap();
         page.eval(&format!("Promise.all(Array.from({{length:{}}}, (_,i) => fetch('/request?i='+i).then(r => r.text()))).then(() => true)", request_cap + 10));
         let combined = page.engine.events_since(&page.tab, cursor).unwrap();
+        if page.legacy {
+            for slice in [&console_slice, &combined] {
+                assert_no_legacy_events(&slice.events);
+                assert_eq!(slice.lost, 0);
+            }
+            assert!(cursor <= console_slice.cursor && console_slice.cursor <= combined.cursor);
+            let tail = page
+                .engine
+                .events_since(&page.tab, combined.cursor)
+                .unwrap();
+            assert!(tail.events.is_empty());
+            assert_eq!(tail.cursor, combined.cursor);
+            assert_eq!(tail.lost, 0);
+            return;
+        }
         let console: Vec<_> = console_slice
             .events
             .iter()
@@ -85,6 +116,7 @@ fn c24_console_and_request_rings_have_separate_caps() {
     });
 }
 
+/// §8 and §10.4: Legacy exposes navigation events, not Request events.
 #[test]
 fn c25_request_urls_redact_every_secret_query_key() {
     run_at(config(), server::url, false, |page| {
@@ -97,10 +129,6 @@ fn c25_request_urls_redact_every_secret_query_key() {
             .map(|key| format!("{key}=fixture-value"))
             .collect::<Vec<_>>()
             .join("&");
-        page.eval(&format!(
-            "onRun = () => fetch('/redact?{query}&public=kept#fragment'); true"
-        ));
-        let outcome = page.click("Run");
         let expected = format!(
             "/redact?{}&public=kept",
             keys.iter()
@@ -108,6 +136,30 @@ fn c25_request_urls_redact_every_secret_query_key() {
                 .collect::<Vec<_>>()
                 .join("&")
         );
+        if page.legacy {
+            let origin = page.look().url.trim_end_matches('/').to_owned();
+            let url = format!("{origin}/redact?{query}&public=kept#fragment");
+            let outcome = page
+                .engine
+                .open(&url, false, crate::common::deadline())
+                .unwrap();
+            assert_no_legacy_events(&outcome.events);
+            let mut navigated = false;
+            for event in &outcome.events {
+                if let Event::Navigated { url } = event {
+                    assert_eq!(url, &format!("{origin}{expected}"));
+                    navigated = true;
+                }
+            }
+            if !navigated {
+                assert!(outcome.events.is_empty(), "{:?}", outcome.events);
+            }
+            return;
+        }
+        page.eval(&format!(
+            "onRun = () => fetch('/redact?{query}&public=kept#fragment'); true"
+        ));
+        let outcome = page.click("Run");
         let observed = outcome.events.iter().find_map(|event| match event {
             Event::Request { url, .. } if url.contains("/redact?") => Some(url),
             _ => None,
@@ -226,6 +278,7 @@ fn silence_check_distinguishes_failed_rows_from_extra_stdout() {
     }
 }
 
+/// §10.4: Legacy has no per-frame node budget.
 #[test]
 fn c27_cross_origin_frames_are_captured_and_truncated_per_frame() {
     run_at(
@@ -247,14 +300,21 @@ fn c27_cross_origin_frames_are_captured_and_truncated_per_frame() {
         |page| {
             let model = page.look();
             let frame_captured = items(&model.body).iter().any(|item| matches!(item, tabref_core::contract::Item::Text { text, .. } if text.contains("Cross origin marker")));
-            page.eval("new Promise(resolve => { const frame = document.createElement('iframe'); frame.width = 900; frame.height = 550; frame.onload = () => resolve(true); frame.srcdoc = '<button>Budget frame marker</button>' + '<p>Overflow item</p>'.repeat(22000); document.body.append(frame); })");
+            page.eval("new Promise(resolve => { const frame = document.createElement('iframe'); frame.width = 900; frame.height = 550; frame.onload = () => resolve(true); frame.srcdoc = '<button>Budget frame marker</button>' + '<p>Overflow item</p>'.repeat(22000) + '<p>Budget frame end marker</p>'; document.body.append(frame); })");
             let model = page.look();
+            let truncated = model
+                .truncated
+                .as_ref()
+                .is_some_and(|truncation| !truncation.frames.is_empty());
+            let budget_frame_ok = if page.legacy {
+                truncated
+                    || model.frames.skipped.iter().any(|frame| frame.url == "about:srcdoc" && frame.reason == FrameSkipReason::TimedOut)
+                    || items(&model.body).iter().any(|item| matches!(item, Item::Text { text, .. } if text.contains("Budget frame end marker")))
+            } else {
+                truncated
+            };
             assert!(
-                frame_captured
-                    && model
-                        .truncated
-                        .as_ref()
-                        .is_some_and(|truncation| !truncation.frames.is_empty()),
+                frame_captured && budget_frame_ok,
                 "cross-origin marker captured: {frame_captured}; frame stats: {:?}; expected per-frame truncation, got {:?}",
                 model.frames,
                 model.truncated
