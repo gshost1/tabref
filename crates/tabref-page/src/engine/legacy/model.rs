@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use tabref_core::contract::{Block, BlockKind, Control, Item, NodeId, StableKey};
+use tabref_core::state;
 
 use super::id::{child_id, element_id};
 use crate::outline::outline_builder::{BlockOrigin, ItemOrigin};
@@ -185,7 +186,12 @@ fn outline_block(block: &Block, label: &impl Fn(NodeId) -> Option<String>) -> cr
                     name: control.name.clone(),
                     href: control.href.clone(),
                     value: control.value.clone(),
-                    states: control.states.clone(),
+                    states: control
+                        .states
+                        .iter()
+                        .filter(|token| token.as_str() != state::FOCUSED)
+                        .cloned()
+                        .collect(),
                     options: control.options.clone(),
                 }),
             })

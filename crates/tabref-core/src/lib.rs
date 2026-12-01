@@ -5,6 +5,7 @@
 
 pub mod contract;
 mod error;
+mod redact;
 mod refs;
 mod response;
 mod storage;
@@ -16,6 +17,9 @@ pub use error::delivery_disposition::DeliveryDisposition;
 pub use error::delivery_semantics::DeliverySemantics;
 pub use error::error_code::ErrorCode;
 pub use error::retry_disposition::RetryDisposition;
+pub use redact::url_secrets::{
+    REDACTED, SECRET_KEY_SUFFIXES, SECRET_QUERY_KEYS, redact_url, secret_key, shown_title,
+};
 pub use refs::ref_able::{is_ref_able, is_ref_able_role_actions};
 pub use refs::ref_alloc::allocate_refs;
 pub use refs::ref_entry::RefEntry;

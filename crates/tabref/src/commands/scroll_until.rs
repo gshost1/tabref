@@ -280,3 +280,7 @@ fn probe_until(
 #[cfg(test)]
 #[path = "scroll_until_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "scroll_loop_parity_tests.rs"]
+mod parity_tests;
