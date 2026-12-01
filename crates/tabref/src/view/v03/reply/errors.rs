@@ -9,6 +9,7 @@ use super::super::body::{Node, find};
 use super::super::tokens::{escape_brackets, quote_label};
 use super::page_text::token as control_token;
 mod legacy;
+pub(crate) use legacy::{refusal_details, refusal_text};
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub(crate) struct ErrorText {
@@ -368,42 +369,6 @@ pub(crate) fn display_target_refusal(
         details,
         show_update,
     })
-}
-
-pub(crate) fn refusal_text(
-    refusal: &Refusal,
-    context: &RefusalContext<'_>,
-    target_is_ref: bool,
-) -> Option<ErrorText> {
-    if let Some(error) = &refusal.legacy {
-        Some(if target_is_ref {
-            legacy::display(error, context)
-        } else {
-            ErrorText {
-                message: error.message.clone(),
-                hint: error.suggestion.clone(),
-            }
-        })
-    } else {
-        let fallback = context.fallback?.clone();
-        Some(if target_is_ref {
-            legacy::render(fallback, Some(context), false)
-        } else {
-            fallback
-        })
-    }
-}
-
-pub(crate) fn refusal_details(
-    refusal: &Refusal,
-    context: &RefusalContext<'_>,
-    target_is_ref: bool,
-) -> Value {
-    let mut details = refusal.details.clone();
-    if target_is_ref {
-        legacy::clean_details(&mut details, context);
-    }
-    details
 }
 
 fn option_label(option: &str) -> String {

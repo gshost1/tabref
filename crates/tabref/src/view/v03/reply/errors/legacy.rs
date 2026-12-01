@@ -1,11 +1,48 @@
 use serde_json::Value;
 use tabref_core::AppError;
+use tabref_core::contract::Refusal;
 
 use super::{ErrorText, RefusalContext, control_token, escape_brackets};
 
 #[cfg(test)]
 #[path = "legacy_tests.rs"]
 mod tests;
+
+pub(crate) fn refusal_text(
+    refusal: &Refusal,
+    context: &RefusalContext<'_>,
+    target_is_ref: bool,
+) -> Option<ErrorText> {
+    if let Some(error) = &refusal.legacy {
+        Some(if target_is_ref {
+            display(error, context)
+        } else {
+            ErrorText {
+                message: error.message.clone(),
+                hint: error.suggestion.clone(),
+            }
+        })
+    } else {
+        let fallback = context.fallback?.clone();
+        Some(if target_is_ref {
+            render(fallback, Some(context), false)
+        } else {
+            fallback
+        })
+    }
+}
+
+pub(crate) fn refusal_details(
+    refusal: &Refusal,
+    context: &RefusalContext<'_>,
+    target_is_ref: bool,
+) -> Value {
+    let mut details = refusal.details.clone();
+    if target_is_ref {
+        clean_details(&mut details, context);
+    }
+    details
+}
 
 pub(super) fn display(error: &AppError, context: &RefusalContext<'_>) -> ErrorText {
     let text = ErrorText {
