@@ -49,6 +49,7 @@ impl LegacyEngine<'_> {
                 let label = match &target {
                     Target::Id(_) => "that element".to_owned(),
                     Target::Locate(locator) => locator.describe(),
+                    _ => return Err(super::refusals::target_kind()),
                 };
                 let target = self.resolve(tab, target, LocateIntent::Read, deadline);
                 let target = match target {

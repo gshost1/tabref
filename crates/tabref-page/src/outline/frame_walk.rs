@@ -1,7 +1,7 @@
 use super::block::Block;
 use super::block_kind::BlockKind;
 use super::item::Item;
-use super::outline_builder::{OutlineBuilder, push_block};
+use super::outline_builder::{OutlineBuilder, TrackedBlock};
 use super::overlay::{is_dialog_candidate, keeps_as_dialog};
 use super::url_resolve::origin_of;
 use super::walk_context::WalkContext;
@@ -23,7 +23,7 @@ impl OutlineBuilder<'_> {
     /// shows only when it has a field or a button or covers a quarter of the
     /// viewport, so ad slots cost one summary line. A frame laid over the
     /// page like a dialog (a consent wall) is lifted to the top.
-    pub(crate) fn frame(&mut self, context: &WalkContext, index: usize, into: &mut Block) {
+    pub(crate) fn frame(&mut self, context: &WalkContext, index: usize, into: &mut TrackedBlock) {
         let Some(tree) = self.tree(context) else {
             return;
         };
@@ -80,14 +80,14 @@ impl OutlineBuilder<'_> {
             in_main: false,
             frame_depth: context.frame_depth + 1,
         };
-        let mut block = Block::new(BlockKind::Frame);
+        let mut block = TrackedBlock::new(BlockKind::Frame, self.token(tree, node.backend_id));
         let frame_url = self
             .captures
             .get(capture)
             .and_then(|trees| trees.get(document))
             .map(|tree| tree.url.clone())
             .unwrap_or_default();
-        block.label = origin_of(&frame_url).map(|origin| {
+        block.block.label = origin_of(&frame_url).map(|origin| {
             origin
                 .trim_start_matches("https://")
                 .trim_start_matches("http://")
@@ -99,7 +99,7 @@ impl OutlineBuilder<'_> {
             .and_then(|trees| trees.get(document))
             .map_or(0, |tree| tree.body());
         self.visit(&inner, body, &mut block);
-        if block.is_empty() {
+        if block.block.is_empty() {
             self.frames.empty += 1;
             return;
         }
@@ -110,23 +110,23 @@ impl OutlineBuilder<'_> {
             .and_then(|tree| origin_of(&tree.url));
         let frame_origin = origin_of(&frame_url);
         let cross_origin = cross_target || (frame_origin.is_some() && frame_origin != page_origin);
-        if cross_origin && area_share < LARGE_FRAME_SHARE && !holds_input(&block) {
+        if cross_origin && area_share < LARGE_FRAME_SHARE && !holds_input(&block.block) {
             self.frames.cross_origin += 1;
             return;
         }
         self.frames.shown += 1;
         if self.lift_dialogs
             && is_dialog_candidate(node, self.input.viewport)
-            && keeps_as_dialog(node, &block)
+            && keeps_as_dialog(node, &block.block)
         {
-            block.kind = BlockKind::Dialog;
-            if let Some(heading) = first_heading_text(&block) {
-                block.label = Some(heading);
+            block.block.kind = BlockKind::Dialog;
+            if let Some(heading) = first_heading_text(&block.block) {
+                block.block.label = Some(heading);
             }
-            self.dialogs.push(block);
+            self.lift_dialog(block);
             return;
         }
-        push_block(into, block);
+        into.push_nonempty(block);
     }
 }
 

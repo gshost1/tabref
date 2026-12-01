@@ -1,10 +1,13 @@
+mod action_dispatch;
 mod actions;
 mod events;
 mod id;
 mod model;
 mod queries;
 mod refusals;
+mod scroll;
 mod snapshot;
+mod upload_css;
 mod waiting;
 
 use std::collections::HashMap;
@@ -12,8 +15,8 @@ use tabref_cdp::attach_to_target;
 use tabref_core::AppError;
 use tabref_core::contract::{
     Action, ActionOutcome, Deadline, ElementReading, Engine, EngineConfig, EventCursor, EventSlice,
-    Hit, Json, Look, NodeId, OpenOutcome, Png, Refusal, Since, TabId, TabInfo, Target, WaitFor,
-    WaitOutcome,
+    Hit, Json, Look, NodeId, OpenOutcome, Refusal, Screenshot, Since, TabId, TabInfo, Target,
+    WaitFor, WaitOutcome,
 };
 
 use crate::{CdpConnection, ElementToken, PageSession};
@@ -153,7 +156,7 @@ impl Engine for LegacyEngine<'_> {
         tab: &TabId,
         root: Option<NodeId>,
         deadline: Deadline,
-    ) -> Result<Png, AppError> {
+    ) -> Result<Screenshot, AppError> {
         let token = root.map(|id| self.element(tab, id, deadline)).transpose()?;
         let target = token
             .as_ref()
@@ -170,7 +173,12 @@ impl Engine for LegacyEngine<'_> {
         {
             return Err(blocked.error("that element"));
         }
-        Ok(crate::capture_screenshot(self.connection, &page, token.as_ref(), deadline)?.png)
+        let screenshot =
+            crate::capture_screenshot(self.connection, &page, token.as_ref(), deadline)?;
+        Ok(Screenshot {
+            png: screenshot.png,
+            device_scale: screenshot.device_scale,
+        })
     }
 
     fn tabs(&mut self) -> Result<Vec<TabInfo>, AppError> {

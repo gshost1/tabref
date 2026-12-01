@@ -1,47 +1,113 @@
+use std::collections::{BTreeMap, HashMap};
+
 use tabref_core::contract::{Block, BlockKind, Control, Item, NodeId, StableKey};
 
 use super::id::{child_id, element_id};
-use crate::{ElementToken, PageOutline};
+use crate::outline::outline_builder::{BlockOrigin, ItemOrigin};
+use crate::{ElementToken, OutlineInput, PageOutline};
 
-pub(super) fn model_block(source: crate::Block, id: NodeId) -> Block {
-    let items = source
-        .items
-        .into_iter()
-        .enumerate()
-        .map(|(index, item)| match item {
-            crate::Item::Text(text) => Item::Text {
-                id: child_id(id, "text", index),
-                text,
-            },
-            crate::Item::Break => Item::Break {
-                id: child_id(id, "break", index),
-            },
-            crate::Item::Block(block) => {
-                Item::Block(model_block(block, child_id(id, "block", index)))
-            }
-            crate::Item::Control(control) => {
-                Item::Control(model_control(control, child_id(id, "control", index)))
-            }
-        })
-        .collect();
-    Block {
-        id,
-        kind: source.kind,
-        items,
-        key: source.key,
-        label: source.label,
-        stable: None,
+pub(super) struct ModelBuilder<'a> {
+    pub(super) input: &'a OutlineInput,
+    pub(super) tokens: &'a mut HashMap<NodeId, ElementToken>,
+}
+
+impl ModelBuilder<'_> {
+    fn id(&mut self, token: Option<ElementToken>, kind: &str, fallback: NodeId) -> NodeId {
+        let Some(token) = token else { return fallback };
+        let id = element_id(&token, kind);
+        self.tokens.insert(id, token);
+        id
+    }
+
+    pub(super) fn block(
+        &mut self,
+        source: crate::Block,
+        fallback: NodeId,
+        mut origin: BlockOrigin,
+    ) -> Block {
+        let id = self.id(origin.token, "block", fallback);
+        let items = source
+            .items
+            .into_iter()
+            .enumerate()
+            .map(|(index, item)| {
+                let origin = origin.items.remove(&index);
+                match item {
+                    crate::Item::Text(text) => Item::Text {
+                        id: child_id(id, "text", index),
+                        text,
+                    },
+                    crate::Item::Break => Item::Break {
+                        id: self.id(node_origin(origin), "break", child_id(id, "break", index)),
+                    },
+                    crate::Item::Block(block) => {
+                        let origin = match origin {
+                            Some(ItemOrigin::Block(origin)) => origin,
+                            _ => BlockOrigin::default(),
+                        };
+                        Item::Block(self.block(block, child_id(id, "block", index), origin))
+                    }
+                    crate::Item::Control(control) => {
+                        let origin = node_origin(origin);
+                        let token = origin.or_else(|| ref_token(&control));
+                        let clickable = token.as_ref().is_some_and(|token| {
+                            self.input
+                                .refs
+                                .get(&(token.target_id.clone(), token.backend_node_id))
+                                .is_some_and(|label| label.clickable)
+                        });
+                        let id = self.id(token, "control", child_id(id, "control", index));
+                        Item::Control(control_with_id(control, id, clickable))
+                    }
+                }
+            })
+            .collect();
+        Block {
+            id,
+            kind: source.kind,
+            items,
+            key: source.key,
+            label: source.label,
+            stable: None,
+        }
+    }
+
+    pub(super) fn dialogs(
+        &mut self,
+        blocks: Vec<crate::Block>,
+        id: NodeId,
+        origins: BTreeMap<usize, BlockOrigin>,
+    ) -> Block {
+        let mut source = crate::Block::new(BlockKind::Dialogs);
+        source.items = blocks.into_iter().map(crate::Item::Block).collect();
+        let items = origins
+            .into_iter()
+            .map(|(index, origin)| (index, ItemOrigin::Block(origin)))
+            .collect();
+        self.block(source, id, BlockOrigin { token: None, items })
     }
 }
 
-pub(super) fn model_control(source: crate::Control, fallback: NodeId) -> Control {
-    let token = source
+fn node_origin(origin: Option<ItemOrigin>) -> Option<ElementToken> {
+    match origin {
+        Some(ItemOrigin::Node(token)) => Some(token),
+        _ => None,
+    }
+}
+
+fn ref_token(source: &crate::Control) -> Option<ElementToken> {
+    source
         .ref_text
         .as_deref()
-        .and_then(|text| ElementToken::parse(text).ok());
-    let id = token
-        .as_ref()
-        .map_or(fallback, |token| element_id(token, "control"));
+        .and_then(|text| ElementToken::parse(text).ok())
+}
+
+pub(super) fn model_control(source: crate::Control, fallback: NodeId) -> Control {
+    let id = ref_token(&source).map_or(fallback, |token| element_id(&token, "control"));
+    control_with_id(source, id, false)
+}
+
+fn control_with_id(source: crate::Control, id: NodeId, clickable: bool) -> Control {
     Control {
         id,
         stable: StableKey {
@@ -54,15 +120,9 @@ pub(super) fn model_control(source: crate::Control, fallback: NodeId) -> Control
         value: source.value,
         states: source.states,
         options: source.options,
-        clickable: false,
-        addressable: token.is_some(),
+        clickable,
+        addressable: source.ref_text.is_some(),
     }
-}
-
-pub(super) fn dialogs(blocks: Vec<crate::Block>, id: NodeId) -> Block {
-    let mut source = crate::Block::new(BlockKind::Dialogs);
-    source.items = blocks.into_iter().map(crate::Item::Block).collect();
-    model_block(source, id)
 }
 
 pub fn outline_of(
@@ -116,11 +176,74 @@ fn outline_block(block: &Block, label: &impl Fn(NodeId) -> Option<String>) -> cr
 
 #[cfg(test)]
 mod tests {
-    use tabref_core::contract::{Frames, NodeId, PageModel};
+    use tabref_core::contract::{Frames, Item, NodeId, PageModel};
 
-    use super::{dialogs, element_id, model_block, outline_of};
+    use super::{ModelBuilder, element_id, outline_of};
+    use crate::outline::build::outline_with_origins;
     use crate::outline::test_dom::TestDom;
     use crate::{ElementToken, OutlineInput, RefLabel, build_outline};
+
+    #[test]
+    fn flattened_identical_siblings_keep_their_own_tokens() {
+        for display in ["block", "contents"] {
+            let mut dom = TestDom::new();
+            let mut expected_ids = Vec::new();
+            for _ in 0..2 {
+                let wrapper = dom.element(2, "div", &[], Some(display));
+                let paragraph = dom.element(wrapper, "p", &[], Some("block"));
+                dom.text(paragraph, "Same text", true);
+                expected_ids.push(element_id(
+                    &ElementToken {
+                        target_id: dom.tree.target_id.clone(),
+                        frame_id: dom.tree.frame_id.clone(),
+                        loader_id: "L1".into(),
+                        backend_node_id: dom.tree.nodes[paragraph].backend_id,
+                    },
+                    "block",
+                ));
+            }
+            let loaders = [(
+                (dom.tree.target_id.clone(), dom.tree.frame_id.clone()),
+                "L1".into(),
+            )]
+            .into();
+            let input = OutlineInput {
+                trees: vec![dom.tree],
+                ..OutlineInput::default()
+            };
+            let tracked = outline_with_origins(&input, Some(&loaders));
+            let mut tokens = Default::default();
+            let mut builder = ModelBuilder {
+                input: &input,
+                tokens: &mut tokens,
+            };
+            let model = PageModel {
+                tab: "T1".into(),
+                version: 1,
+                url: String::new(),
+                title: String::new(),
+                body: builder.block(tracked.outline.body, NodeId(1), tracked.body),
+                dialogs: builder.dialogs(tracked.outline.dialogs, NodeId(2), tracked.dialogs),
+                ref_order: Vec::new(),
+                frames: Frames {
+                    stats: tracked.outline.frames,
+                    skipped: Vec::new(),
+                },
+                truncated: None,
+            };
+            let ids: Vec<_> = model
+                .body
+                .items
+                .iter()
+                .map(|item| match item {
+                    Item::Block(block) => block.id,
+                    _ => unreachable!(),
+                })
+                .collect();
+            assert_eq!(ids, expected_ids);
+            assert_eq!(outline_of(&model, |_| None), build_outline(&input));
+        }
+    }
 
     #[test]
     fn round_trips_outline_with_text_breaks_dialogs_and_labeled_controls() {
@@ -155,17 +278,27 @@ mod tests {
         let expected = build_outline(&input);
         assert_eq!(expected.dialogs.len(), 1);
         input.refs.get_mut(&key).unwrap().ref_text = token.to_string();
-        let outline = build_outline(&input);
+        let loaders = [(
+            (token.target_id.clone(), token.frame_id.clone()),
+            token.loader_id.clone(),
+        )]
+        .into();
+        let tracked = outline_with_origins(&input, Some(&loaders));
+        let mut tokens = Default::default();
+        let mut builder = ModelBuilder {
+            input: &input,
+            tokens: &mut tokens,
+        };
         let model = PageModel {
             tab: token.target_id.clone(),
             version: 1,
             url: String::new(),
             title: String::new(),
-            body: model_block(outline.body, NodeId(1)),
-            dialogs: dialogs(outline.dialogs, NodeId(2)),
+            body: builder.block(tracked.outline.body, NodeId(1), tracked.body),
+            dialogs: builder.dialogs(tracked.outline.dialogs, NodeId(2), tracked.dialogs),
             ref_order: Vec::new(),
             frames: Frames {
-                stats: outline.frames,
+                stats: tracked.outline.frames,
                 skipped: Vec::new(),
             },
             truncated: None,

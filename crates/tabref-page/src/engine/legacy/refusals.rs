@@ -1,6 +1,11 @@
-use serde_json::Value;
+use serde_json::{Value, json};
 use tabref_core::contract::{Delivery, Refusal, RefusalCode, UncertainCode};
-use tabref_core::{AppError, ErrorCode};
+use tabref_core::{AppError, DeliverySemantics, ErrorCode};
+
+pub(super) fn target_kind() -> AppError {
+    AppError::invalid_args("This action does not accept that kind of target")
+        .with_details(serde_json::json!({ "kind": "target_kind" }))
+}
 
 pub(super) fn refusal(error: AppError) -> Refusal {
     let tagged = error
@@ -37,6 +42,32 @@ pub(super) fn uncertain(error: &AppError) -> Delivery {
         }),
         details: error.details.clone().unwrap_or_default(),
     }
+}
+
+pub(super) fn after_delivery(mut error: AppError) -> AppError {
+    if matches!(
+        error.disposition,
+        DeliverySemantics::NotDelivered | DeliverySemantics::Unknown
+    ) {
+        error.disposition = DeliverySemantics::delivered_unverified();
+    }
+    let note = format!(
+        "could not read what the action set off ({}); run tabref snap to see it",
+        error.message
+    );
+    let mut details = error.details.take().unwrap_or_else(|| json!({}));
+    if let Some(object) = details.as_object_mut() {
+        let joined = object
+            .get("report_error")
+            .and_then(serde_json::Value::as_str)
+            .map_or_else(|| note.clone(), |earlier| format!("{earlier}; {note}"));
+        object.insert("report_error".into(), json!(joined));
+    }
+    error.details = Some(details);
+    error.message = format!("the action was delivered, but {}", error.message);
+    error.suggestion =
+        Some("Do not repeat it; run tabref snap or tabref tabs to see where it led".into());
+    error
 }
 
 #[cfg(test)]

@@ -1,16 +1,18 @@
 use std::collections::{BTreeMap, HashMap};
 
+use tabref_cdp::list_frames;
 use tabref_core::capability::CLICK;
 use tabref_core::contract::{Deadline, Frames, Look, NodeId, PageModel, RefNode, Since, TabId};
 use tabref_core::{AppError, is_ref_able};
 
 use super::LegacyEngine;
 use super::id::{element_id, hash};
-use super::model::{dialogs, model_block};
+use super::model::ModelBuilder;
+use crate::outline::build::{OutlineWithOrigins, outline_at_with_origins, outline_with_origins};
+use crate::outline::outline_builder::Loaders;
 use crate::{
-    DomTree, ElementToken, OutlineInput, PageInfo, PageSession, RefLabel, WebSnapshot,
-    build_outline, build_outline_at, capture_dom, frame_owner_in, parse_capture, read_viewport,
-    snapshot_page_within_budget,
+    DomTree, ElementToken, OutlineInput, PageInfo, PageSession, RefLabel, WebSnapshot, capture_dom,
+    frame_owner_in, parse_capture, read_viewport, snapshot_page_within_budget,
 };
 
 const INPUT_ROLES: &[&str] = &[
@@ -93,27 +95,36 @@ impl LegacyEngine<'_> {
         since: Option<u64>,
         deadline: Deadline,
     ) -> Result<Look, AppError> {
-        let capture = self.capture(tab, deadline)?;
+        let mut capture = self.capture(tab, deadline)?;
         let info = PageInfo::read(self.connection, tab, deadline)?;
+        let loaders = self.read_loaders(&capture, deadline);
         let doc = capture
-            .snapshot
-            .preorder()
-            .into_iter()
-            .find_map(|(_, origin)| {
-                let origin = origin.filter(|origin| origin.target_id == *tab)?;
-                Some(format!("{tab}:{}:{}", origin.frame_id, origin.loader_id))
+            .input
+            .trees
+            .first()
+            .and_then(|tree| {
+                let loader = loaders.get(&(tab.clone(), tree.frame_id.clone()))?;
+                Some(format!("{tab}:{}:{loader}", tree.frame_id))
             })
             .unwrap_or_else(|| tab.clone());
-        let (outline, body_id) = match root {
+        let tracked = match root {
             Some(id) => {
+                if !capture.tokens.contains_key(&id) {
+                    let tracked = outline_with_origins(&capture.input, Some(&loaders));
+                    capture.convert(tracked, &doc);
+                }
                 let token = capture.tokens.get(&id).ok_or_else(super::stale_ref)?;
-                let outline =
-                    build_outline_at(&capture.input, &token.target_id, token.backend_node_id)
-                        .ok_or_else(super::stale_ref)?;
-                (outline, element_id(token, "block"))
+                outline_at_with_origins(
+                    &capture.input,
+                    &token.target_id,
+                    token.backend_node_id,
+                    Some(&loaders),
+                )
+                .ok_or_else(super::stale_ref)?
             }
-            None => (build_outline(&capture.input), hash(&format!("{doc}:body"))),
+            None => outline_with_origins(&capture.input, Some(&loaders)),
         };
+        let (body, dialogs, stats) = capture.convert(tracked, &doc);
         self.version += 1;
         self.tokens.insert(tab.clone(), capture.tokens);
         Ok(Look {
@@ -122,11 +133,11 @@ impl LegacyEngine<'_> {
                 version: self.version,
                 url: info.url,
                 title: info.title,
-                body: model_block(outline.body, body_id),
-                dialogs: dialogs(outline.dialogs, hash(&format!("{doc}:dialogs"))),
+                body,
+                dialogs,
                 ref_order: capture.ref_order,
                 frames: Frames {
-                    stats: outline.frames,
+                    stats,
                     skipped: capture.snapshot.skipped_frames,
                 },
                 truncated: None,
@@ -134,9 +145,76 @@ impl LegacyEngine<'_> {
             since: since.map(|_| Since::Gone),
         })
     }
+
+    fn read_loaders(&mut self, capture: &Capture, deadline: Deadline) -> Loaders {
+        let mut loaders: Loaders = capture
+            .snapshot
+            .origins
+            .iter()
+            .flatten()
+            .map(|origin| {
+                (
+                    (origin.target_id.clone(), origin.frame_id.clone()),
+                    origin.loader_id.clone(),
+                )
+            })
+            .collect();
+        let mut queried = std::collections::HashSet::new();
+        for tree in capture
+            .input
+            .trees
+            .iter()
+            .chain(capture.input.frames.values().flatten())
+        {
+            let key = (tree.target_id.clone(), tree.frame_id.clone());
+            if !loaders.contains_key(&key)
+                && queried.insert(&tree.target_id)
+                && let Ok(page) = self.attach(&tree.target_id, deadline)
+                && let Ok(frames) = list_frames(self.connection, &page, deadline)
+            {
+                for frame in frames
+                    .into_iter()
+                    .filter(|frame| !frame.loader_id.is_empty())
+                {
+                    loaders
+                        .entry((page.target_id.clone(), frame.frame_id))
+                        .or_insert(frame.loader_id);
+                }
+            }
+        }
+        loaders
+    }
 }
 
 impl Capture {
+    fn convert(
+        &mut self,
+        tracked: OutlineWithOrigins,
+        doc: &str,
+    ) -> (
+        tabref_core::contract::Block,
+        tabref_core::contract::Block,
+        crate::FrameStats,
+    ) {
+        let mut builder = ModelBuilder {
+            input: &self.input,
+            tokens: &mut self.tokens,
+        };
+        (
+            builder.block(
+                tracked.outline.body,
+                hash(&format!("{doc}:body")),
+                tracked.body,
+            ),
+            builder.dialogs(
+                tracked.outline.dialogs,
+                hash(&format!("{doc}:dialogs")),
+                tracked.dialogs,
+            ),
+            tracked.outline.frames,
+        )
+    }
+
     pub(super) fn new(snapshot: WebSnapshot) -> (Self, BTreeMap<String, bool>) {
         let mut input = OutlineInput::default();
         let mut frame_targets = BTreeMap::new();
