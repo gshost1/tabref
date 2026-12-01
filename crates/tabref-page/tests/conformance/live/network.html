@@ -1,0 +1,18 @@
+<!doctype html>
+<title>Network conformance</title>
+<button id="run">Run</button>
+<button id="waitButton" disabled>Wait target</button>
+<p id="status">Original status</p>
+<p id="ticker">Waiting</p>
+<a id="download" href="/download" download>Download fixture</a>
+<script>
+  window.onRun = () => {};
+  document.querySelector('#run').onclick = () => onRun();
+  window.beginPersistent = () => {
+    window.pollOpen = true;
+    fetch('/delay/4000').finally(() => { window.pollOpen = false; });
+    window.liveSocket = new WebSocket('ws://' + location.host + '/ws');
+    window.liveSource = new EventSource('/event-source');
+  };
+  if (new URL(location.href).searchParams.has('persistent')) beginPersistent();
+</script>
