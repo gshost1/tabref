@@ -27,7 +27,9 @@ mod word;
 pub mod legacy;
 
 pub use crate::Deadline;
-pub use action::{Action, ActionOutcome, Delivery, Readback, Refusal, ScrollTo, Target};
+pub use action::{
+    ActOptions, Action, ActionOutcome, Delivery, Readback, Refusal, ScrollTo, Target,
+};
 pub use apply::{ApplyError, ApplyErrorReason, apply};
 pub use block_kind::BlockKind;
 pub use changes::{Change, ChangeSet, Coverage, Since};
@@ -62,6 +64,8 @@ mod apply_rejection_tests;
 mod apply_tests;
 #[cfg(test)]
 mod check_order_tests;
+#[cfg(test)]
+mod receipt_serde_tests;
 #[cfg(test)]
 mod serde_tests;
 #[cfg(test)]

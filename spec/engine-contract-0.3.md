@@ -164,7 +164,8 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 ## 5. Actions
 
 ```
-act(tab, Target, Action, Deadline) -> Result<ActionOutcome, Refusal>
+act(tab, Target, Action, ActOptions, Deadline) -> Result<ActionOutcome, Refusal>
+ActOptions { follow_late_navigation: bool } // defaults to true
 Target   = Id(NodeId) | Locate(Locator) | Page | Css(String) | Block(String)
 Action   = Click { count: u8 /* 1..=3 */ } | Fill { text } | Type { text } | Append { text }
          | Select { option: String } | SetChecked(bool) | Press { key, in_target: bool }
@@ -179,8 +180,12 @@ Delivery = Delivered { verified: bool } | Uncertain { code: UncertainCode, detai
 Readback = Field { value: Option<String> } | Selected { label, value }
          | Files { names: Vec<String>, via: String }
          | Scroll { moved_px: i32, at_end: bool, site: String } | Focus { focused: bool }
-LegacyReport { page: PageChanges, settle: SettleOutcome, readback: Option<LegacyReadback>,
-               error: Option<AppError> }
+LegacyReport { page: Option<PageChanges>, settle: SettleOutcome, readback: Option<LegacyReadback>,
+               error: Option<AppError>, url_before: String, point: Option<(f64, f64)>,
+               checked: Option<LegacyChecked>, scroll_head: Option<LegacyScrollHead>,
+               focus_background: bool, known: Vec<String> }
+LegacyChecked { state: String, already: bool }
+LegacyScrollHead { steps: u32, found: bool, capped: bool, end_confirmed: bool }
 LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcome)
                | Upload(UploadOutcome) | Scroll(ScrollOutcome) | Focus { kept: bool }
 ```
@@ -202,6 +207,9 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
   `Uncertain` with the settle and changes seen so far.
 - LegacyEngine retains the original `AppError` in `Refusal.legacy` for a refusal and in
   `LegacyReport.error` for an error after delivery. MirrorEngine leaves these fields `None`.
+  For `Target::Id` the legacy messages use the literal `{subject}` where 0.2 printed the ref
+  label; the surface substitutes it. Locator subjects use 0.2's quoted text form.
+  An unreadable page is `LegacyReport.page: None`, distinct from a readable page with no changes.
   `AppError` uses the existing daemon wire shape. `LegacyReport`, `LegacyReadback`, and the
   legacy readback outcome types live in `contract::legacy`; the legacy fields and types are
   deleted in 0.4.
@@ -261,8 +269,9 @@ Both engines use these rules; the defaults are 0.2.1's values, so LegacyEngine's
   - `Busy`: the DOM phase hit its cap while the model kept changing (tickers, carousels). Not an error.
   - `Capped`: a navigation or tracked request was still open at `hard_cap_ms`.
   - `Deadline`: the command's deadline cut the wait.
-  - Navigation is read from `changes` (`navigated`), not from `Settle`. Late navigations are
-    followed and reported as navigated.
+  - Navigation is read from `changes` (`navigated`), not from `Settle`. LegacyEngine follows a
+    late navigation only when `ActOptions.follow_late_navigation` is true. MirrorEngine ignores
+    that option.
   - `near_empty`: the page was still rendering (0.2's "still rendering" note).
 - The surface prints fixed lines for `Capped` and `Deadline`, pinned in the format spec; no computed
   number in them. `Quiet` and `Busy` print nothing.

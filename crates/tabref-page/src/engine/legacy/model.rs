@@ -69,6 +69,7 @@ impl ModelBuilder<'_> {
             key: source.key,
             label: source.label,
             stable: None,
+            rows_below: None,
         }
     }
 

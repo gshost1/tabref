@@ -38,6 +38,7 @@ impl ScrollSite<'_> {
             (delta, true),
             deadline,
         )
+        .map(|(outcome, _)| outcome)
     }
 
     /// Checks rendered text inside the same container a scroll would move.

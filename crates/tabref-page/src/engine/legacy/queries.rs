@@ -21,6 +21,10 @@ impl LegacyEngine<'_> {
     ) -> Result<Vec<Hit>, AppError> {
         let capture = self.capture(tab, deadline)?;
         let (matches, _) = crate::search_text(&capture.input, text, usize::MAX);
+        self.identities
+            .entry(tab.clone())
+            .or_default()
+            .extend(super::snapshot::identities(&capture.ref_order));
         self.tokens
             .entry(tab.clone())
             .or_default()
@@ -89,7 +93,7 @@ impl LegacyEngine<'_> {
         };
         let cursor = self.event_cursor(&tab);
         let page = self.attach(&tab, deadline)?;
-        crate::enable_downloads(self.connection, None, deadline)?;
+        self.enable_action_downloads(deadline)?;
         let mut watch = LoadWatch::start(self.connection, &page, deadline).ok();
         let remaining = deadline.remaining_ms();
         let load = remaining * 3 / 4;

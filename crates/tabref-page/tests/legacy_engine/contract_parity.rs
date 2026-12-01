@@ -1,7 +1,7 @@
 use serde_json::json;
 use tabref_cdp::{CdpConnection, PageSession, activate_target};
-use tabref_core::contract::legacy::{LegacyReadback, LegacyReport};
-use tabref_core::contract::{Action, Engine, EngineConfig, Readback, ScrollTo, Target};
+use tabref_core::contract::legacy::{LegacyReadback, LegacyReport, LegacyScrollHead};
+use tabref_core::contract::{ActOptions, Action, Engine, EngineConfig, Readback, ScrollTo, Target};
 use tabref_page::{
     LegacyEngine, ScrollOutcome, ScrollSite, WatchedAction, capture_screenshot, evaluate, png_size,
     press_key,
@@ -54,7 +54,7 @@ fn page_press_matches_the_direct_report_without_focusing_an_element() {
     let watched = WatchedAction::start(&mut connection, &direct, deadline()).unwrap();
     press_key(&mut connection, &direct, "Enter", deadline()).unwrap();
     let (settle, page) = watched.finish(&mut connection, deadline()).unwrap();
-    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default());
+    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
     let acted = engine
         .act(
             &adapted.target_id,
@@ -63,16 +63,17 @@ fn page_press_matches_the_direct_report_without_focusing_an_element() {
                 key: "Enter".into(),
                 in_target: false,
             },
+            ActOptions::default(),
             deadline(),
         )
         .unwrap();
     assert_eq!(
         acted.legacy,
         Some(LegacyReport {
-            page: page.unwrap(),
+            page,
             settle,
-            readback: None,
-            error: None
+            url_before: watched.mark.url,
+            ..LegacyReport::default()
         })
     );
     assert_eq!(
@@ -95,7 +96,7 @@ fn stepped_scroll_matches_direct_until_and_end_in_both_directions() {
     let chrome = launch();
     let mut connection = connect_to(&chrome);
     let (direct, adapted) = twins(&mut connection);
-    for (action, delta, until, offset, moved_px, at_end) in [
+    for (action, delta, until, offset, moved_px, at_end, scroll_head) in [
         (
             ScrollTo::Until {
                 text: "Stepped marker".into(),
@@ -107,6 +108,11 @@ fn stepped_scroll_matches_direct_until_and_end_in_both_directions() {
             240,
             240,
             false,
+            LegacyScrollHead {
+                steps: 2,
+                found: true,
+                ..LegacyScrollHead::default()
+            },
         ),
         (
             ScrollTo::End { dx: 0.0, dy: -80.0 },
@@ -115,6 +121,11 @@ fn stepped_scroll_matches_direct_until_and_end_in_both_directions() {
             0,
             -240,
             true,
+            LegacyScrollHead {
+                steps: 4,
+                end_confirmed: true,
+                ..LegacyScrollHead::default()
+            },
         ),
     ] {
         activate_target(&mut connection, &direct.target_id, deadline()).unwrap();
@@ -124,12 +135,13 @@ fn stepped_scroll_matches_direct_until_and_end_in_both_directions() {
             offset
         );
         activate_target(&mut connection, &adapted.target_id, deadline()).unwrap();
-        let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default());
+        let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
         let result = engine
             .act(
                 &adapted.target_id,
                 Target::Page,
                 Action::Scroll(action),
+                ActOptions::default(),
                 deadline(),
             )
             .unwrap();
@@ -155,10 +167,9 @@ fn stepped_scroll_matches_direct_until_and_end_in_both_directions() {
         assert_eq!(
             report,
             LegacyReport {
-                page: Default::default(),
-                settle: Default::default(),
                 readback: Some(LegacyReadback::Scroll(expected)),
-                error: None,
+                scroll_head: Some(scroll_head),
+                ..LegacyReport::default()
             }
         );
     }
@@ -214,7 +225,7 @@ fn screenshot_matches_direct_capture_scale_and_returns_png() {
     let (_, page) = twins(&mut connection);
     activate_target(&mut connection, &page.target_id, deadline()).unwrap();
     let expected = capture_screenshot(&mut connection, &page, None, deadline()).unwrap();
-    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default());
+    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
     let actual = engine
         .screenshot(&page.target_id, None, deadline())
         .unwrap();

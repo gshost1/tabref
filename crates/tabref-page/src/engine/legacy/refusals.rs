@@ -11,22 +11,64 @@ pub(super) fn refusal(error: AppError) -> Refusal {
     let tagged = error
         .kind()
         .and_then(|kind| serde_json::from_value(Value::String(kind.to_owned())).ok());
-    let code = tagged.unwrap_or_else(|| match error.code {
-        ErrorCode::ElementNotFound => RefusalCode::LocateNotFound,
-        ErrorCode::AmbiguousTarget => RefusalCode::LocateAmbiguous,
-        ErrorCode::StaleRef => RefusalCode::StaleRef,
-        ErrorCode::WindowNotFound => RefusalCode::TabNotFound,
-        ErrorCode::InvalidArgs => RefusalCode::InvalidArgs,
-        ErrorCode::Timeout if error.kind() == Some("deadline") => RefusalCode::DeadlineBeforeSend,
-        ErrorCode::Timeout => RefusalCode::CdpTimeout,
-        ErrorCode::ActionNotSupported => RefusalCode::ActionNotSupported,
-        _ => RefusalCode::CdpProtocolError,
-    });
+    let code = if tagged == Some(RefusalCode::CdpNodeDrift) {
+        RefusalCode::StaleRef
+    } else {
+        tagged.unwrap_or_else(|| match error.code {
+            ErrorCode::ElementNotFound => RefusalCode::LocateNotFound,
+            ErrorCode::AmbiguousTarget => RefusalCode::LocateAmbiguous,
+            ErrorCode::StaleRef => RefusalCode::StaleRef,
+            ErrorCode::WindowNotFound => RefusalCode::TabNotFound,
+            ErrorCode::InvalidArgs => RefusalCode::InvalidArgs,
+            ErrorCode::Timeout if error.kind() == Some("deadline") => {
+                RefusalCode::DeadlineBeforeSend
+            }
+            ErrorCode::Timeout => RefusalCode::CdpTimeout,
+            ErrorCode::ActionNotSupported => RefusalCode::ActionNotSupported,
+            _ => RefusalCode::CdpProtocolError,
+        })
+    };
     Refusal {
         code,
         details: error.details.clone().unwrap_or_default(),
         candidates: Vec::new(),
         legacy: Some(error),
+    }
+}
+
+pub(super) fn id_error(mut error: AppError) -> AppError {
+    if error.kind() == Some("cdp_document_replaced") {
+        error.details = error.details.take().map(|mut details| {
+            details["kind"] = json!("stale_ref");
+            details
+        });
+        error.disposition = DeliverySemantics::NotDelivered;
+    }
+    error
+}
+
+pub(super) fn delivery_after_input(error: &AppError) -> Delivery {
+    if matches!(
+        error.disposition,
+        DeliverySemantics::DeliveredUnverified | DeliverySemantics::DeliveredVerified
+    ) && !error
+        .kind()
+        .is_some_and(|kind| kind.starts_with("cdp_transport"))
+    {
+        Delivery::Delivered {
+            verified: error.disposition == DeliverySemantics::DeliveredVerified,
+        }
+    } else {
+        uncertain(error)
+    }
+}
+
+pub(super) fn input_result<T>(
+    result: Result<T, AppError>,
+) -> Result<Result<T, AppError>, AppError> {
+    match result {
+        Err(error) if error.disposition == DeliverySemantics::NotDelivered => Err(error),
+        other => Ok(other),
     }
 }
 

@@ -9,8 +9,7 @@ use tabref_core::{AppError, DeliverySemantics, ErrorCode};
 use super::LegacyEngine;
 use super::events::download_event;
 use crate::{
-    LocateIntent, PageSession, enable_downloads, next_download_event, wait_for_state,
-    wait_for_text, wait_for_url,
+    LocateIntent, PageSession, next_download_event, wait_for_state, wait_for_text, wait_for_url,
 };
 
 impl LegacyEngine<'_> {
@@ -89,7 +88,7 @@ impl LegacyEngine<'_> {
     }
 
     fn wait_download(&mut self, tab: &TabId, deadline: Deadline) -> Result<WaitOutcome, AppError> {
-        enable_downloads(self.connection, None, deadline)?;
+        self.enable_action_downloads(deadline)?;
         loop {
             if let Some(done) = self
                 .downloads

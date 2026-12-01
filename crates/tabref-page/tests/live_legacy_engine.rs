@@ -3,20 +3,22 @@
 mod common;
 #[path = "legacy_engine/contract_parity.rs"]
 mod contract_parity;
+#[path = "legacy_engine/direct_action.rs"]
+mod direct_action;
 
-use tabref_cdp::{CdpConnection, PageSession, navigate};
-use tabref_core::contract::legacy::{LegacyReadback, LegacyReport};
+use tabref_cdp::navigate;
+use tabref_core::contract::legacy::LegacyReadback;
 use tabref_core::contract::{
-    Action, Delivery, Engine, EngineConfig, Locator, RefusalCode, ScrollTo, Target,
+    ActOptions, Action, Delivery, Engine, EngineConfig, Locator, RefusalCode, ScrollTo, Target,
 };
 use tabref_core::is_ref_able;
 use tabref_page::{
-    ElementToken, FocusTarget, LegacyEngine, OutlineInput, RefLabel, ScrollSite, WatchedAction,
-    build_outline, capture_dom, click_times, fill, focus, frame_owner_in, outline_of, press_key,
-    read_viewport, scroll_and_settle, select_option, snapshot_page, upload_files,
+    ElementToken, LegacyEngine, OutlineInput, RefLabel, build_outline, capture_dom, frame_owner_in,
+    outline_of, read_viewport, snapshot_page,
 };
 
 use common::{connect_to, deadline, find, launch, live, open_tab, serve};
+use direct_action::direct_action;
 
 const FORM: &str = r#"<!doctype html><title>Form</title>
 <label>Name <input id="name"></label>
@@ -75,7 +77,7 @@ fn actions_match_the_direct_path_on_twin_tabs() {
     ] {
         let (_, token) = find(&snapshot, role, name);
         let expected = direct_action(&mut connection, &direct, &token, &action);
-        let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default());
+        let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
         let target = match &action {
             Action::Scroll(_) => Target::Block("Inbox".into()),
             Action::Upload { .. } => Target::Css("#file".into()),
@@ -85,11 +87,27 @@ fn actions_match_the_direct_path_on_twin_tabs() {
             }),
         };
         let result = engine
-            .act(&adapted.target_id, target, action.clone(), deadline())
+            .act(
+                &adapted.target_id,
+                target,
+                action.clone(),
+                ActOptions::default(),
+                deadline(),
+            )
             .unwrap();
-        assert_eq!(result.legacy.unwrap(), expected, "{action:?}");
+        let mut actual = result.legacy.unwrap();
+        let known = std::mem::take(&mut actual.known);
+        if !matches!(action, Action::Upload { .. } | Action::Scroll(_)) {
+            assert!(!known.is_empty());
+            assert!(
+                known
+                    .iter()
+                    .all(|raw| ElementToken::parse(raw).unwrap().target_id == adapted.target_id)
+            );
+        }
+        assert_eq!(actual, expected, "{action:?}");
     }
-    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default());
+    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
     let step = Action::Scroll(ScrollTo::By { dx: 0.0, dy: 10.0 });
     for (label, action, code, count) in [
         ("inbox", step.clone(), RefusalCode::LocateNotFound, 0),
@@ -103,68 +121,16 @@ fn actions_match_the_direct_path_on_twin_tabs() {
     ] {
         let target = Target::Block(label.into());
         let refusal = engine
-            .act(&adapted.target_id, target, action, deadline())
+            .act(
+                &adapted.target_id,
+                target,
+                action,
+                ActOptions::default(),
+                deadline(),
+            )
             .unwrap_err();
         assert_eq!((refusal.code, refusal.candidates.len()), (code, count));
     }
-}
-
-fn direct_action(
-    connection: &mut CdpConnection,
-    page: &PageSession,
-    token: &ElementToken,
-    action: &Action,
-) -> LegacyReport {
-    let dl = deadline();
-    let mut report = LegacyReport {
-        page: Default::default(),
-        settle: Default::default(),
-        readback: None,
-        error: None,
-    };
-    let watched = match action {
-        Action::Upload { .. } | Action::Scroll(_) => None,
-        Action::Press { .. } => {
-            let target = FocusTarget {
-                token: token.clone(),
-                in_page: false,
-            };
-            focus(connection, page, &target, dl).unwrap();
-            Some(WatchedAction::start(connection, page, dl).unwrap())
-        }
-        _ => Some(WatchedAction::start(connection, page, dl).unwrap()),
-    };
-    report.readback = match action {
-        Action::Upload { files } => Some(LegacyReadback::Upload(
-            upload_files(connection, page, token, files, dl).unwrap(),
-        )),
-        Action::Scroll(ScrollTo::By { dx, dy }) => {
-            let site = ScrollSite::Element(token);
-            let result = scroll_and_settle(connection, page, site, (*dx, *dy), dl).unwrap();
-            Some(LegacyReadback::Scroll(result))
-        }
-        Action::Click { count } => {
-            click_times(connection, page, token, u32::from(*count), dl).unwrap();
-            None
-        }
-        Action::Fill { text } => Some(LegacyReadback::Fill(
-            fill(connection, page, token, text, dl).unwrap(),
-        )),
-        Action::Select { option } => Some(LegacyReadback::Select(
-            select_option(connection, page, token, option, dl).unwrap(),
-        )),
-        Action::Press { key, .. } => {
-            press_key(connection, page, key, dl).unwrap();
-            None
-        }
-        _ => unreachable!(),
-    };
-    if let Some(watched) = watched {
-        let (settle, page) = watched.finish(connection, dl).unwrap();
-        report.settle = settle;
-        report.page = page.unwrap_or_default();
-    }
-    report
 }
 
 #[test]
@@ -236,7 +202,7 @@ fn lifted_cross_site_frame_matches_the_direct_outline_and_keeps_ids() {
     }
     let expected = build_outline(&direct);
     assert_eq!(expected.dialogs[0].label.as_deref(), Some("Consent"));
-    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default());
+    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
     let first = engine
         .look(&page.target_id, None, None, deadline())
         .unwrap();
@@ -254,7 +220,7 @@ fn lifted_cross_site_frame_matches_the_direct_outline_and_keeps_ids() {
     let same_engine = engine
         .look(&page.target_id, None, None, deadline())
         .unwrap();
-    let fresh = LegacyEngine::new(&mut connection, EngineConfig::default())
+    let fresh = LegacyEngine::new(&mut connection, EngineConfig::default(), None)
         .look(&page.target_id, None, None, deadline())
         .unwrap();
     for other in [same_engine.model, fresh.model] {
@@ -274,7 +240,7 @@ fn selects_clicks_and_fills_with_stable_document_ids() {
     let mut connection = connect_to(&chrome);
     let page = open_tab(&mut connection, &format!("http://127.0.0.1:{port}/"));
     let tab = &page.target_id;
-    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default());
+    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
     let first = engine.look(tab, None, None, deadline()).unwrap();
     let name = first
         .model
@@ -296,12 +262,13 @@ fn selects_clicks_and_fills_with_stable_document_ids() {
     assert_eq!(first.model.ref_order, second.model.ref_order);
     assert_eq!(second.since, Some(tabref_core::contract::Since::Gone));
 
-    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default());
+    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
     let filled = engine
         .act(
             tab,
             Target::Id(name),
             Action::Fill { text: "Ada".into() },
+            ActOptions::default(),
             deadline(),
         )
         .unwrap();
@@ -331,6 +298,7 @@ fn selects_clicks_and_fills_with_stable_document_ids() {
             Action::Select {
                 option: "Sweden".into(),
             },
+            ActOptions::default(),
             deadline(),
         )
         .unwrap();
@@ -342,6 +310,7 @@ fn selects_clicks_and_fills_with_stable_document_ids() {
             tab,
             Target::Id(save),
             Action::Click { count: 1 },
+            ActOptions::default(),
             deadline(),
         )
         .unwrap();
@@ -357,6 +326,7 @@ fn selects_clicks_and_fills_with_stable_document_ids() {
                 tab,
                 locate("Delete"),
                 Action::Click { count: 1 },
+                ActOptions::default(),
                 deadline()
             )
             .unwrap_err()
@@ -369,6 +339,7 @@ fn selects_clicks_and_fills_with_stable_document_ids() {
                 tab,
                 locate("No such button"),
                 Action::Click { count: 1 },
+                ActOptions::default(),
                 deadline()
             )
             .unwrap_err()
@@ -383,13 +354,14 @@ fn selects_clicks_and_fills_with_stable_document_ids() {
         deadline(),
     )
     .unwrap();
-    let mut fresh = LegacyEngine::new(&mut connection, EngineConfig::default());
+    let mut fresh = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
     assert_eq!(
         fresh
             .act(
                 tab,
                 Target::Id(save),
                 Action::Click { count: 1 },
+                ActOptions::default(),
                 deadline()
             )
             .unwrap_err()

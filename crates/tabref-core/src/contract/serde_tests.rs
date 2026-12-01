@@ -16,7 +16,7 @@ use super::*;
 #[path = "change_serde_tests.rs"]
 mod change_serde_tests;
 
-fn round_trip<T: Debug + PartialEq + Serialize + DeserializeOwned>(value: T) {
+pub(super) fn round_trip<T: Debug + PartialEq + Serialize + DeserializeOwned>(value: T) {
     let encoded = serde_json::to_vec(&value).unwrap();
     assert_eq!(serde_json::from_slice::<T>(&encoded).unwrap(), value);
 }
@@ -88,10 +88,9 @@ fn legacy_types_and_shared_inputs_round_trip() {
     round_trip(page.clone());
     round_trip(settle.clone());
     round_trip(LegacyReport {
-        page,
+        page: Some(page),
         settle,
-        readback: None,
-        error: None,
+        ..LegacyReport::default()
     });
 }
 
@@ -156,10 +155,9 @@ fn legacy_readbacks_and_post_delivery_errors_round_trip() {
     ] {
         round_trip(readback.clone());
         round_trip(LegacyReport {
-            page: PageChanges::default(),
-            settle: SettleOutcome::default(),
             readback: Some(readback),
             error: Some(error.clone()),
+            ..LegacyReport::default()
         });
     }
 }

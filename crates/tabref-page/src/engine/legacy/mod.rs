@@ -5,18 +5,22 @@ mod id;
 mod model;
 mod queries;
 mod refusals;
+mod resolve;
+#[cfg(test)]
+mod review_tests;
 mod scroll;
 mod snapshot;
 mod upload_css;
 mod waiting;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use tabref_cdp::attach_to_target;
 use tabref_core::AppError;
 use tabref_core::contract::{
-    Action, ActionOutcome, Deadline, ElementReading, Engine, EngineConfig, EventCursor, EventSlice,
-    Hit, Json, Look, NodeId, OpenOutcome, Refusal, Screenshot, Since, TabId, TabInfo, Target,
-    WaitFor, WaitOutcome,
+    ActOptions, Action, ActionOutcome, Deadline, ElementReading, Engine, EngineConfig, EventCursor,
+    EventSlice, Hit, Json, Look, NodeId, OpenOutcome, Refusal, Screenshot, Since, TabId, TabInfo,
+    Target, WaitFor, WaitOutcome,
 };
 
 use crate::{CdpConnection, ElementToken, PageSession};
@@ -31,22 +35,32 @@ pub struct LegacyEngine<'a> {
     version: u64,
     sessions: HashMap<TabId, PageSession>,
     tokens: HashMap<TabId, HashMap<NodeId, ElementToken>>,
+    identities: HashMap<TabId, HashMap<NodeId, (String, Option<String>)>>,
+    non_elements: HashMap<TabId, HashSet<NodeId>>,
     events: HashMap<TabId, events::TabEvents>,
     downloads: Vec<crate::DownloadRecord>,
+    download_folder: Option<PathBuf>,
     reported_downloads: std::collections::HashSet<String>,
     current: Option<TabId>,
 }
 
 impl<'a> LegacyEngine<'a> {
-    pub fn new(connection: &'a mut CdpConnection, config: EngineConfig) -> Self {
+    pub fn new(
+        connection: &'a mut CdpConnection,
+        config: EngineConfig,
+        download_folder: Option<PathBuf>,
+    ) -> Self {
         Self {
             connection,
             config,
             version: 0,
             sessions: HashMap::new(),
             tokens: HashMap::new(),
+            identities: HashMap::new(),
+            non_elements: HashMap::new(),
             events: HashMap::new(),
             downloads: Vec::new(),
+            download_folder,
             reported_downloads: Default::default(),
             current: None,
         }
@@ -54,6 +68,29 @@ impl<'a> LegacyEngine<'a> {
 
     pub fn set_current_tab(&mut self, tab: TabId) {
         self.current = Some(tab);
+    }
+
+    fn known_tokens(&self, tab: &TabId) -> Vec<String> {
+        let mut known: Vec<_> = self
+            .identities
+            .get(tab)
+            .into_iter()
+            .flat_map(|items| items.keys())
+            .filter_map(|id| self.tokens.get(tab)?.get(id).map(ToString::to_string))
+            .collect();
+        known.sort_unstable();
+        known.dedup();
+        known
+    }
+
+    fn enable_action_downloads(&mut self, deadline: Deadline) -> Result<(), AppError> {
+        let Some(folder) = self.download_folder.as_deref() else {
+            return Ok(());
+        };
+        match crate::enable_downloads(self.connection, Some(folder), deadline) {
+            Err(error) if error.kind() == Some("download_folder_unsafe") => Err(error),
+            _ => Ok(()),
+        }
     }
 
     fn attach(&mut self, target: &str, deadline: Deadline) -> Result<PageSession, AppError> {
@@ -73,20 +110,54 @@ impl<'a> LegacyEngine<'a> {
         id: NodeId,
         deadline: Deadline,
     ) -> Result<ElementToken, AppError> {
-        if let Some(token) = self.tokens.get(tab).and_then(|tokens| tokens.get(&id)) {
-            return Ok(token.clone());
+        if !self
+            .tokens
+            .get(tab)
+            .is_some_and(|tokens| tokens.contains_key(&id))
+            && !self
+                .non_elements
+                .get(tab)
+                .is_some_and(|ids| ids.contains(&id))
+        {
+            self.read_model(tab, None, None, deadline)?;
         }
-        self.read_model(tab, None, None, deadline)?;
-        self.tokens
+        if self
+            .non_elements
+            .get(tab)
+            .is_some_and(|ids| ids.contains(&id))
+        {
+            return Err(refusals::target_kind());
+        }
+        let token = self
+            .tokens
             .get(tab)
             .and_then(|tokens| tokens.get(&id))
             .cloned()
-            .ok_or_else(stale_ref)
+            .ok_or_else(stale_ref)?;
+        let page = self.attach(&token.target_id, deadline)?;
+        if let Some((role, name)) = self.identities.get(tab).and_then(|items| items.get(&id)) {
+            let live = crate::read_node_identity(self.connection, &page, &token, deadline)
+                .map_err(refusals::id_error)?;
+            if &live.role != role || live.identity_name() != name.as_deref() {
+                return Err(
+                    AppError::stale_ref_because("{subject} changed since its snapshot")
+                        .with_details(serde_json::json!({
+                            "kind": "cdp_node_drift",
+                            "captured": {"role": role, "name": name},
+                            "live": {"role": live.role, "name": live.identity_name()},
+                        })),
+                );
+            }
+        } else {
+            crate::act::remote_element::prove_document(self.connection, &page, &token, deadline)
+                .map_err(refusals::id_error)?;
+        }
+        Ok(token)
     }
 }
 
 fn stale_ref() -> AppError {
-    AppError::stale_ref_because("that element is no longer in the page".to_owned())
+    AppError::stale_ref_because("{subject} is no longer in the page".to_owned())
 }
 
 fn default_deadline() -> Result<Deadline, AppError> {
@@ -113,9 +184,10 @@ impl Engine for LegacyEngine<'_> {
         tab: &TabId,
         target: Target,
         action: Action,
+        opts: ActOptions,
         deadline: Deadline,
     ) -> Result<ActionOutcome, Refusal> {
-        self.perform(tab, target, action, deadline)
+        self.perform(tab, target, action, opts, deadline)
     }
 
     fn search(
@@ -171,12 +243,21 @@ impl Engine for LegacyEngine<'_> {
                 token,
                 crate::ActionNeed::Shown,
                 deadline,
-            )?
+            )
+            .map_err(refusals::id_error)?
         {
-            return Err(blocked.error("that element"));
+            return Err(blocked.error("{subject}"));
         }
         let screenshot =
-            crate::capture_screenshot(self.connection, &page, token.as_ref(), deadline)?;
+            crate::capture_screenshot(self.connection, &page, token.as_ref(), deadline).map_err(
+                |error| {
+                    if root.is_some() {
+                        refusals::id_error(error)
+                    } else {
+                        error
+                    }
+                },
+            )?;
         Ok(Screenshot {
             png: screenshot.png,
             device_scale: screenshot.device_scale,
@@ -199,6 +280,8 @@ impl Engine for LegacyEngine<'_> {
     fn close(&mut self, tab: &TabId) -> Result<(), AppError> {
         tabref_cdp::close_target(self.connection, tab, default_deadline()?)?;
         self.tokens.remove(tab);
+        self.identities.remove(tab);
+        self.non_elements.remove(tab);
         self.sessions.remove(tab);
         self.events.remove(tab);
         if self.current.as_ref() == Some(tab) {

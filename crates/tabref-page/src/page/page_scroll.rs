@@ -23,9 +23,10 @@ const LINE_CHARS: u64 = 100;
 /// and whether the page says it is hidden. A scroll that could not move
 /// fires no scroll event and changes no intersection. It can still see
 /// whether an earlier scroll's requests are pending.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct ScrollStep {
     pub(crate) moved: bool,
+    pub(crate) moved_px: f64,
     pub(crate) near: bool,
     pub(crate) at_end: bool,
     pub(crate) hidden: bool,
@@ -106,6 +107,7 @@ pub(crate) fn scroll_step(
     let reply = run(connection, session, site, (SCROLL, &arguments), deadline)?;
     Ok(ScrollStep {
         moved: flag(&reply, "moved"),
+        moved_px: reply["movedPx"].as_f64().unwrap_or_default(),
         near: flag(&reply, "near"),
         at_end: flag(&reply, "atEnd"),
         hidden: flag(&reply, "hidden"),
@@ -121,11 +123,19 @@ pub(crate) fn watch_scroll(
     session: &PageSession,
     site: ScrollSite<'_>,
     deadline: Deadline,
-) -> Result<Option<(bool, bool, f64)>, AppError> {
+) -> Result<Option<(ScrollStep, f64)>, AppError> {
     let reply = run(connection, session, site, (WATCH, &[]), deadline)?;
-    Ok(reply["started"]
-        .as_f64()
-        .map(|started| (flag(&reply, "moved"), flag(&reply, "atEnd"), started)))
+    Ok(reply["started"].as_f64().map(|started| {
+        (
+            ScrollStep {
+                moved: flag(&reply, "moved"),
+                moved_px: reply["movedPx"].as_f64().unwrap_or_default(),
+                at_end: flag(&reply, "atEnd"),
+                ..ScrollStep::default()
+            },
+            started,
+        )
+    }))
 }
 
 /// Waits for the next animation frame and two tasks after it, so that

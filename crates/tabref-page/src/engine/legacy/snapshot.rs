@@ -1,8 +1,10 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use tabref_cdp::list_frames;
 use tabref_core::capability::CLICK;
-use tabref_core::contract::{Deadline, Frames, Look, NodeId, PageModel, RefNode, Since, TabId};
+use tabref_core::contract::{
+    Block, Deadline, Frames, Item, Look, NodeId, PageModel, RefNode, Since, TabId,
+};
 use tabref_core::{AppError, is_ref_able};
 
 use super::LegacyEngine;
@@ -29,7 +31,7 @@ pub(super) struct Capture {
     pub(super) snapshot: WebSnapshot,
     pub(super) input: OutlineInput,
     pub(super) tokens: HashMap<NodeId, ElementToken>,
-    ref_order: Vec<RefNode>,
+    pub(super) ref_order: Vec<RefNode>,
 }
 
 impl LegacyEngine<'_> {
@@ -126,6 +128,12 @@ impl LegacyEngine<'_> {
         };
         let (body, dialogs, stats) = capture.convert(tracked, &doc);
         self.version += 1;
+        let mut non_elements = HashSet::new();
+        non_element_ids(&body, &capture.tokens, &mut non_elements);
+        non_element_ids(&dialogs, &capture.tokens, &mut non_elements);
+        self.non_elements.insert(tab.clone(), non_elements);
+        self.identities
+            .insert(tab.clone(), identities(&capture.ref_order));
         self.tokens.insert(tab.clone(), capture.tokens);
         Ok(Look {
             model: PageModel {
@@ -183,6 +191,32 @@ impl LegacyEngine<'_> {
             }
         }
         loaders
+    }
+}
+
+pub(super) fn identities(ref_order: &[RefNode]) -> HashMap<NodeId, (String, Option<String>)> {
+    ref_order
+        .iter()
+        .map(|node| (node.id, (node.role.clone(), node.name.clone())))
+        .collect()
+}
+
+fn non_element_ids(
+    block: &Block,
+    tokens: &HashMap<NodeId, ElementToken>,
+    ids: &mut HashSet<NodeId>,
+) {
+    if !tokens.contains_key(&block.id) {
+        ids.insert(block.id);
+    }
+    for item in &block.items {
+        match item {
+            Item::Block(child) => non_element_ids(child, tokens, ids),
+            Item::Text { id, .. } | Item::Break { id } => {
+                ids.insert(*id);
+            }
+            Item::Control(_) => {}
+        }
     }
 }
 

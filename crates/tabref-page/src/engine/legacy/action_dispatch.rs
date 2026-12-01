@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use tabref_core::contract::legacy::{LegacyReadback, LegacyReport};
+use tabref_core::contract::legacy::{LegacyChecked, LegacyReadback, LegacyReport};
 use tabref_core::contract::{
     Action, ActionOutcome, ChangeSet, Coverage, Deadline, Delivery, NodeId, Readback, Refusal,
     Settle, SettleEnd, Since, TabId, Target,
@@ -9,10 +9,10 @@ use tabref_core::contract::{
 use tabref_core::{AppError, DeliverySemantics};
 
 use super::LegacyEngine;
-use super::actions::Resolved;
 use super::id::element_id;
 use super::queries::millis;
-use super::refusals::{refusal, target_kind, uncertain};
+use super::refusals::{delivery_after_input, id_error, refusal, target_kind};
+use super::resolve::Resolved;
 use crate::{
     LocateIntent, append_text, click_times, fill, hover, press_key, select_option, set_checked,
     upload_files, upload_input_files,
@@ -23,13 +23,15 @@ impl LegacyEngine<'_> {
         &mut self,
         target: &Resolved,
         action: Action,
+        report: &mut LegacyReport,
         deadline: Deadline,
     ) -> Result<Option<LegacyReadback>, AppError> {
         let page = &target.page;
         let token = &target.token;
         match action {
             Action::Click { count } => {
-                click_times(self.connection, page, token, u32::from(count), deadline)?;
+                let point = click_times(self.connection, page, token, u32::from(count), deadline)?;
+                report.point = Some((point.x, point.y));
                 Ok(None)
             }
             Action::Fill { text } => fill(self.connection, page, token, &text, deadline)
@@ -43,9 +45,15 @@ impl LegacyEngine<'_> {
                     .map(|result| Some(LegacyReadback::Select(result)))
             }
             Action::SetChecked(checked) => {
-                set_checked(self.connection, page, token, checked, deadline).map(|_| None)
+                let state = set_checked(self.connection, page, token, checked, deadline)?;
+                report.checked = Some(checked_report(state, false));
+                Ok(None)
             }
-            Action::Hover => hover(self.connection, page, token, deadline).map(|_| None),
+            Action::Hover => {
+                let point = hover(self.connection, page, token, deadline)?;
+                report.point = Some((point.x, point.y));
+                Ok(None)
+            }
             Action::Press { key, .. } => {
                 press_key(self.connection, page, &key, deadline).map(|_| None)
             }
@@ -62,6 +70,7 @@ impl LegacyEngine<'_> {
         deadline: Deadline,
     ) -> Result<ActionOutcome, Refusal> {
         let started = Instant::now();
+        let by_id = matches!(target, Target::Id(_));
         let (id, result) = match target {
             Target::Css(selector) => {
                 let page = self.attach(tab, deadline).map_err(refusal)?;
@@ -89,7 +98,7 @@ impl LegacyEngine<'_> {
             }
             _ => return Err(refusal(target_kind())),
         };
-        match result {
+        match result.map_err(|error| if by_id { id_error(error) } else { error }) {
             Ok(result) => Ok(standalone_outcome(
                 id,
                 self.version,
@@ -108,6 +117,13 @@ impl LegacyEngine<'_> {
     }
 }
 
+pub(super) fn checked_report(checked: bool, already: bool) -> LegacyChecked {
+    LegacyChecked {
+        state: if checked { "checked" } else { "unchecked" }.into(),
+        already,
+    }
+}
+
 #[allow(clippy::result_large_err)]
 pub(super) fn standalone_error(
     id: NodeId,
@@ -115,16 +131,11 @@ pub(super) fn standalone_error(
     started: Instant,
     error: AppError,
 ) -> Result<ActionOutcome, Refusal> {
-    if matches!(
-        error.disposition,
-        DeliverySemantics::NotDelivered | DeliverySemantics::Unknown
-    ) {
+    if error.disposition == DeliverySemantics::NotDelivered {
         return Err(refusal(error));
     }
     let mut outcome = standalone_outcome(id, version, started.elapsed(), false, (None, None));
-    if error.disposition != DeliverySemantics::DeliveredUnverified {
-        outcome.delivery = uncertain(&error);
-    }
+    outcome.delivery = delivery_after_input(&error);
     if let Some(report) = &mut outcome.legacy {
         report.error = Some(error);
     }
@@ -158,10 +169,8 @@ pub(super) fn standalone_outcome(
         events: Vec::new(),
         readback,
         legacy: Some(LegacyReport {
-            page: Default::default(),
-            settle: Default::default(),
             readback: legacy,
-            error: None,
+            ..LegacyReport::default()
         }),
     }
 }

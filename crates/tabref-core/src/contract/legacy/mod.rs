@@ -24,12 +24,32 @@ pub use settle_outcome::SettleOutcome;
 pub use text_change::TextChange;
 pub use upload_outcome::UploadOutcome;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LegacyReport {
-    pub page: PageChanges,
+    pub page: Option<PageChanges>,
     pub settle: SettleOutcome,
     pub readback: Option<LegacyReadback>,
     pub error: Option<AppError>,
+    pub url_before: String,
+    pub point: Option<(f64, f64)>,
+    pub checked: Option<LegacyChecked>,
+    pub scroll_head: Option<LegacyScrollHead>,
+    pub focus_background: bool,
+    pub known: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LegacyChecked {
+    pub state: String,
+    pub already: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LegacyScrollHead {
+    pub steps: u32,
+    pub found: bool,
+    pub capped: bool,
+    pub end_confirmed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
