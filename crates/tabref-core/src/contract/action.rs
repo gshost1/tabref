@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::AppError;
+
 use super::{
     Event, Locator, NodeId, RefusalCode, Settle, Since, UncertainCode, legacy::LegacyReport,
 };
@@ -44,6 +46,7 @@ pub struct Refusal {
     pub code: RefusalCode,
     pub details: Value,
     pub candidates: Vec<NodeId>,
+    pub legacy: Option<AppError>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -163,14 +163,18 @@ Action   = Click { count: u8 /* 1..=3 */ } | Fill { text } | Type { text } | App
          | Select { option: String } | SetChecked(bool) | Press { key, in_target: bool }
          | Focus | Hover | Scroll(ScrollTo) | Upload { files: Vec<PathBuf> }
 ScrollTo = Into(NodeId) | By { dx: f64, dy: f64 } | Until { text: String } | End
-Refusal  { code: RefusalCode, details: serde_json::Value, candidates: Vec<NodeId> }
+Refusal  { code: RefusalCode, details: serde_json::Value, candidates: Vec<NodeId>,
+           legacy: Option<AppError> }
 ActionOutcome { target: NodeId, delivery: Delivery, settle: Settle, changes: Since,
                 events: Vec<Event>, readback: Option<Readback>, legacy: Option<LegacyReport> }
 Delivery = Delivered { verified: bool } | Uncertain { code: UncertainCode, details: serde_json::Value }
 Readback = Field { value: Option<String> } | Selected { label, value }
          | Files { names: Vec<String>, via: String }
          | Scroll { moved_px: i32, at_end: bool, site: String } | Focus { focused: bool }
-LegacyReport { page: PageChanges, settle: SettleOutcome }   // contract::legacy, deleted in 0.4
+LegacyReport { page: PageChanges, settle: SettleOutcome, readback: Option<LegacyReadback>,
+               error: Option<AppError> }
+LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcome)
+               | Upload(UploadOutcome) | Scroll(ScrollOutcome) | Focus { kept: bool }
 ```
 
 - `Err(Refusal)` = nothing was sent. `RefusalCode` and `UncertainCode` are closed enums in core;
@@ -180,6 +184,11 @@ LegacyReport { page: PageChanges, settle: SettleOutcome }   // contract::legacy,
 - There is no NotDelivered inside an outcome: once input was sent, the result is `Ok` with
   `Delivered` or `Uncertain` (PR #118/#120 rule holds by type). A transport drop mid-settle returns
   `Uncertain` with the settle and changes seen so far.
+- LegacyEngine retains the original `AppError` in `Refusal.legacy` for a refusal and in
+  `LegacyReport.error` for an error after delivery. MirrorEngine leaves these fields `None`.
+  `AppError` uses the existing daemon wire shape. `LegacyReport`, `LegacyReadback`, and the
+  legacy readback outcome types live in `contract::legacy`; the legacy fields and types are
+  deleted in 0.4.
 - Stated so they can be tested [G-F8]: `changes.from` = version just before dispatch, `to` = version at
   settle end; `readback` is `Some` for Fill/Type/Append/Select/Upload/Scroll/Focus;
   `events` = events stamped in [dispatch start, settle end]; a removed `Target::Id` = `cdp_node_gone`.

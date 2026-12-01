@@ -53,6 +53,10 @@ pub trait Engine {
     ) -> Result<Look, AppError>;
     fn changes_since(&mut self, tab: &TabId, since: u64) -> Result<Since, AppError>;
     /// A transport failure before input was sent is a refusal.
+    #[allow(
+        clippy::result_large_err,
+        reason = "The contract preserves the original legacy AppError inline"
+    )]
     fn act(
         &mut self,
         tab: &TabId,

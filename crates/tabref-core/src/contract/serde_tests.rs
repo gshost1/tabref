@@ -3,7 +3,13 @@ use std::fmt::Debug;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
 
-use super::legacy::{LegacyReport, PageChanges, ReplacedRows, SettleOutcome, TextChange};
+use crate::{AppError, DeliverySemantics};
+
+use super::legacy::{
+    AppendOutcome, AssignedInput, FileInputVia, FillOutcome, LegacyReadback, LegacyReport,
+    PageChanges, ReplacedRows, ScrollOutcome, SelectOutcome, SettleOutcome, TextChange,
+    UploadOutcome,
+};
 use super::test_model::*;
 use super::*;
 
@@ -70,7 +76,81 @@ fn legacy_types_and_shared_inputs_round_trip() {
     };
     round_trip(page.clone());
     round_trip(settle.clone());
-    round_trip(LegacyReport { page, settle });
+    round_trip(LegacyReport {
+        page,
+        settle,
+        readback: None,
+        error: None,
+    });
+}
+
+#[test]
+fn legacy_readbacks_and_post_delivery_errors_round_trip() {
+    let assigned = AssignedInput {
+        input_type: "date".into(),
+        unchanged: false,
+    };
+    round_trip(assigned.clone());
+    let fill = FillOutcome {
+        observed: Some("2026-11-30".into()),
+        verified: true,
+        assigned: Some(assigned),
+        previous: None,
+    };
+    let append = AppendOutcome {
+        previous: "old".into(),
+        observed: "old+".into(),
+        verified: true,
+    };
+    let select = SelectOutcome {
+        value: "2".into(),
+        label: "Two".into(),
+        previous: Some("One".into()),
+    };
+    let upload = UploadOutcome {
+        files: vec!["a.txt".into()],
+        page_reports_requested_files: true,
+        input: "input#file".into(),
+        hidden: false,
+        via: FileInputVia::OnlyOnPage,
+    };
+    let scroll = ScrollOutcome {
+        moved: true,
+        first: Some("heading".into()),
+        ..Default::default()
+    };
+    for via in [
+        FileInputVia::Itself,
+        FileInputVia::Label,
+        FileInputVia::Nearest,
+        FileInputVia::OnlyOnPage,
+    ] {
+        round_trip(via);
+        assert_eq!(serde_json::to_value(via).unwrap(), via.as_str());
+    }
+    round_trip(fill.clone());
+    round_trip(append.clone());
+    round_trip(select.clone());
+    round_trip(upload.clone());
+    round_trip(scroll.clone());
+    let error = AppError::internal("lost connection after delivery")
+        .with_disposition(DeliverySemantics::delivered_unverified());
+    for readback in [
+        LegacyReadback::Fill(fill),
+        LegacyReadback::Append(append),
+        LegacyReadback::Select(select),
+        LegacyReadback::Upload(upload),
+        LegacyReadback::Scroll(scroll),
+        LegacyReadback::Focus { kept: true },
+    ] {
+        round_trip(readback.clone());
+        round_trip(LegacyReport {
+            page: PageChanges::default(),
+            settle: SettleOutcome::default(),
+            readback: Some(readback),
+            error: Some(error.clone()),
+        });
+    }
 }
 
 #[test]
@@ -151,6 +231,13 @@ fn actions_round_trip_and_codes_use_closed_wire_strings() {
         code: RefusalCode::LocateAmbiguous,
         details: json!({}),
         candidates: vec![NodeId(5)],
+        legacy: None,
+    });
+    round_trip(Refusal {
+        code: RefusalCode::StaleRef,
+        details: json!({}),
+        candidates: vec![],
+        legacy: Some(AppError::stale_ref("e1")),
     });
 
     for (code, wire) in [
