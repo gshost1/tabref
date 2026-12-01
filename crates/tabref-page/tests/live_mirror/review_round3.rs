@@ -6,7 +6,7 @@ use std::time::Duration;
 use super::*;
 
 #[test]
-fn recovers_shadows_attached_after_dom_content_loaded_before_next_pump() {
+fn flush_finds_shadows_attached_after_dom_content_loaded() {
     if !live() {
         return;
     }
@@ -73,11 +73,10 @@ fn recovers_shadows_attached_after_dom_content_loaded_before_next_pump() {
         .unwrap();
     assert_eq!(attached["result"]["value"], true);
 
-    let events = mirror.pump(&mut conn, deadline()).unwrap();
-    assert_coverage(&events, &page, "shadow_document_updated");
     mirror
         .flush(&mut conn, &page.target_id, deadline())
         .unwrap();
+    let events = mirror.pump(&mut conn, deadline()).unwrap();
     pump_until(&mut mirror, &mut conn, |new| {
         (added_text(&events, "dcl") || added_text(new, "dcl"))
             && (changed_text(&events, "dcl edit") || changed_text(new, "dcl edit"))
@@ -85,7 +84,7 @@ fn recovers_shadows_attached_after_dom_content_loaded_before_next_pump() {
 }
 
 #[test]
-fn legacy_depth_zero_get_document_reports_coverage_and_recovers_plain_shadow() {
+fn legacy_dom_commands_do_not_interrupt_mirror() {
     if !live() {
         return;
     }
@@ -101,6 +100,7 @@ fn legacy_depth_zero_get_document_reports_coverage_and_recovers_plain_shadow() {
         .dump(&mut conn, &page.target_id, None, deadline())
         .unwrap();
     let closed = element(&dump, "closed");
+    mirror.pump(&mut conn, deadline()).unwrap();
     conn.call(
         "DOM.getDocument",
         json!({"depth":0}),
@@ -108,6 +108,9 @@ fn legacy_depth_zero_get_document_reports_coverage_and_recovers_plain_shadow() {
         deadline(),
     )
     .unwrap();
+    conn.call("DOM.disable", json!({}), Some(&page.session_id), deadline())
+        .unwrap();
+    assert!(mirror.pump(&mut conn, deadline()).unwrap().is_empty());
     eval(
         &mut conn,
         &page.session_id,
@@ -116,37 +119,32 @@ fn legacy_depth_zero_get_document_reports_coverage_and_recovers_plain_shadow() {
         document.querySelector('#closed').attachShadow({mode:'closed'}).textContent = 'private';
     "#,
     );
-    let events = mirror.pump(&mut conn, deadline()).unwrap();
-    assert_coverage(&events, &page, "shadow_binding_invalidated");
-    assert!(events.iter().any(|event| matches!(&event.kind, MirrorEventKind::Opaque { ids, .. } if ids.contains(&closed))), "{events:?}");
     mirror
         .flush(&mut conn, &page.target_id, deadline())
         .unwrap();
-    if !added_text(&events, "after legacy read") {
-        pump_until(&mut mirror, &mut conn, |events| {
-            added_text(events, "after legacy read")
-        });
-    }
+    let events = mirror.pump(&mut conn, deadline()).unwrap();
+    assert!(added_text(&events, "after legacy read"), "{events:?}");
+    assert_eq!(
+        mirror
+            .dump(&mut conn, &page.target_id, None, deadline())
+            .unwrap()
+            .opaque,
+        [closed]
+    );
     eval(
         &mut conn,
         &page.session_id,
         r#"
         h.shadowRoot.firstChild.firstChild.data = 'legacy edit';
-        later.attachShadow({mode:'open'}).textContent = 'post-recovery shadow';
+        later.attachShadow({mode:'open'}).textContent = 'another shadow';
     "#,
     );
-    pump_until(&mut mirror, &mut conn, |events| {
-        changed_text(events, "legacy edit") && added_text(events, "post-recovery shadow")
-    });
-}
-
-fn assert_coverage(events: &[MirrorEvent], page: &PageSession, reason: &str) {
+    mirror
+        .flush(&mut conn, &page.target_id, deadline())
+        .unwrap();
+    let events = mirror.pump(&mut conn, deadline()).unwrap();
     assert!(
-        events.iter().any(|event| {
-            event.frame_id == page.target_id
-                && matches!(&event.kind,
-            MirrorEventKind::ShadowCoverage(resync) if resync.reason == reason)
-        }),
+        changed_text(&events, "legacy edit") && added_text(&events, "another shadow"),
         "{events:?}"
     );
 }

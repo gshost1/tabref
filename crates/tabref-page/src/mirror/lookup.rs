@@ -193,25 +193,6 @@ impl FrameWorld {
         backend_node_id: i64,
         deadline: Deadline,
     ) -> Result<Option<NodeId>, AppError> {
-        self.identify_backend(conn, backend_node_id, "idOf", deadline)
-    }
-
-    pub(super) fn shadow_host_id(
-        &self,
-        conn: &mut CdpConnection,
-        backend_node_id: i64,
-        deadline: Deadline,
-    ) -> Result<Option<NodeId>, AppError> {
-        self.identify_backend(conn, backend_node_id, "shadowHostId", deadline)
-    }
-
-    fn identify_backend(
-        &self,
-        conn: &mut CdpConnection,
-        backend_node_id: i64,
-        method: &str,
-        deadline: Deadline,
-    ) -> Result<Option<NodeId>, AppError> {
         let resolved = self.call(
             conn,
             "DOM.resolveNode",
@@ -228,7 +209,7 @@ impl FrameWorld {
             "Runtime.callFunctionOn",
             json!({
                 "objectId": object,
-                "functionDeclaration": format!("function() {{ return {OBSERVER}.{method}(this); }}"),
+                "functionDeclaration": format!("function() {{ return {OBSERVER}.idOf(this); }}"),
                 "returnByValue": true
             }),
             deadline,

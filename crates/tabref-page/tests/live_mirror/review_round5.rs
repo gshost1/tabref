@@ -64,7 +64,7 @@ fn deferred_deepening_of_an_added_section_does_not_crash_the_tab() {
     }
     let (_chrome, mut conn, page) = open_fixture("<main></main>");
     let mut mirror = observer(&mut conn, &page);
-    let dump = mirror
+    mirror
         .dump(&mut conn, &page.target_id, None, deadline())
         .unwrap();
     mirror.pump(&mut conn, deadline()).unwrap();
@@ -84,9 +84,14 @@ fn deferred_deepening_of_an_added_section_does_not_crash_the_tab() {
             json!(deep_html(160))
         ),
     );
-    let events = mirror.pump(&mut conn, deadline()).unwrap();
+    mirror.pump(&mut conn, deadline()).unwrap();
+    let dump = mirror
+        .dump(&mut conn, &page.target_id, None, deadline())
+        .unwrap();
     assert!(
-        events
+        mirror
+            .pump(&mut conn, deadline())
+            .unwrap()
             .iter()
             .any(|event| covered(event, &page.target_id, &dump.doc))
     );
@@ -106,7 +111,7 @@ fn newly_loaded_deep_same_process_iframe_does_not_crash_the_tab() {
     }
     let (_chrome, mut conn, page) = open_fixture("<main></main>");
     let mut mirror = observer(&mut conn, &page);
-    let dump = mirror
+    mirror
         .dump(&mut conn, &page.target_id, None, deadline())
         .unwrap();
     mirror.pump(&mut conn, deadline()).unwrap();
@@ -126,12 +131,7 @@ fn newly_loaded_deep_same_process_iframe_does_not_crash_the_tab() {
         )
         .unwrap();
     assert_eq!(loaded["result"]["value"], true, "{loaded}");
-    let events = mirror.pump(&mut conn, deadline()).unwrap();
-    assert!(
-        events
-            .iter()
-            .any(|event| covered(event, &page.target_id, &dump.doc))
-    );
+    mirror.pump(&mut conn, deadline()).unwrap();
     let child = same_process_frame(&mirror, &page);
     let dump = mirror.dump(&mut conn, &child, None, deadline()).unwrap();
     assert!(

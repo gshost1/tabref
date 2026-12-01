@@ -48,7 +48,6 @@ impl Mirror {
                     Some(session),
                     deadline,
                 ));
-                record(conn.call("DOM.disable", json!({}), Some(session), deadline));
             }
             self.refresh_cleanup_worlds(conn);
             for world in self.frames().filter(|world| world.session_id == session) {

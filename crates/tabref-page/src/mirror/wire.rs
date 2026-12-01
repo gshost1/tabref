@@ -17,7 +17,6 @@ pub enum MirrorEventKind {
     Batch(Batch),
     Resync(Resync),
     ShadowCoverage(Resync),
-    Opaque { doc: String, ids: Vec<NodeId> },
     FrameGone,
 }
 

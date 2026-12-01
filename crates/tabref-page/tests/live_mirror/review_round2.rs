@@ -22,7 +22,7 @@ fn added_text(event: &MirrorEvent, text: &str) -> bool {
 }
 
 #[test]
-fn mirror_dom_flood_leaves_the_legacy_event_buffer_intact() {
+fn mirror_mutation_flood_leaves_the_legacy_event_buffer_intact() {
     if !live() {
         return;
     }
@@ -61,54 +61,6 @@ fn mirror_dom_flood_leaves_the_legacy_event_buffer_intact() {
                 |record| matches!(record, Record::Attr { name, .. } if name == "data-count")
             ))
     );
-}
-
-#[test]
-fn dump_after_shadow_coverage_binds_skipped_descendants() {
-    if !live() {
-        return;
-    }
-    let (_chrome, mut conn, page, mut mirror) = fixture("<main></main>");
-    mirror
-        .dump(&mut conn, &page.target_id, None, deadline())
-        .unwrap();
-    eval(
-        &mut conn,
-        &page.session_id,
-        r#"
-        const section = document.createElement('section');
-        for (let i = 0; i < 40; ++i) {
-            const div = document.createElement('div');
-            div.id = 'd' + i;
-            section.append(div);
-        }
-        document.querySelector('main').append(section);
-    "#,
-    );
-    mirror
-        .flush(&mut conn, &page.target_id, deadline())
-        .unwrap();
-    let events = mirror.pump(&mut conn, deadline()).unwrap();
-    assert!(
-        events.iter().any(
-            |event| matches!(&event.kind, MirrorEventKind::ShadowCoverage(r)
-        if r.reason == "shadow_subtree_coverage")
-        ),
-        "{events:?}"
-    );
-    mirror
-        .dump(&mut conn, &page.target_id, None, deadline())
-        .unwrap();
-    eval(
-        &mut conn,
-        &page.session_id,
-        "document.querySelector('#d7').attachShadow({mode:'open'}).textContent='after recovery';",
-    );
-    pump_until(&mut mirror, &mut conn, |events| {
-        events
-            .iter()
-            .any(|event| added_text(event, "after recovery"))
-    });
 }
 
 #[test]
@@ -247,6 +199,9 @@ fn opaque_capture_watch_preserves_plain_shadow_tracking() {
         &page.session_id,
         "document.querySelector('#host').attachShadow({mode:'open'}).textContent='after capture watch';",
     );
+    mirror
+        .flush(&mut conn, &page.target_id, deadline())
+        .unwrap();
     pump_until(&mut mirror, &mut conn, |events| {
         events
             .iter()

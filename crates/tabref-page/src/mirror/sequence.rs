@@ -6,10 +6,6 @@ pub(super) struct Sequence {
 }
 
 impl Sequence {
-    pub(super) fn document(&self) -> Option<&str> {
-        self.last.as_ref().map(|(doc, _)| doc.as_str())
-    }
-
     pub(super) fn accept(&mut self, message: Message) -> MirrorEventKind {
         let (doc, seq, version) = match &message {
             Message::Hello(msg) => (&msg.doc, msg.seq, Some(msg.v)),

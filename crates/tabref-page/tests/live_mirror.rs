@@ -347,13 +347,7 @@ fn reports_closed_hosts_and_late_open_roots_without_observing_closed_children() 
         .dump(&mut connection, &page.target_id, None, deadline())
         .unwrap();
     let added = element(&next, "added");
-    for expected in [closed, added] {
-        assert!(
-            events.iter().any(|event| matches!(&event.kind,
-            MirrorEventKind::Opaque { ids, .. } if ids.contains(&expected))),
-            "{events:?}"
-        );
-    }
+    assert_eq!(next.opaque, [closed, added]);
     assert!(events.iter().any(|event| has_record(event, |record| matches!(record,
         Record::Children { added, .. } if added.iter().any(|tree| tree.nodes.iter().any(|node| node.text.as_deref() == Some("late")))))));
 }

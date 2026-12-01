@@ -38,7 +38,7 @@ impl CdpConnection {
         text: &str,
         deadline: Deadline,
     ) -> Result<Option<CdpEvent>, AppError> {
-        if text.len() >= RAW_SCAN_MIN && self.route_large_frame(text) {
+        if text.len() >= RAW_SCAN_MIN && self.settle_raw(text) {
             return Ok(None);
         }
         match Incoming::parse(text) {
@@ -66,7 +66,7 @@ impl CdpConnection {
                 Ok(None)
             }
             Some(Incoming::UnreadableReply { id }) => {
-                if self.route_large_frame(text) {
+                if text.len() < RAW_SCAN_MIN && self.settle_raw(text) {
                     return Ok(None);
                 }
                 if self.replies.take_late_script_session(id).is_some() {
@@ -84,14 +84,6 @@ impl CdpConnection {
                     }
                     bindings.route_lifecycle(&event);
                 }
-                if event.method.starts_with("DOM.")
-                    && event
-                        .session_id
-                        .as_deref()
-                        .is_some_and(|session| self.has_binding_session(session))
-                {
-                    return Ok(None);
-                }
                 self.note_child_tab(&event);
                 self.answer_dialog(&mut event, deadline)?;
                 if event.method == DETACHED {
@@ -101,12 +93,6 @@ impl CdpConnection {
                     }
                 }
                 Ok(Some(event))
-            }
-            Some(Incoming::UnreadableDomEvent(event)) => {
-                if let Some(bindings) = self.bindings.as_deref_mut() {
-                    bindings.route_lifecycle(&event);
-                }
-                Ok(None)
             }
             Some(Incoming::Unrecognized) => Ok(None),
             None => Err(transport_failed("receive", "unparseable DevTools frame")),
@@ -138,19 +124,11 @@ impl CdpConnection {
         }
     }
 
-    /// Handle raw replies and discard a mirror's bulk child notifications
-    /// without constructing their full JSON trees.
-    fn route_large_frame(&mut self, text: &str) -> bool {
+    fn settle_raw(&mut self, text: &str) -> bool {
         let Ok(envelope) = serde_json::from_str::<FrameEnvelope>(text) else {
             return false;
         };
-        let Some(id) = envelope.id else {
-            return envelope.method.as_deref() == Some("DOM.setChildNodes")
-                && envelope
-                    .session_id
-                    .as_deref()
-                    .is_some_and(|session| self.has_binding_session(session));
-        };
+        let Some(id) = envelope.id else { return false };
         let Some(waiter) = self.replies.waiter(id).filter(|waiter| waiter.raw) else {
             return false;
         };

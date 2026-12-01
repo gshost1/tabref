@@ -43,7 +43,6 @@ impl Injection {
             &[
                 ("Page.enable", json!({})),
                 ("Runtime.enable", json!({})),
-                ("DOM.enable", json!({})),
                 (
                     "Runtime.addBinding",
                     json!({ "name": self.binding, "executionContextName": self.world }),

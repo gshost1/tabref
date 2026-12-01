@@ -4,9 +4,7 @@ use tabref_core::AppError;
 
 #[derive(Default)]
 pub(super) struct Pierced {
-    pub(super) open: Vec<i64>,
     pub(super) closed: Vec<i64>,
-    pub(super) incomplete: bool,
     pub(super) truncated: bool,
 }
 
@@ -33,7 +31,6 @@ struct Node {
     visible: bool,
     child_count: usize,
     children_seen: usize,
-    foreign: bool,
 }
 
 #[derive(Default)]
@@ -42,15 +39,15 @@ struct Scan {
     stack: Vec<(Scope, bool)>,
 }
 
-pub(super) fn pierced_reply(reply: Value, document: bool) -> Result<Pierced, AppError> {
+pub(super) fn pierced_reply(reply: Value) -> Result<Pierced, AppError> {
     reply
         .as_str()
-        .and_then(|text| Scan::read(text, document))
+        .and_then(Scan::read)
         .ok_or_else(|| AppError::internal("Unreadable pierced DOM reply"))
 }
 
 impl Scan {
-    fn read(mut text: &str, document: bool) -> Option<Pierced> {
+    fn read(mut text: &str) -> Option<Pierced> {
         let mut scan = Self::default();
         scan.enter_object(&mut text, Object::Envelope)?;
         while let Some((scope, first)) = scan.stack.pop() {
@@ -71,7 +68,7 @@ impl Scan {
                     if !take(&mut text, ':') {
                         return None;
                     }
-                    scan.field(&mut text, object, &key, document)?;
+                    scan.field(&mut text, object, &key)?;
                 }
                 Scope::List { host, shadow } => {
                     if !shadow {
@@ -81,13 +78,10 @@ impl Scan {
                 }
             }
         }
-        if !text.trim().is_empty()
-            || scan.nodes.is_empty()
-            || (document && scan.nodes[0].node_type != Some(9))
-        {
+        if !text.trim().is_empty() || scan.nodes.is_empty() || scan.nodes[0].node_type != Some(9) {
             return None;
         }
-        Some(scan.hosts())
+        scan.hosts()
     }
 
     fn enter_object(&mut self, text: &mut &str, object: Object) -> Option<()> {
@@ -103,18 +97,15 @@ impl Scan {
         self.nodes.push(Node {
             parent,
             shadow,
-            foreign: parent.is_some_and(|parent| self.nodes[parent].foreign),
             ..Node::default()
         });
         self.enter_object(text, Object::Node(index))
     }
 
-    fn field(&mut self, text: &mut &str, object: Object, key: &str, document: bool) -> Option<()> {
+    fn field(&mut self, text: &mut &str, object: Object, key: &str) -> Option<()> {
         match (object, key) {
             (Object::Envelope, "result") => self.enter_object(text, Object::Result)?,
-            (Object::Result, "root" | "node")
-                if key == if document { "root" } else { "node" } && self.nodes.is_empty() =>
-            {
+            (Object::Result, "node") if self.nodes.is_empty() => {
                 self.enter_node(text, None, false)?;
             }
             (Object::Node(host), "children" | "shadowRoots") => {
@@ -129,11 +120,6 @@ impl Scan {
                     true,
                 ));
             }
-            (Object::Node(host), "contentDocument") => {
-                let index = self.nodes.len();
-                self.enter_node(text, Some(host), false)?;
-                self.nodes[index].foreign |= !document;
-            }
             (Object::Node(index), "backendNodeId") => self.nodes[index].backend = Some(read(text)?),
             (Object::Node(index), "nodeType") => self.nodes[index].node_type = Some(read(text)?),
             (Object::Node(index), "childNodeCount") => self.nodes[index].child_count = read(text)?,
@@ -145,7 +131,7 @@ impl Scan {
         Some(())
     }
 
-    fn hosts(&mut self) -> Pierced {
+    fn hosts(&mut self) -> Option<Pierced> {
         let mut hosts = Pierced::default();
         for index in 0..self.nodes.len() {
             let node = &self.nodes[index];
@@ -161,22 +147,14 @@ impl Scan {
                 self.nodes[index].visible = visible;
                 continue;
             }
-            if node.foreign {
-                self.nodes[index].visible = node.kind.as_deref() == Some("open");
-                continue;
-            }
-            let backend = parent.and_then(|host| host.backend);
-            match (node.kind.as_deref(), backend) {
-                (Some("open"), Some(backend)) => {
-                    hosts.open.push(backend);
-                    self.nodes[index].visible = true;
-                }
-                (Some("closed"), Some(backend)) => hosts.closed.push(backend),
-                (Some("user-agent"), _) => {}
-                _ => hosts.incomplete = true,
+            match node.kind.as_deref() {
+                Some("open") => self.nodes[index].visible = true,
+                Some("closed") => hosts.closed.push(parent?.backend?),
+                Some("user-agent") => {}
+                _ => return None,
             }
         }
-        hosts
+        Some(hosts)
     }
 }
 
@@ -203,24 +181,22 @@ mod tests {
 
     #[test]
     fn scans_deep_pierced_nodes_even_when_host_fields_follow_children() {
-        let mut body = String::from(r#"{"id":1,"result":{"root":{"nodeType":9,"children":["#);
+        let mut body = String::from(r#"{"id":1,"result":{"node":{"nodeType":9,"children":["#);
         body.push_str(&r#"{"children":["#.repeat(300));
         body.push_str(r#"{"shadowRoots":[{"shadowRootType":"open","children":[{"backendNodeId":10,"shadowRoots":[{"shadowRootType":"closed","children":[{"backendNodeId":999,"shadowRoots":[{"shadowRootType":"open"}]}]}]}]}],"backendNodeId":9}"#);
         body.push_str(&"]}".repeat(300));
         body.push_str("]}}}");
-        let result = pierced_reply(Value::String(body), true).unwrap();
-        assert_eq!(result.open, [9]);
+        let result = pierced_reply(Value::String(body)).unwrap();
         assert_eq!(result.closed, [10]);
-        assert!(!result.incomplete);
     }
 
     #[test]
     fn rejects_incomplete_json_or_a_missing_document_root() {
         for text in [
-            r#"{"result":{"root":{"nodeType":9}}"#,
-            r#"{"result":{"root":{"nodeType":1}}}"#,
+            r#"{"result":{"node":{"nodeType":9}}"#,
+            r#"{"result":{"node":{"nodeType":1}}}"#,
         ] {
-            assert!(pierced_reply(Value::String(text.into()), true).is_err());
+            assert!(pierced_reply(Value::String(text.into())).is_err());
         }
     }
 
@@ -228,12 +204,12 @@ mod tests {
     fn reports_unreturned_children_in_open_trees_but_not_closed_roots() {
         let reply = |kind| {
             Value::String(format!(
-                r#"{{"result":{{"node":{{"backendNodeId":9,
+                r#"{{"result":{{"node":{{"nodeType":9,"backendNodeId":9,
                 "childNodeCount":1,"children":[{{"nodeType":3}}],
                 "shadowRoots":[{{"shadowRootType":"{kind}","childNodeCount":1}}]}}}}}}"#
             ))
         };
-        assert!(pierced_reply(reply("open"), false).unwrap().truncated);
-        assert!(!pierced_reply(reply("closed"), false).unwrap().truncated);
+        assert!(pierced_reply(reply("open")).unwrap().truncated);
+        assert!(!pierced_reply(reply("closed")).unwrap().truncated);
     }
 }

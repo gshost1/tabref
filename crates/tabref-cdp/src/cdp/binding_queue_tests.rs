@@ -12,61 +12,6 @@ fn binding(name: &str, payload: &str) -> Value {
 }
 
 #[test]
-fn dom_reset_sends_notify_only_the_watched_session_before_the_reply() {
-    let methods = [
-        "DOM.getDocument",
-        "DOM.getFlattenedDocument",
-        "DOM.disable",
-        "DOM.enable",
-    ];
-    let transport = methods
-        .into_iter()
-        .fold(ScriptedTransport::new(), |transport, method| {
-            transport
-                .expect(method, json!({}))
-                .expect(method, json!({}))
-        });
-    let mut connection = CdpConnection::new(transport.boxed());
-    connection.watch_binding_sessions("mirror", "S", "world");
-    let deadline = Deadline::after(1_000).unwrap();
-    for method in methods {
-        let id = connection
-            .send(method, json!({}), Some("S"), deadline)
-            .unwrap();
-        assert!(matches!(
-            connection.take_binding_events("mirror").as_slice(),
-            [BindingEvent::Lifecycle(event)] if event.method == "DOM.bindingInvalidated"
-                && event.session_id.as_deref() == Some("S") && event.params["method"] == method
-        ));
-        connection.reply(id, deadline).unwrap();
-        connection
-            .call(method, json!({}), Some("other"), deadline)
-            .unwrap();
-        assert!(connection.take_binding_events("mirror").is_empty());
-    }
-}
-
-#[test]
-fn already_enabled_dom_does_not_notify_until_disabled() {
-    let transport = ScriptedTransport::new()
-        .expect("DOM.enable", json!({}))
-        .expect("DOM.enable", json!({}))
-        .expect("DOM.disable", json!({}))
-        .expect("DOM.enable", json!({}));
-    let mut conn = CdpConnection::new(transport.boxed());
-    conn.watch_binding_sessions("mirror", "S", "world");
-    let deadline = Deadline::after(1_000).unwrap();
-    let mut call = |method| {
-        conn.call(method, json!({}), Some("S"), deadline).unwrap();
-        conn.take_binding_events("mirror")
-    };
-    assert_eq!(call("DOM.enable").len(), 1);
-    assert!(call("DOM.enable").is_empty());
-    assert_eq!(call("DOM.disable").len(), 1);
-    assert_eq!(call("DOM.enable").len(), 1);
-}
-
-#[test]
 fn only_registered_bindings_survive_legacy_buffer_consumption_and_eviction() {
     let transport = ScriptedTransport::new()
         .expect_with_events(
@@ -156,34 +101,7 @@ fn watched_lifecycle_preserves_wire_order_and_leaves_legacy_events_available() {
 }
 
 #[test]
-fn watched_dom_flood_does_not_evict_a_dialog_or_other_sessions_events() {
-    let dom = |method, session| json!({"method":method,"sessionId":session,"params":{}});
-    let mut transport = ScriptedTransport::new()
-        .push_inbound(dom("Page.javascriptDialogOpening", "S"))
-        .push_inbound(dom("DOM.attributeModified", "other"))
-        .push_inbound(dom("DOM.shadowRootPushed", "S"));
-    for _ in 0..3_000 {
-        transport = transport.push_inbound(dom("DOM.attributeModified", "S"));
-    }
-    let mut connection = CdpConnection::new(transport.boxed());
-    connection.set_answer_dialogs(false);
-    connection.watch_binding_sessions("mirror", "S", "world");
-    connection
-        .poll_pending(Deadline::after(1_000).unwrap())
-        .unwrap();
-    assert_eq!(connection.dropped_event_count(), 0);
-    let events = connection.take_events();
-    assert_eq!(events.len(), 2);
-    assert_eq!(events[0].method, "Page.javascriptDialogOpening");
-    assert_eq!(events[1].session_id.as_deref(), Some("other"));
-    assert!(
-        matches!(connection.take_binding_events("mirror").as_slice(),
-        [BindingEvent::Lifecycle(event)] if event.method == "DOM.shadowRootPushed")
-    );
-}
-
-#[test]
-fn large_child_node_notifications_remain_available_on_unwatched_sessions() {
+fn large_child_node_notifications_remain_available_in_the_legacy_buffer() {
     let event = |session| {
         json!({
             "method":"DOM.setChildNodes", "sessionId":session,
@@ -199,8 +117,16 @@ fn large_child_node_notifications_remain_available_on_unwatched_sessions() {
         .poll_pending(Deadline::after(1_000).unwrap())
         .unwrap();
     let events = connection.take_events();
-    assert!(matches!(events.as_slice(), [event]
-        if event.session_id.as_deref() == Some("other")
-            && event.params["nodes"][0]["nodeValue"].as_str().unwrap().len() == 70_000));
+    assert_eq!(events.len(), 2);
+    for (event, session) in events.iter().zip(["S", "other"]) {
+        assert_eq!(event.session_id.as_deref(), Some(session));
+        assert_eq!(
+            event.params["nodes"][0]["nodeValue"]
+                .as_str()
+                .unwrap()
+                .len(),
+            70_000
+        );
+    }
     assert!(connection.take_binding_events("mirror").is_empty());
 }

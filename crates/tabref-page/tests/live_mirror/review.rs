@@ -15,20 +15,20 @@ fn open_fixture(html: &str) -> (impl Drop, CdpConnection, PageSession) {
 }
 
 #[test]
-fn deep_documents_track_plain_shadows_without_idle_coverage_retries() {
+fn flush_discovers_plain_shadow_attachments_at_any_depth_once() {
     if !live() {
         return;
     }
     let port = serve(&[("/", "<main></main>")]);
     let chrome = launch();
     let mut conn = connect_to(&chrome);
-    for depth in [80, 300] {
+    for depth in [0, 100, 300] {
         let page = open_tab(&mut conn, &format!("http://127.0.0.1:{port}/"));
         eval(
             &mut conn,
             &page.session_id,
             &format!(
-                "let host = document.querySelector('main'); for (let i = 0; i < {depth}; ++i) {{ host = host.appendChild(document.createElement('div')); if (i === 49) host.id = 'tracked'; }}"
+                "let host = document.body; for (let i = 0; i <= {depth}; ++i) host = host.appendChild(document.createElement('div')); host.id = 'tracked';"
             ),
         );
         let mut mirror = observer(&mut conn, &page);
@@ -36,29 +36,28 @@ fn deep_documents_track_plain_shadows_without_idle_coverage_retries() {
             .dump(&mut conn, &page.target_id, None, deadline())
             .unwrap();
         let deep = element(&dump, "tracked");
-        let events = mirror.pump(&mut conn, deadline()).unwrap();
-        assert!(events.iter().any(|event| matches!(&event.kind,
-            MirrorEventKind::ShadowCoverage(r) if r.reason == "shadow_subtree_coverage")));
-        for _ in 0..8 {
-            let events = mirror.pump(&mut conn, deadline()).unwrap();
-            assert!(
-                !events
-                    .iter()
-                    .any(|event| matches!(event.kind, MirrorEventKind::ShadowCoverage(_))),
-                "depth {depth}: {events:?}"
-            );
-        }
-        eval(
-            &mut conn,
-            &page.session_id,
-            "document.querySelector('#tracked').attachShadow({mode:'open'}).textContent='deep shadow';",
-        );
-        pump_until(&mut mirror, &mut conn, |events| {
-            events.iter().any(|event| {
-            has_record(event, |record| matches!(record, Record::Children { target, added, .. }
-                if *target == deep && added.iter().any(|tree| tree.nodes.iter().any(|node| node.text.as_deref() == Some("deep shadow")))))
-        })
-        });
+        mirror.pump(&mut conn, deadline()).unwrap();
+        eval(&mut conn, &page.session_id,
+            "const root = document.querySelector('#tracked').attachShadow({mode:'open'});
+             root.textContent='deep shadow';
+             root.appendChild(document.createElement('div')).attachShadow({mode:'open'}).textContent='nested';");
+        let attachments = |events: &[MirrorEvent]| {
+            events.iter().flat_map(|event| match &event.kind {
+            MirrorEventKind::Batch(batch) => batch.records.as_slice(),
+            _ => &[],
+        }).filter(|record| matches!(record, Record::Children { target, added, .. }
+            if *target == deep && added.iter().any(|tree| tree.nodes.iter().any(|node| node.text.as_deref() == Some("deep shadow")))
+                && added.iter().any(|tree| tree.nodes.iter().any(|node| node.text.as_deref() == Some("nested"))))).count()
+        };
+        assert!(mirror.pump(&mut conn, deadline()).unwrap().is_empty());
+        mirror
+            .flush(&mut conn, &page.target_id, deadline())
+            .unwrap();
+        assert_eq!(attachments(&mirror.pump(&mut conn, deadline()).unwrap()), 1);
+        mirror
+            .flush(&mut conn, &page.target_id, deadline())
+            .unwrap();
+        assert!(mirror.pump(&mut conn, deadline()).unwrap().is_empty());
     }
 }
 
@@ -162,10 +161,20 @@ fn plain_late_shadow_and_delayed_custom_definition_and_reinsertion() {
         document.querySelector('#closed').attachShadow({mode:'closed'}).textContent='hidden';
     "#,
     );
-    pump_until(&mut mirror, &mut conn, |events| {
-        includes(events, "plain")
-        && events.iter().any(|event| matches!(&event.kind, MirrorEventKind::Opaque { ids, .. } if ids.contains(&closed)))
-    });
+    mirror
+        .flush(&mut conn, &page.target_id, deadline())
+        .unwrap();
+    assert!(includes(
+        &mirror.pump(&mut conn, deadline()).unwrap(),
+        "plain"
+    ));
+    assert_eq!(
+        mirror
+            .dump(&mut conn, &page.target_id, None, deadline())
+            .unwrap()
+            .opaque,
+        [closed]
+    );
     eval(
         &mut conn,
         &page.session_id,

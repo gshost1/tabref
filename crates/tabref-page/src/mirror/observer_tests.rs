@@ -84,10 +84,7 @@ fn child_install_error_preserves_later_lifecycle_and_calls() {
         .push_inbound(call(None, 4, hello("four")))
         .expect_error("Page.enable", -32601, "child enable failed")
         .expect("Runtime.enable", json!({}))
-        .expect("DOM.enable", json!({}))
-        .expect_error("Runtime.addBinding", -32601, "later reply also failed")
-        .expect("DOM.enable", json!({}))
-        .expect("DOM.getDocument", json!({"root":{"nodeType":9}}));
+        .expect_error("Runtime.addBinding", -32601, "later reply also failed");
     let mut conn = CdpConnection::new(transport.boxed());
     conn.watch_binding_sessions(mirror.binding_name(), "root", mirror.world_name());
     let deadline = Deadline::after(1_000).unwrap();
@@ -115,79 +112,16 @@ fn child_install_error_preserves_later_lifecycle_and_calls() {
 }
 
 #[test]
-fn unreadable_track_reply_signals_once_and_waits_for_a_real_invalidation() {
+fn failed_dumps_signal_each_frame_on_each_call() {
     let mut mirror = Mirror::new();
-    let world = FrameWorld {
-        session_id: "S".into(),
-        frame_id: "F".into(),
-        context_id: 1,
-    };
-    mirror.frames.insert(world.frame_id.clone(), world);
-    let transport = ScriptedTransport::new()
-        .push_inbound(json!({"method":"DOM.documentUpdated", "sessionId":"S"}))
-        .expect("DOM.enable", json!({}))
-        .expect("DOM.getDocument", json!({}))
-        .expect("DOM.getDocument", json!({}))
-        .expect("DOM.getDocument", json!({"root":{"nodeType":9}}));
-    let mut conn = CdpConnection::new(transport.boxed());
-    conn.watch_binding_sessions(mirror.binding_name(), "S", mirror.world_name());
-    let deadline = Deadline::after(1_000).unwrap();
-    let events = mirror.pump(&mut conn, deadline).unwrap();
-    assert_eq!(events.len(), 2, "{events:?}");
-    for (event, reason) in events
-        .iter()
-        .zip(["shadow_document_updated", "shadow_document_unreadable"])
-    {
-        assert_eq!(event.frame_id, "F");
-        assert!(matches!(&event.kind, MirrorEventKind::ShadowCoverage(r) if r.reason == reason));
-    }
-    assert!(mirror.pump(&mut conn, deadline).unwrap().is_empty());
-    assert!(mirror.shadow_retrack.is_empty());
-    conn.call("DOM.getDocument", json!({"depth":0}), Some("S"), deadline)
-        .unwrap();
-    let events = mirror.pump(&mut conn, deadline).unwrap();
-    assert!(matches!(events.as_slice(), [event] if
-        matches!(&event.kind, MirrorEventKind::ShadowCoverage(r) if r.reason == "shadow_binding_invalidated")));
-    assert!(!mirror.shadow_unreadable.contains("S"));
-}
-
-#[test]
-fn enable_before_any_context_tracks_without_emitting_empty_frame_coverage() {
-    let mut mirror = Mirror::new();
-    let transport = ScriptedTransport::new()
-        .expect("DOM.enable", json!({}))
-        .expect("DOM.getDocument", json!({"root":{"nodeType":9}}));
-    let mut conn = CdpConnection::new(transport.boxed());
-    conn.watch_binding_sessions(mirror.binding_name(), "S", mirror.world_name());
-    let deadline = Deadline::after(1_000).unwrap();
-    conn.call("DOM.enable", json!({}), Some("S"), deadline)
-        .unwrap();
-    assert!(mirror.pump(&mut conn, deadline).unwrap().is_empty());
-    assert!(mirror.shadow_retrack.is_empty());
-}
-
-#[test]
-fn failed_dumps_signal_each_frame_even_when_retrack_coverage_is_throttled() {
-    let mut mirror = Mirror::new();
-    mirror.report_unreadable_shadow_reply("S");
-    assert!(mirror.shadow_unreadable.is_empty());
     let worlds = ["main", "child"].map(|frame| FrameWorld {
         session_id: "S".to_owned(),
         frame_id: frame.to_owned(),
         context_id: 1,
     });
-    for world in &worlds {
-        mirror.frames.insert(world.frame_id.clone(), world.clone());
-    }
-    mirror.report_unreadable_shadow_reply("S");
-    assert!(mirror.shadow_unreadable.contains("S"));
-    assert_eq!(mirror.pending.len(), 2);
-    mirror.pending.clear();
     let transport = (0..4).fold(ScriptedTransport::new(), |transport, _| {
         transport
             .expect("Runtime.evaluate", json!({"result":{"objectId":"object"}}))
-            .expect("DOM.requestNode", json!({"nodeId":1}))
-            .expect("DOM.requestChildNodes", json!({}))
             .expect_error("DOM.describeNode", -32000, "unreadable")
             .expect("Runtime.releaseObject", json!({}))
     });
@@ -218,8 +152,6 @@ fn frame_context_replacement_and_remove_reset_document_state() {
     mirror.update_worlds(&context(1));
     for next in [Some(2), None] {
         mirror.sequences.entry("child".to_owned()).or_default();
-        mirror.report_unreadable_shadow_reply("S");
-        assert!(mirror.shadow_unreadable.contains("S"));
         if let Some(id) = next {
             mirror.update_worlds(&context(id));
         } else {
@@ -230,7 +162,6 @@ fn frame_context_replacement_and_remove_reset_document_state() {
             });
             mirror.update_worlds(&context(3));
         }
-        assert!(!mirror.shadow_unreadable.contains("S"));
         assert!(!mirror.sequences.contains_key("child"));
     }
 }

@@ -195,16 +195,6 @@ impl CdpConnection {
         session_id: Option<&str>,
         deadline: Deadline,
     ) -> Result<u64, AppError> {
-        self.send_request((method, params), session_id, deadline, true)
-    }
-
-    pub(super) fn send_request(
-        &mut self,
-        (method, params): (&str, Value),
-        session_id: Option<&str>,
-        deadline: Deadline,
-        notify_dom_reset: bool,
-    ) -> Result<u64, AppError> {
         self.health.check()?;
         if session_id.is_some_and(|session| self.ledger.is_detached(session)) {
             return Err(session_detached(method));
@@ -233,9 +223,6 @@ impl CdpConnection {
         if let Err(error) = self.send_text(&request.to_string(), deadline) {
             self.replies.abandon(id);
             return Err(error);
-        }
-        if notify_dom_reset {
-            self.note_dom_reset(method, session_id);
         }
         Ok(id)
     }

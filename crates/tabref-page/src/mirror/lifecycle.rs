@@ -11,20 +11,8 @@ impl Mirror {
         event: CdpEvent,
         deadline: Deadline,
     ) -> Result<(), AppError> {
-        let session = event.session_id.as_deref().unwrap_or_default();
         match event.method.as_str() {
             "Target.attachedToTarget" => self.install_child(conn, &event, deadline)?,
-            "DOM.documentUpdated" | "DOM.bindingInvalidated" => {
-                let reason = match event.method.as_str() {
-                    "DOM.documentUpdated" => "shadow_document_updated",
-                    _ => "shadow_binding_invalidated",
-                };
-                self.invalidate_shadow_tracking(session, reason);
-            }
-            "DOM.unreadable" => self.retrack_after_unreadable_dom_event(session),
-            "DOM.shadowRootPushed" | "DOM.shadowRootPopped" => {
-                self.on_shadow(conn, session, &event, deadline);
-            }
             _ => self.update_worlds(&event),
         }
         Ok(())
@@ -36,7 +24,6 @@ impl Mirror {
             "Target.detachedFromTarget" => {
                 if let Some(detached) = event.params["sessionId"].as_str() {
                     self.injection.scripts.remove(detached);
-                    self.clear_shadow_tracking(detached);
                     self.drop_session(detached);
                     let frames: Vec<_> = self
                         .seen_worlds
@@ -62,7 +49,7 @@ impl Mirror {
                     {
                         let old = old.clone();
                         self.drop_context(&old.session_id, old.context_id);
-                        self.reset_frame_document(&old.session_id, frame_id);
+                        self.reset_frame_document(frame_id);
                     }
                     self.contexts
                         .insert((session.to_owned(), context_id), frame_id.to_owned());
@@ -137,7 +124,6 @@ impl Mirror {
         });
         match result {
             Ok(()) => {
-                self.shadow_retrack.insert(session.to_owned());
                 conn.ready_binding_child(self.binding_name(), session);
             }
             Err(error) => {

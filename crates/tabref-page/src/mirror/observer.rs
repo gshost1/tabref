@@ -1,5 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::time::Duration;
+use std::collections::{BTreeMap, HashMap};
 
 use tabref_cdp::{BindingCall, BindingEvent, CdpConnection, PageSession};
 use tabref_core::{AppError, Deadline};
@@ -30,8 +29,6 @@ pub struct Mirror {
     baselines: HashMap<String, Baseline>,
     pending: Vec<MirrorEvent>,
     ready: Vec<MirrorEvent>,
-    shadow_retrack: BTreeSet<String>,
-    shadow_unreadable: BTreeSet<String>,
     root_session: Option<String>,
 }
 
@@ -43,7 +40,6 @@ impl Mirror {
     ) -> Result<Self, AppError> {
         let mut mirror = Self::new();
         mirror.root_session = Some(tab.session_id.clone());
-        mirror.shadow_retrack.insert(tab.session_id.clone());
         conn.watch_binding_sessions(mirror.binding_name(), &tab.session_id, mirror.world_name());
         let setup = mirror
             .injection
@@ -73,8 +69,6 @@ impl Mirror {
             baselines: HashMap::new(),
             pending: Vec::new(),
             ready: Vec::new(),
-            shadow_retrack: BTreeSet::new(),
-            shadow_unreadable: BTreeSet::new(),
             root_session: None,
         }
     }
@@ -100,48 +94,21 @@ impl Mirror {
         deadline: Deadline,
     ) -> Result<Vec<MirrorEvent>, AppError> {
         let mut first_error = conn.poll_pending(deadline).err();
-        let mut retracked = false;
-        let mut shadow_push_deadline = None;
-        let mut skipped_shadow_sessions = BTreeSet::new();
         loop {
             let events = conn.take_binding_events(self.binding_name());
             if events.is_empty() {
-                if !retracked {
-                    retracked = true;
-                    for session in std::mem::take(&mut self.shadow_retrack) {
-                        if conn.has_binding_session(&session) && !conn.is_session_detached(&session)
-                        {
-                            self.track_document(conn, &session, deadline);
-                        }
-                    }
-                    continue;
-                }
                 break;
             }
             for event in events {
                 match event {
                     BindingEvent::Call(call) => self.on_call(call),
                     BindingEvent::Lifecycle(event) => {
-                        let limit = if event.method == "DOM.shadowRootPushed" {
-                            let limit = *shadow_push_deadline
-                                .get_or_insert_with(|| deadline.capped(Duration::from_millis(50)));
-                            if limit.is_expired() {
-                                skipped_shadow_sessions.extend(event.session_id);
-                                continue;
-                            }
-                            limit
-                        } else {
-                            deadline
-                        };
-                        if let Err(error) = self.on_lifecycle(conn, event, limit) {
+                        if let Err(error) = self.on_lifecycle(conn, event, deadline) {
                             first_error.get_or_insert(error);
                         }
                     }
                 }
             }
-        }
-        for session in skipped_shadow_sessions {
-            self.report_shadow_coverage(&session, "shadow_push_budget");
         }
         if conn.take_binding_overflow(self.binding_name()) {
             for world in self.frames.values() {
@@ -157,10 +124,8 @@ impl Mirror {
         if let Some(error) = first_error {
             return Err(error);
         }
-        let mut events = std::mem::take(&mut self.pending);
-        self.report_added_opaque(conn, &mut events, deadline);
         let mut ready = std::mem::take(&mut self.ready);
-        ready.append(&mut events);
+        ready.append(&mut self.pending);
         Ok(ready)
     }
 
@@ -174,33 +139,6 @@ impl Mirror {
         self.pending.push(event);
     }
 
-    pub(super) fn invalidate_shadow_tracking(&mut self, session: &str, reason: &str) {
-        self.shadow_unreadable.remove(session);
-        self.report_shadow_coverage(session, reason);
-        self.shadow_retrack.insert(session.to_owned());
-    }
-
-    pub(super) fn report_unreadable_shadow_reply(&mut self, session: &str) {
-        if !self.shadow_unreadable.contains(session)
-            && self.frames().any(|world| world.session_id == session)
-        {
-            self.report_shadow_coverage(session, "shadow_document_unreadable");
-            self.shadow_unreadable.insert(session.to_owned());
-        }
-    }
-
-    pub(super) fn clear_shadow_tracking(&mut self, session: &str) {
-        self.shadow_retrack.remove(session);
-        self.shadow_unreadable.remove(session);
-    }
-
-    pub(super) fn retrack_after_unreadable_dom_event(&mut self, session: &str) {
-        self.report_shadow_coverage(session, "shadow_dom_event_unreadable");
-        if !self.shadow_unreadable.contains(session) {
-            self.shadow_retrack.insert(session.to_owned());
-        }
-    }
-
     pub(super) fn record_baseline(&mut self, frame: &str, dump: &Dump) {
         self.baselines.insert(frame.to_owned(), Baseline::new(dump));
     }
@@ -209,21 +147,6 @@ impl Mirror {
         self.baselines
             .get(frame)
             .is_some_and(|baseline| baseline.contains(id))
-    }
-
-    pub(super) fn is_current_document(&self, frame: &str, doc: &str) -> bool {
-        self.current_document(frame) == Some(doc)
-    }
-
-    pub(super) fn current_document(&self, frame: &str) -> Option<&str> {
-        self.sequences.get(frame).and_then(Sequence::document)
-    }
-
-    pub(super) fn shadow_resync(&self, frame: &str, reason: &str) -> Resync {
-        self.sequences.get(frame).map_or_else(
-            || Sequence::default().resync(reason),
-            |sequence| sequence.resync(reason),
-        )
     }
 
     fn on_call(&mut self, call: BindingCall) {
@@ -284,15 +207,14 @@ impl Mirror {
     fn frame_gone(&mut self, frame: &str) {
         if let Some(world) = self.seen_worlds.remove(frame) {
             self.drop_context(&world.session_id, world.context_id);
-            self.reset_frame_document(&world.session_id, frame);
+            self.reset_frame_document(frame);
             self.pending.push(world.event(MirrorEventKind::FrameGone));
         }
     }
 
-    fn reset_frame_document(&mut self, session: &str, frame: &str) {
+    fn reset_frame_document(&mut self, frame: &str) {
         self.sequences.remove(frame);
         self.baselines.remove(frame);
-        self.shadow_unreadable.remove(session);
     }
 }
 

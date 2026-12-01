@@ -89,13 +89,7 @@
         value = snapshot(node, identify(node));
         nodes.push(value);
         if (!parent) rootIds.push(value.id);
-        else if (shadow) {
-          parent.shadow = value.id;
-          if (!observed.has(node)) {
-            observe(node);
-            scan(node);
-          }
-        }
+        else if (shadow) parent.shadow = value.id;
         else parent.kids.push(value.id);
       }
       if (root) stack.push({node: root, parent: value, shadow: true});
@@ -127,7 +121,7 @@
 
   function schedule() {
     if (timer === undefined) {
-      timer = setTimeout(flush, Math.max(0, interval - (performance.now() - last)));
+      timer = setTimeout(drain, Math.max(0, interval - (performance.now() - last)));
     }
   }
 
@@ -171,9 +165,9 @@
           const id = identify(node);
           if (!controls.has(id)) controls.set(id, properties(node));
         }
-        if (node.shadowRoot) {
-          observe(node.shadowRoot);
-          todo.push(node.shadowRoot);
+        const shadow = node.shadowRoot;
+        if (shadow) {
+          if (observed.has(shadow)) todo.push(shadow);
         } else if (node.localName.includes('-') && (restartLate || !late.has(identify(node)))) {
           late.set(identify(node), null);
         }
@@ -217,36 +211,28 @@
   }
 
   function trackShadow(host) {
-    collect(observer.takeRecords());
     const root = host.shadowRoot;
-    if (!root || observed.has(root)) return;
-    observe(root);
-    scan(root);
-    append({shadow: root, target: identify(host)});
+    if (root && !observed.has(root)) sweepShadows(host, true);
   }
 
-  function reconcileShadows(ms) {
-    const until = performance.now() + ms;
-    const todo = [document];
+  function sweepShadows(root, announce) {
+    const todo = [[root, announce]];
     while (todo.length) {
-      if (performance.now() >= until) return false;
-      const node = todo.pop();
-      const root = node.shadowRoot;
-      if (root) {
-        if (!observed.has(root)) trackShadow(node);
-        todo.push(root);
+      const [tree, report] = todo.pop();
+      const walker = document.createTreeWalker(tree, NodeFilter.SHOW_ELEMENT);
+      let host = tree.nodeType === Node.ELEMENT_NODE ? tree : walker.nextNode();
+      for (; host; host = walker.nextNode()) {
+        const shadow = host.shadowRoot;
+        if (!shadow) continue;
+        const unseen = !observed.has(shadow);
+        if (unseen) {
+          observe(shadow);
+          scan(shadow);
+          if (report) append({shadow, target: identify(host)});
+        }
+        todo.push([shadow, report && !unseen]);
       }
-      for (let child = node.lastElementChild; child; child = child.previousElementSibling) todo.push(child);
     }
-    return true;
-  }
-
-  function shadowHostId(host) {
-    if (host.ownerDocument !== document || !host.isConnected) return null;
-    for (let root = host.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
-      if (root.mode !== 'open') return null;
-    }
-    return identify(host);
   }
 
   function collect(mutations) {
@@ -288,6 +274,7 @@
   }
 
   function subtree(node, history) {
+    if (node.nodeType === Node.ELEMENT_NODE) sweepShadows(node, false);
     const {roots, nodes, nodes_left} = readTree([node], nodeBudget, history);
     if (nodes_left) throw new RangeError('oversize subtree');
     return {root: roots[0], nodes};
@@ -367,15 +354,20 @@
   }
 
   function flush() {
+    return drain(true);
+  }
+
+  function drain(sweep = false) {
     clearTimeout(timer);
     timer = undefined;
     collect(observer.takeRecords());
+    if (sweep) sweepShadows(document, true);
     checkLate();
     checkControls();
     clearTimeout(timer);
     timer = undefined;
     if (send()) last = performance.now();
-    if (late.size || controls.size) timer = setTimeout(flush, interval);
+    if (late.size || controls.size) timer = setTimeout(drain, interval);
     return seq;
   }
 
@@ -389,8 +381,9 @@
     delete globalThis[key];
   }
 
-  globalThis[key] = {dump, facts, flush, node, idOf, doc, trackShadow, reconcileShadows, shadowHostId, stop};
+  globalThis[key] = {dump, facts, flush, node, idOf, doc, stop};
   observe(document);
+  sweepShadows(document, false);
   scan(document);
   binding(JSON.stringify({t: 'hello', v: 1, doc, seq, url: location.href.toWellFormed(), title: document.title.toWellFormed()}));
 })();
