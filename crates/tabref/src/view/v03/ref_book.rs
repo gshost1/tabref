@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
+use std::fs::File;
 
 use tabref_core::contract::NodeId;
 use tabref_core::{AppError, RefStore};
 
-use super::counter::{next_number, write_next_number};
+use super::counter::{lock_numbering, next_number, write_next_number};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RefError {
@@ -34,7 +35,7 @@ pub(crate) struct RefBook {
 
 impl RefBook {
     pub(crate) fn open(store: RefStore, tab: &str) -> Self {
-        let mut book = Self::memory(tab, next_number(&store), HashMap::new());
+        let mut book = Self::memory(tab, 1, HashMap::new());
         book.store = Some(store);
         book
     }
@@ -112,12 +113,15 @@ impl RefBook {
     }
 
     pub(super) fn numbering(&mut self) -> Numbering<'_> {
-        if let Some(store) = &self.store {
+        let lock = self.store.as_ref().and_then(|store| {
+            let lock = lock_numbering(store).ok();
             self.next = self.next.max(next_number(store));
-        }
+            lock
+        });
         let next = self.next;
         Numbering {
             book: self,
+            _lock: lock,
             start: next,
             next,
             pending: HashMap::new(),
@@ -132,6 +136,7 @@ impl RefBook {
 
 pub(super) struct Numbering<'a> {
     book: &'a mut RefBook,
+    _lock: Option<File>,
     start: u32,
     next: u32,
     pending: HashMap<NodeId, u32>,
