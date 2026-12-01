@@ -269,6 +269,26 @@ class Arm:
     views: dict
     tokens: float
     verification: int | None
+    engine: str = "unreported"
+    pid: int | None = None
+
+
+def daemon_status(binary, env, requested, arm):
+    raw, _, _, _ = command(binary, ("--json", "daemon", "status"), env)
+    data = json.loads(raw).get("data", {})
+    engine = data.get("engine")
+    if requested == "mirror" and engine != "mirror":
+        raise ValueError(f"{arm}: mirror engine not available on this binary")
+    if data.get("running") is not True:
+        raise ValueError(f"{arm}: expected a running tabref daemon")
+    if engine is not None and engine != requested:
+        raise ValueError(f"{arm}: requested {requested} but daemon reports {engine}")
+    return engine or "unreported", data.get("pid")
+
+
+def check_daemon(binary, env, requested, name, arm):
+    if daemon_status(binary, env, requested, name) != (arm.engine, arm.pid):
+        raise ValueError(f"{name}: tabref daemon changed during the arm")
 
 
 @contextlib.contextmanager
@@ -294,6 +314,7 @@ def run_arm(binary, root, origin, page, name, engine, *, verify=False, records=N
                 save_records(record, records / page / name / f"{index:02d}")
 
         view("open", run("open", "--launch", "--profile", str(temp / "profile"), origin + route), 0)
+        actual_engine, pid = daemon_status(binary, env, engine, f"{page} {name}")
         view("initial snap", run(snap), 1)
         for index, (args, expect) in enumerate(steps, 2):
             run(*args)
@@ -303,7 +324,9 @@ def run_arm(binary, root, origin, page, name, engine, *, verify=False, records=N
                 raise ValueError(f"{page} {label}: expected {expect!r} in snap\n{snapshot}")
             view(label, snapshot, index)
         verification = read_mirror_verify(outputs, record) if verify else None
-        yield Arm(views, sum(len(out) + len(err) for out, err in outputs) / 4, verification), env
+        arm = Arm(views, sum(len(out) + len(err) for out, err in outputs) / 4, verification, actual_engine, pid)
+        yield arm, env
+        check_daemon(binary, env, engine, f"{page} {name}", arm)
 
 
 def sample_stats(samples):
@@ -337,6 +360,8 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None):
     ratio = changed["ratio"] if changed else None
     return {
         "page": page, "diagnostic": diagnostic,
+        "engines": {"legacy": legacy.engine, "mirror": None if smoke else mirror.engine,
+                    "v0.2.1": None if baseline is None else baseline.engine},
         "a_changed": changed, "a_unchanged": timings.get("a_unchanged"),
         "tokens_v0_2_1": None if baseline is None else baseline.tokens,
         "tokens_legacy": legacy.tokens, "tokens_mirror": None if smoke else mirror.tokens,
@@ -356,7 +381,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path)
     parser.add_argument("--baseline-bin", type=Path)
-    parser.add_argument("--mirror-engine", choices=("legacy", "mirror"), default="mirror")
+    parser.add_argument("--mirror-engine", choices=("legacy", "mirror"), default="legacy")
     parser.add_argument("--smoke", action="store_true")
     args = parser.parse_args()
     binary = executable(
@@ -388,6 +413,9 @@ def main():
                 else:
                     mirror, mirror_env = arm("mirror", args.mirror_engine)
                     timings = measure_views(binary, legacy_env, mirror_env) if measure else None
+                    if measure:
+                        check_daemon(binary, legacy_env, "legacy", f"{page} legacy", legacy)
+                        check_daemon(binary, mirror_env, args.mirror_engine, f"{page} mirror", mirror)
                     if timings:
                         median = timings["a_changed"]["legacy"]["median_ms"]
                         target = median / 5
@@ -407,6 +435,7 @@ def main():
             print(f"{page}: c1 {len(result['misses'])} misses{suffix}; c2 {result['verdict']['c2']}", flush=True)
     summary = {
         "seed": SEED, "smoke": args.smoke, "mirror_engine": None if args.smoke else args.mirror_engine,
+        "legacy_vs_legacy": not args.smoke and args.mirror_engine == "legacy",
         "spawn_floor_ms": floor, "warmups": None if args.smoke else WARMUPS,
         "samples": None if args.smoke else SAMPLES,
         "rows": rows, "misses": [{"page": r["page"], **m} for r in rows for m in r["misses"]],

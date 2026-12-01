@@ -2,6 +2,7 @@
 import importlib.util
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("gonogo", Path(__file__).with_name("gonogo.py"))
@@ -40,6 +41,15 @@ class GoNoGoTest(unittest.TestCase):
     def test_sample_stats(self):
         samples = list(range(1, 16))
         self.assertEqual(gonogo.sample_stats(samples), {"median_ms": 8, "iqr_ms": 7, "samples_ms": samples})
+
+    def test_daemon_status_requires_requested_engine_and_running_daemon(self):
+        with patch.object(gonogo, "command", return_value=('{"data":{"running":true,"pid":9}}', "", 1, 0)):
+            self.assertEqual(gonogo.daemon_status("bin", {}, "legacy", "arm"), ("unreported", 9))
+            with self.assertRaisesRegex(ValueError, "mirror engine not available on this binary"):
+                gonogo.daemon_status("bin", {}, "mirror", "arm")
+        with patch.object(gonogo, "command", return_value=('{"data":{"running":false}}', "", 1, 0)):
+            with self.assertRaisesRegex(ValueError, "expected a running tabref daemon"):
+                gonogo.daemon_status("bin", {}, "legacy", "arm")
 
 
 if __name__ == "__main__":
