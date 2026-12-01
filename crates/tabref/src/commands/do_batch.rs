@@ -65,13 +65,14 @@ pub(crate) fn run(
                     lines: &lines,
                     data: done,
                 };
-                return Err(failed(
-                    session,
-                    error,
-                    (index, steps.len()),
-                    &step.source,
-                    ran,
-                ));
+                let report = |session: &mut Session| {
+                    failed(session, error, (index, steps.len()), &step.source, ran)
+                };
+                return Err(if step.verb() == "see" {
+                    session.with_step_deadline(deadline, report)
+                } else {
+                    report(session)
+                });
             }
         }
     }
