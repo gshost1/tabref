@@ -330,7 +330,7 @@ def verify_line_count(path):
         return 0
 
 
-def read_mirror_verify(path, *, engine, steps=(), measure_from=None):
+def read_mirror_verify(path, *, engine, steps=()):
     try:
         stream = path.open("rb")
     except FileNotFoundError:
@@ -340,7 +340,7 @@ def read_mirror_verify(path, *, engine, steps=(), measure_from=None):
         raise ValueError(f"invalid JSON constant: {value}")
 
     result = {"lines": 0, "per_step": [{"label": s.label, "lines": s.after - s.before} for s in steps],
-              "measure_lines": 0, "missed_total": 0, "missed": [],
+              "missed_total": 0, "missed": [],
               "extra_total": 0, "shadow_gaps_total": 0, "unchecked_total": 0}
     types = {"tab": str, "version": int, "missed": list, "extra": list, "shadow_gaps": int}
     optional = {"unchecked": int}
@@ -367,11 +367,7 @@ def read_mirror_verify(path, *, engine, steps=(), measure_from=None):
             result["extra_total"] += len(entry["extra"])
             result["shadow_gaps_total"] += entry["shadow_gaps"]
             result["unchecked_total"] += entry.get("unchecked", 0)
-            if measure_from is not None and line > measure_from:
-                result["measure_lines"] += 1
-                label = "measure_views"
-            else:
-                label = next((s.label for s in steps if s.before < line <= s.after), "outside measured commands")
+            label = next((s.label for s in steps if s.before < line <= s.after), "outside measured commands")
             result["missed"].extend(
                 {"step": label, "line": line, "tab": entry["tab"], "version": entry["version"], "change": change}
                 for change in entry["missed"][:20 - len(result["missed"])]
@@ -684,12 +680,16 @@ def main():
                     timed = timings = None
                     timed_misses = ()
                     if measure:
-                        timed, timed_env = arm("mirror-timed", args.mirror_engine, verify=False)
+                        # No verifier and no engine records here: both write files inside the timed looks.
+                        timed, timed_env = stack.enter_context(run_arm(
+                            binary, root, origin, page, "mirror-timed", args.mirror_engine, verify=False,
+                        ))
                         timed.engine_problems += timed_arm_problems(f"{page} mirror-timed", timed, mirror)
                         timings, timed_misses = measure_views(binary, legacy_env, timed_env)
-                        legacy.engine_problems += engine_problems(
-                            f"{page} legacy (timed)", legacy.engine, Path(legacy_env["TABREF_MIRROR_VERIFY"]),
-                        )
+                        if not legacy.engine_problems:
+                            legacy.engine_problems += engine_problems(
+                                f"{page} legacy (timed)", legacy.engine, Path(legacy_env["TABREF_MIRROR_VERIFY"]),
+                            )
                         check_daemon(binary, legacy_env, "legacy", f"{page} legacy", legacy)
                         check_daemon(binary, timed_env, args.mirror_engine, f"{page} mirror-timed", timed)
                     if timings:

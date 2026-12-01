@@ -131,7 +131,7 @@ class GoNoGoTest(unittest.TestCase):
             verify = gonogo.read_mirror_verify(path, engine="mirror", steps=steps)
             self.assertEqual(verify, {"lines": 2, "per_step": [{"label": "open", "lines": 1},
                                                               {"label": "action", "lines": 1}],
-                                      "measure_lines": 0, "missed_total": 0, "missed": [],
+                                      "missed_total": 0, "missed": [],
                                       "extra_total": 0, "shadow_gaps_total": 6, "unchecked_total": 0})
             arm = gonogo.Arm({}, 0)
             self.assertEqual(gonogo.row("desk", arm, arm, arm, verify, False)["verdict"]["c2"], "pass")
@@ -217,7 +217,7 @@ class GoNoGoTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, f"verify.jsonl:2:.*{message}"):
                         gonogo.read_mirror_verify(path, engine="mirror")
 
-    def test_verifier_attribution_keeps_timing_out_of_script_completeness(self):
+    def test_verifier_attribution_names_the_incomplete_scripted_step(self):
         action = gonogo.action('click "Submit"')
         click = action[0]
         wait = gonogo.wait_text("Ready")
@@ -235,14 +235,12 @@ class GoNoGoTest(unittest.TestCase):
             with self.subTest(missing=missing, js_writes=js_writes), tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "verify.jsonl"
                 env = {"TABREF_MIRROR_VERIFY": str(path)}
-                measuring = False
 
                 def command(_binary, args, arm_env):
                     args = verb_args(args)
                     writes = args[0] in ("open", "do", "see") or (js_writes and args == scripted_js[0])
-                    if arm_env is env and writes and (args != skipped or measuring):
-                        record = {"tab": "t1", "version": 1, "missed": ["stale"] if measuring else [],
-                                  "extra": [], "shadow_gaps": 0}
+                    if arm_env is env and writes and args != skipped:
+                        record = {"tab": "t1", "version": 1, "missed": [], "extra": [], "shadow_gaps": 0}
                         with path.open("a", encoding="utf-8") as stream:
                             stream.write(json.dumps(record) + "\n")
                     return "", "", 1, 0
@@ -254,19 +252,13 @@ class GoNoGoTest(unittest.TestCase):
                     patch.object(gonogo, "daemon_status", return_value=("mirror", 9)),
                     patch.object(gonogo, "command", side_effect=command),
                     gonogo.run_arm("bin", Path(directory), "http://127.0.0.1", "ops/shipments", "mirror", "mirror")
-                    as (arm, mirror_env),
+                    as (arm, _),
                 ):
-                    if missing is None:
-                        scripted = gonogo.read_mirror_verify(path, engine=arm.engine, steps=arm.verify_steps)
-                        self.assertEqual(gonogo.row("ops/shipments", arm, arm, arm, scripted, False)["verdict"]["c2"],
-                                         "pass")
-                    measuring = True
-                    gonogo.measure_views("bin", {}, mirror_env)
-                    verify = gonogo.read_mirror_verify(
-                        path, engine=arm.engine, steps=arm.verify_steps, measure_from=arm.script_lines,
-                    )
+                    verify = gonogo.read_mirror_verify(path, engine=arm.engine, steps=arm.verify_steps)
+                self.assertEqual(arm.engine_problems, [])
                 if missing is None:
                     self.assertNotIn("reason", verify)
+                    self.assertEqual(gonogo.row("ops/shipments", arm, arm, arm, verify, False)["verdict"]["c2"], "pass")
                 else:
                     self.assertEqual((verify["reason"], verify["missing_step"]), ("incomplete", missing))
                 self.assertEqual(verify["per_step"], [
@@ -278,13 +270,7 @@ class GoNoGoTest(unittest.TestCase):
                     )
                 ])
                 self.assertEqual(arm.script_lines, sum(step["lines"] for step in verify["per_step"]))
-                timing_lines = 2 * (gonogo.WARMUPS + gonogo.SAMPLES)
-                self.assertEqual(verify["measure_lines"], timing_lines)
-                self.assertEqual(verify["missed_total"], timing_lines)
-                self.assertEqual(verify["missed"][0], {
-                    "step": "measure_views", "line": arm.script_lines + 1,
-                    "tab": "t1", "version": 1, "change": "stale",
-                })
+                self.assertEqual(verify["lines"], arm.script_lines)
 
     def test_a_mirror_look_without_a_verifier_line_is_an_engine_problem(self):
         with tempfile.TemporaryDirectory() as directory:
