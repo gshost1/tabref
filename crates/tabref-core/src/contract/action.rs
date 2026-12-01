@@ -14,6 +14,7 @@ use super::{
 pub enum Target {
     Id(NodeId),
     Locate(Locator),
+    Block(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -209,6 +209,7 @@ fn model_and_changes_round_trip() {
 #[test]
 fn actions_round_trip_and_codes_use_closed_wire_strings() {
     round_trip(Target::Id(NodeId(5)));
+    round_trip(Target::Block("Files".to_string()));
     round_trip(Target::Locate(Locator {
         name: Some("Submit".into()),
         ..Locator::default()

@@ -159,7 +159,7 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 
 ```
 act(tab, Target, Action, Deadline) -> Result<ActionOutcome, Refusal>
-Target   = Id(NodeId) | Locate(Locator)
+Target   = Id(NodeId) | Locate(Locator) | Block(String)
 Action   = Click { count: u8 /* 1..=3 */ } | Fill { text } | Type { text } | Append { text }
          | Select { option: String } | SetChecked(bool) | Press { key, in_target: bool }
          | Focus | Hover | Scroll(ScrollTo) | Upload { files: Vec<PathBuf> }
@@ -178,6 +178,10 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
                | Upload(UploadOutcome) | Scroll(ScrollOutcome) | Focus { kept: bool }
 ```
 
+- `Target::Block(label)` names a block (a list, table or region without a ref) by its label, for
+  `scroll ... in "<label>"`. The engine resolves it to the one scrollable block with that exact label
+  (`locate_not_found` if none, `locate_ambiguous` with candidates if several). Only `Scroll` accepts it;
+  other actions refuse it with `locate_not_found`.
 - `Err(Refusal)` = nothing was sent. `RefusalCode` and `UncertainCode` are closed enums in core;
   today's codes (`locate_not_found`, `locate_ambiguous`, `element_disabled`, `cdp_not_editable`,
   `cdp_node_gone`, `cdp_option_ambiguous`, ...) plus `stale_ref` and `deadline_before_send`. New
