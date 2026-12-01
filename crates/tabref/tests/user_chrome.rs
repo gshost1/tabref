@@ -182,6 +182,7 @@ fn a_restarted_users_browser_needs_a_new_opt_in() {
     if !live() {
         return;
     }
+    let _port = lock_9222();
     let home = UserHome::new("uc-restart");
     let first = start_user_chrome(&home).expect("the user's Chrome never came up");
     let connected = home.tabref(&["connect", "--user-chrome"]);
