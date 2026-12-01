@@ -4,14 +4,14 @@ use serde_json::json;
 use tabref_cdp::is_timeout;
 use tabref_core::contract::legacy::{LegacyReadback, LegacyScrollHead};
 use tabref_core::contract::{
-    ActionOutcome, Block, Item, NodeId, Readback, Refusal, ScrollTo, TabId,
+    ActionOutcome, Block, Item, NodeId, PageModel, Readback, Refusal, ScrollTo, TabId,
 };
 use tabref_core::{AppError, Deadline, ErrorCode};
 
 use super::LegacyEngine;
 use super::action_dispatch::{standalone_error, standalone_outcome};
 use super::refusal_details::{BlockDetails, set_block_candidates};
-use super::refusals::{refusal, target_kind};
+use super::refusals::refusal;
 use super::resolve::ResolvedTarget;
 use crate::page::scroll_site::SiteScript;
 use crate::settle::scroll_settle::settle_step;
@@ -177,6 +177,23 @@ impl LegacyEngine<'_> {
     }
 
     #[allow(clippy::result_large_err)]
+    pub(super) fn resolve_block_id(
+        &mut self,
+        tab: &TabId,
+        label: &str,
+        deadline: Deadline,
+    ) -> Result<NodeId, Refusal> {
+        let look = self
+            .read_model(tab, None, None, deadline)
+            .map_err(refusal)?;
+        let matches = matching_blocks(&look.model, label)
+            .into_iter()
+            .map(|block| (block, block.id))
+            .collect();
+        unique_block(matches, label, "")
+    }
+
+    #[allow(clippy::result_large_err)]
     pub(super) fn scroll_block(
         &mut self,
         tab: &TabId,
@@ -186,10 +203,7 @@ impl LegacyEngine<'_> {
         let look = self
             .read_model(tab, None, None, deadline)
             .map_err(refusal)?;
-        let mut blocks = Vec::new();
-        labeled_blocks(&look.model.body, label, &mut blocks);
-        labeled_blocks(&look.model.dialogs, label, &mut blocks);
-        let tokens: Vec<_> = blocks
+        let tokens: Vec<_> = matching_blocks(&look.model, label)
             .into_iter()
             .filter_map(|block| Some((block, self.tokens.get(tab)?.get(&block.id)?.clone())))
             .collect();
@@ -209,35 +223,37 @@ impl LegacyEngine<'_> {
                 )
                 .map_err(refusal)?;
             if exact.as_bool() == Some(true) {
-                matches.push((block, page, token));
+                matches.push((block, (block.id, page, token)));
             }
         }
-        match matches.len() {
-            1 => matches
-                .pop()
-                .map(|(block, page, token)| (block.id, page, token))
-                .ok_or_else(|| refusal(target_kind())),
-            0 => Err(refusal(
-                AppError::new(
-                    ErrorCode::ElementNotFound,
-                    format!("No scrollable block matches {label:?}"),
-                )
-                .with_details(json!({ "kind": "locate_not_found", "label": label })),
-            )),
-            _ => {
-                let candidates: Vec<_> = matches
-                    .into_iter()
-                    .map(|(block, _, _)| BlockDetails {
-                        id: block.id,
-                        kind: block.kind.clone(),
-                        label: label.into(),
-                    })
-                    .collect();
-                let mut result = refusal(AppError::new(ErrorCode::AmbiguousTarget, format!("Several scrollable blocks match {label:?}"))
+        unique_block(matches, label, "scrollable ")
+    }
+}
+
+#[allow(clippy::result_large_err)]
+fn unique_block<T>(mut matches: Vec<(&Block, T)>, label: &str, kind: &str) -> Result<T, Refusal> {
+    match matches.len() {
+        1 => Ok(matches.swap_remove(0).1),
+        0 => Err(refusal(
+            AppError::new(
+                ErrorCode::ElementNotFound,
+                format!("No {kind}block matches {label:?}"),
+            )
+            .with_details(json!({ "kind": "locate_not_found", "label": label })),
+        )),
+        _ => {
+            let candidates: Vec<_> = matches
+                .into_iter()
+                .map(|(block, _)| BlockDetails {
+                    id: block.id,
+                    kind: block.kind.clone(),
+                    label: label.into(),
+                })
+                .collect();
+            let mut result = refusal(AppError::new(ErrorCode::AmbiguousTarget, format!("Several {kind}blocks match {label:?}"))
                     .with_details(json!({ "kind": "locate_ambiguous", "label": label, "count": candidates.len() })));
-                set_block_candidates(&mut result, &candidates);
-                Err(result)
-            }
+            set_block_candidates(&mut result, &candidates);
+            Err(result)
         }
     }
 }
@@ -253,6 +269,13 @@ fn visible_text(
         Err(error) if deadline.is_expired() && is_timeout(&error) => Ok(false),
         result => result,
     }
+}
+
+fn matching_blocks<'a>(model: &'a PageModel, label: &str) -> Vec<&'a Block> {
+    let mut matches = Vec::new();
+    labeled_blocks(&model.body, label, &mut matches);
+    labeled_blocks(&model.dialogs, label, &mut matches);
+    matches
 }
 
 fn labeled_blocks<'a>(block: &'a Block, label: &str, matches: &mut Vec<&'a Block>) {
