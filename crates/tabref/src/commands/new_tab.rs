@@ -1,9 +1,11 @@
 //! `open --new-tab`: the address resolved before any tab opens, the new
 //! tab made current, and an error after it opened that says so.
 
+use std::borrow::Cow;
+
 use serde_json::json;
 use tabref_cdp::{PageSession, activate_target, create_background_tab};
-use tabref_core::{AppError, Deadline};
+use tabref_core::{AppError, Deadline, redact_url};
 
 use super::open::{is_relative, normalize_url};
 use super::page_url::resolve_url;
@@ -61,9 +63,14 @@ pub(crate) fn in_new_tab(error: AppError, index: usize, url: &str) -> AppError {
         object.insert("new_tab_index".into(), json!(index));
     }
     error
-        .with_suggestion(format!(
-            "new tab [{index}] is now current; run `open {url}` without --new-tab"
-        ))
+        .with_suggestion(match redact_url(url) {
+            Cow::Borrowed(_) => {
+                format!("new tab [{index}] is now current; run `open {url}` without --new-tab")
+            }
+            Cow::Owned(_) => {
+                format!("new tab [{index}] is now current; run the same open without --new-tab")
+            }
+        })
         .with_details(details)
 }
 

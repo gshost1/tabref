@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use serde_json::json;
 use tabref_cdp::PageSession;
 use tabref_core::state::{self, has_state};
-use tabref_core::{AccessibilityNode, AppError, ErrorCode, RefEntry, RefId, RefMap, is_ref_able};
+use tabref_core::{
+    AccessibilityNode, AppError, ErrorCode, RefEntry, RefId, RefMap, is_ref_able, shown_title,
+};
 use tabref_page::{ElementToken, read_node_identity};
 
 use super::Session;
@@ -201,7 +203,7 @@ impl Session {
         let message = match owner {
             Some((index, tab)) => format!(
                 "e{element} belongs to tab [{index}] {}, not the current tab; switch with 'tabref tab {index}'",
-                quote(&tab.title)
+                quote(&shown_title(&tab.title, &tab.url))
             ),
             None => {
                 format!("e{element} belongs to no open tab's latest snapshot; run 'tabref snap'")

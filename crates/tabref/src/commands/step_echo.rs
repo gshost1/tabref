@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use serde_json::{Value, json};
 use tabref_core::AppError;
 use tabref_page::{HIDDEN_VALUE, Word, is_role_word};
@@ -5,6 +7,7 @@ use tabref_page::{HIDDEN_VALUE, Word, is_role_word};
 use super::batch_step::BatchStep;
 use super::do_step::{is_ref, split_value};
 use super::target_spec::TargetSpec;
+use crate::output::url_secrets::redact_url;
 use crate::view::node_line::quote_text;
 
 /// The step as every result line and error of a batch echoes it, written
@@ -14,7 +17,8 @@ use crate::view::node_line::quote_text;
 /// unless its target is one ref, one quoted name, or a role and one quoted
 /// name, since a bare target may hold words of the text. A `wait` or
 /// `expect` step shows `value=` with the mask for the value it waits for and
-/// nothing after it, since the field may be a password field. The step
+/// nothing after it, since the field may be a password field. An `open`
+/// or `goto` step shows its address with its secrets redacted. The step
 /// still runs with its own words.
 pub(crate) fn with_hidden_text(mut step: BatchStep) -> BatchStep {
     let verb_word = step.words.first().map(echo_word).unwrap_or_default();
@@ -37,6 +41,9 @@ pub(crate) fn with_hidden_text(mut step: BatchStep) -> BatchStep {
             }
             None => return step,
         },
+        "open" | "goto" if step.words.iter().any(holds_url_secret) => {
+            step.words.iter().map(echo_redacted_word).collect()
+        }
         _ => return step,
     };
     step.source = shown.join(" ");
@@ -108,6 +115,19 @@ fn hide_from_value(word: &Word) -> String {
         quote_text(&text)
     } else {
         text
+    }
+}
+
+fn holds_url_secret(word: &Word) -> bool {
+    matches!(redact_url(&word.text), Cow::Owned(_))
+}
+
+fn echo_redacted_word(word: &Word) -> String {
+    let text = redact_url(&word.text);
+    if word.quoted {
+        quote_text(&text)
+    } else {
+        text.into_owned()
     }
 }
 

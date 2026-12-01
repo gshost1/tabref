@@ -14,6 +14,7 @@ use super::legacy_engine_call::{BoundRef, on_current_page};
 use super::target_spec::TargetSpec;
 use super::wait_condition::Condition;
 use crate::output::outcome::Outcome;
+use crate::output::url_secrets::redact_url;
 use crate::session::Session;
 use crate::view::find_matches::find_matches;
 
@@ -80,7 +81,7 @@ pub(crate) fn wait_for(
             else {
                 return Err(AppError::internal("Legacy URL wait returned no address"));
             };
-            Ok((reached, Value::Null))
+            Ok((redact_url(&reached).into_owned(), Value::Null))
         }
         Condition::Idle => {
             let page = session.page()?;

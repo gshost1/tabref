@@ -6,10 +6,11 @@ use tabref_core::AppError;
 use super::acted::Acted;
 use super::action_report_changes::{change_data, counted, reload_head, step_change, within_budget};
 use super::download_lines::{download_json, download_line};
-use super::page_url::short_url;
+use super::page_url::shown_url;
 use super::page_view::{current_page_view, record_unread, unread_note};
 use super::redrawn_rows::{ControlReport, control_report};
 use crate::output::outcome::Outcome;
+use crate::output::url_secrets::{page_fields, shown_title};
 use crate::session::Session;
 use crate::session::action_effects::ActionEffects;
 use crate::session::captured_snapshot::CapturedSnapshot;
@@ -84,12 +85,15 @@ pub(crate) fn step_report(
         line.push_str(" -> a new tab, now the current tab");
     } else if let Some(page) = &effects.page {
         if let Some(url) = effects.moved_to() {
-            line.push_str(&format!(" -> {}", short_url(&effects.url_before, url)));
+            line.push_str(&format!(" -> {}", shown_url(&effects.url_before, url)));
         }
         let (captured, report) =
             capture_control_changes(session, effects, page, acted.known, &mut data);
         if effects.settled.navigated {
-            line.push_str(&format!(" {}", quote_text(&page.title)));
+            line.push_str(&format!(
+                " {}",
+                quote_text(&shown_title(&page.title, &page.url))
+            ));
             if effects.url_before == page.url {
                 line.push_str("; page reloaded");
             }
@@ -153,14 +157,14 @@ fn effect_block(
     let Some(page) = &effects.page else {
         return (lines, data);
     };
-    merge(&mut data, json!({ "url": page.url, "title": page.title }));
+    merge(&mut data, page_fields(&page.url, &page.title));
     merge(&mut data, text_check_data(page));
     if effects.settled.navigated && effects.url_before != page.url {
         page_view(session, "the page", &mut lines, &mut data);
         return (lines, data);
     }
     if let Some(url) = effects.moved_to() {
-        lines.push(format!("-> {}", short_url(&effects.url_before, url)));
+        lines.push(format!("-> {}", shown_url(&effects.url_before, url)));
     }
     let (captured, prepared) = capture_control_changes(session, effects, page, known, &mut data);
     let changes = counted(
