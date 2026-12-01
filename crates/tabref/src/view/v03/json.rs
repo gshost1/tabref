@@ -38,6 +38,12 @@ pub(crate) fn view_data(model: &PageModel, printed: &[NodeId], refs: &RefBook) -
     let printed: HashSet<_> = printed.iter().copied().collect();
     annotate(&mut view["body"], &printed, &model.tab, refs);
     annotate(&mut view["dialogs"], &printed, &model.tab, refs);
+    project_node_ids(&mut view, |id| {
+        printed
+            .contains(&id)
+            .then(|| refs.number(&model.tab, id))
+            .flatten()
+    });
     view
 }
 
@@ -60,7 +66,50 @@ pub(crate) fn find_json<'a>(
             add_ref(&mut values[index]["expander"], expander, refs.tab(), refs);
         }
     }
+    project_node_ids(&mut values, |_| None);
     envelope(command, reply, json!({ "hits": values }))
+}
+
+pub(super) fn replace_node_ids(value: &mut Value, tab: &str, refs: &RefBook) {
+    project_node_ids(value, |id| refs.number(tab, id));
+}
+
+fn project_node_ids(value: &mut Value, number: impl Fn(NodeId) -> Option<u32> + Copy) {
+    let reference = |id| number(NodeId(id)).map(|number| format!("e{number}"));
+    match value {
+        Value::Object(fields) => {
+            for (key, replacement) in [
+                ("id", "ref"),
+                ("target", "ref"),
+                ("parent", "parent_ref"),
+                ("after", "after_ref"),
+            ] {
+                if let Some(id) = fields.get(key).and_then(Value::as_u64) {
+                    fields.remove(key);
+                    if let Some(reference) = reference(id) {
+                        fields
+                            .entry(replacement)
+                            .or_insert_with(|| json!(reference));
+                    }
+                }
+            }
+            if let Some(churn) = fields.get_mut("churn").and_then(Value::as_array_mut) {
+                *churn = churn
+                    .iter()
+                    .filter_map(|id| reference(id.as_u64()?).map(Value::String))
+                    .collect();
+            }
+            for value in fields.values_mut() {
+                project_node_ids(value, number);
+            }
+        }
+        Value::Array(values) => {
+            for value in values {
+                project_node_ids(value, number);
+            }
+        }
+        _ => {}
+    }
 }
 
 pub(super) fn annotate(block: &mut Value, printed: &HashSet<NodeId>, tab: &str, refs: &RefBook) {

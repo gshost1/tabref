@@ -20,7 +20,7 @@ pub(crate) enum ErrorInput<'a> {
     Code(&'a str, ErrorText),
     TabBusy,
     MalformedRef(&'a str),
-    WaitTimeout { text: &'a str, seconds: u64 },
+    WaitTimeout { text: &'a str, seconds: f64 },
     NoteTooLong,
     Usage(&'a str),
 }
@@ -306,6 +306,7 @@ pub(crate) fn display_target_refusal(
             legacy::clean_details(details, context);
         }
     }
+    super::super::json::replace_node_ids(&mut details, &context.model.tab, context.refs);
     Some(ErrorDisplay {
         code: code.to_owned(),
         text,

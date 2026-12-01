@@ -122,7 +122,13 @@ fn ambiguous_blocks_use_the_surface_kind_and_count_a_single_omission() {
     let (text, json) = render(&refusal, "Save");
     assert!(text.starts_with("error locate_ambiguous: 4 blocks are labelled \"Files\": [list Files], [table Files], [list Files], … 1 more\n"), "{text}");
     assert_eq!(json["error"]["details"]["kind"], "block");
-    assert_eq!(json["error"]["details"]["candidates"], candidates);
+    assert_eq!(
+        json["error"]["details"]["candidates"],
+        json!([
+            {"kind": "list", "label": "Files"}, {"kind": "table", "label": "Files"},
+            {"kind": "list", "label": "Files"}, {"kind": "table", "label": "Files"}
+        ])
+    );
     assert_eq!(
         refusal.legacy.as_ref().and_then(AppError::kind),
         Some("locate_ambiguous")
@@ -371,5 +377,24 @@ fn locator_refusal_and_page_details_keep_literal_placeholders() {
         let by_id = display_target_refusal(&refusal, context, true).unwrap();
         assert_eq!(by_id.text.message, "the target failed");
         assert_eq!(by_id.details, refusal.details);
+    });
+}
+
+#[test]
+fn only_id_templates_expand_and_never_rescan_literal_control_names() {
+    let template = "{subject} ({ref}) failed{fresh}";
+    let mut refusal = Refusal {
+        code: RefusalCode::CdpNotFocusable,
+        details: json!({"message": template}),
+        candidates: Vec::new(),
+        legacy: Some(AppError::new(ErrorCode::ActionFailed, template)),
+    };
+    with_context("a {ref} b", 12, |context| {
+        let id = display_target_refusal(&refusal, context, true).unwrap();
+        assert_eq!(id.text.message, "[e12 button a {ref} b] (e12) failed");
+        assert_eq!(id.details["message"], id.text.message);
+        refusal.legacy.as_mut().unwrap().message = "button a {ref} b failed".into();
+        let locator = display_target_refusal(&refusal, context, false).unwrap();
+        assert_eq!(locator.text.message, "button a {ref} b failed");
     });
 }

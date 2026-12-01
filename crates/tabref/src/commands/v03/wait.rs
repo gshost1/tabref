@@ -80,9 +80,7 @@ pub(super) fn run(
     let caller = state.read(&tab)?;
     let deadline = session.deadline();
     let configured_ms = deadline.timeout_ms();
-    let seconds = step_timeout_ms
-        .map_or(configured_ms, |ms| ms.min(configured_ms))
-        .div_ceil(1000);
+    let seconds = step_timeout_ms.map_or(configured_ms, |ms| ms.min(configured_ms)) as f64 / 1000.0;
     let request = match condition.clone() {
         Condition::Text(text) => WaitFor::Text(text),
         Condition::Gone(text) => WaitFor::Gone(text),

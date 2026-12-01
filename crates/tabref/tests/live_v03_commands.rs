@@ -111,7 +111,7 @@ fn click_that_closes_its_tab_keeps_the_receipt() {
         ("/", "<a href='/popup' target='_blank'>Open popup</a>"),
         (
             "/popup",
-            "<button onclick='window.close()'>Close me</button>",
+            "<title>Popup</title><button onclick='window.close()'>Close me</button>",
         ),
     ]);
     let harness = harness("v03-close-receipt");
@@ -120,16 +120,29 @@ fn click_that_closes_its_tab_keeps_the_receipt() {
     let opened = run(&["do", "click \"Open popup\""]);
     assert!(opened.ok, "{}", opened.stdout);
     assert!(opened.stdout.contains("Close me"), "{}", opened.stdout);
+    assert!(
+        opened.json()["text"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .any(|line| line == "-> new tab 1 \"Popup\", now the current tab"),
+        "{}",
+        opened.stdout
+    );
     let closed = run(&["do", "click \"Close me\""]);
     assert!(closed.ok, "{}{}", closed.stdout, closed.stderr);
     let json = closed.json();
     let text = json["text"].as_str().unwrap();
     assert!(
-        text.starts_with("ok click ") && text.contains("Close me"),
+        (text.starts_with("ok click ")
+            || text.starts_with("sent click ")
+                && text.contains("result unknown (cdp_target_gone): tabref see before you retry"))
+            && text.contains("Close me"),
         "{text}"
     );
     assert!(text.contains("page changed: tab closed"), "{text}");
     assert!(json["data"]["view"].is_null());
+    assert!(json["data"]["changes"].is_null());
 }
 
 #[cfg(unix)]

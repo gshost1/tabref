@@ -51,6 +51,16 @@ fn engine_locator_refusals_render_a11_tokens_and_keep_all_candidates() {
             .len(),
         5
     );
+    for candidate in ambiguous["error"]["details"]["candidates"]
+        .as_array()
+        .unwrap()
+    {
+        assert!(candidate.get("id").is_none(), "{candidate}");
+        assert!(
+            candidate["ref"].as_str().unwrap().starts_with('e'),
+            "{candidate}"
+        );
+    }
 
     for (step, code, expected) in [
         (
@@ -114,13 +124,31 @@ fn view_resolves_locators_and_heading_sections() {
     }
     let port = serve(&[(
         "/",
-        "<h2>Plain heading</h2><p>First paragraph</p><button>Store</button><h3>Child heading</h3><p>Child paragraph</p><h2>Next heading</h2><p>Excluded paragraph</p>",
+        concat!(
+            "<h2>Plain heading</h2><p>First paragraph</p><button>Store</button><h3>Child heading</h3>",
+            "<p>Child paragraph</p><h2>Next heading</h2><p>Excluded paragraph</p>",
+            "<input aria-label='Name'><button>Edit</button><button>Edit</button><button>Edit</button>",
+            "<button>Edit</button><p>Other paragraph</p><p>Order 4411</p><button>Edit</button>",
+        ),
     )]);
     let harness = harness("v03-view-target");
     let run = |args: &[&str]| harness.run(&[&["--format", "0.3", "--json"][..], args].concat());
-    assert!(run(&["open", &format!("http://127.0.0.1:{port}/")]).ok);
+    let opened = run(&["open", &format!("http://127.0.0.1:{port}/")]);
+    assert!(opened.ok);
+    let opened = opened.json();
+    let reference = opened["text"]
+        .as_str()
+        .unwrap()
+        .split_once("[e")
+        .unwrap()
+        .1
+        .split_once(' ')
+        .unwrap()
+        .0;
+    let reference = format!("e{reference}");
     for args in [
         &["see", "\"Store\""][..],
+        &["see", &reference],
         &["see", "--text", "button \"Store\""],
     ] {
         let shown = run(args);
@@ -138,6 +166,37 @@ fn view_resolves_locators_and_heading_sections() {
         assert!(text.contains(expected), "{text}");
     }
     assert!(!text.contains("Excluded paragraph"), "{text}");
+    for (target, expected) in [
+        (r#"textbox "Name""#, "textbox Name"),
+        (r#""Edit" nth 2"#, "button Edit"),
+        (r#""Edit" in "Order 4411""#, "button Edit"),
+    ] {
+        let shown = run(&["see", target]);
+        assert!(shown.ok, "{target}: {}", shown.stdout);
+        assert!(
+            shown.json()["text"].as_str().unwrap().contains(expected),
+            "{}",
+            shown.stdout
+        );
+    }
+    let ambiguous = run(&["see", "\"Edit\""]).json();
+    let message = ambiguous["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("5 controls match \"Edit\": "),
+        "{ambiguous}"
+    );
+    assert_eq!(message.matches("button Edit]").count(), 3);
+    assert!(message.ends_with(", … 2 more"), "{ambiguous}");
+    assert_eq!(
+        ambiguous["error"]["hint"],
+        "add nth N or in \"<text near it>\""
+    );
+    let nth = run(&["see", "\"Edit\" nth 9"]).json();
+    assert_eq!(nth["error"]["code"], "locate_nth_out_of_range");
+    assert_eq!(
+        nth["error"]["message"],
+        "\"Edit\" nth 9 asks past the 5 matches"
+    );
 }
 
 #[test]
@@ -185,8 +244,26 @@ fn ref_errors_show_the_current_view_and_press_keeps_its_key() {
             malformed["error"]["message"],
             format!("{reference:?} is not a ref; refs look like e12")
         );
-        assert!(malformed["text"].as_str().unwrap().contains("full view"));
+        assert_eq!(
+            malformed["text"],
+            format!("error ref_malformed: {reference:?} is not a ref; refs look like e12")
+        );
     }
+    let closed = run(&["tabs", "--close", "1", "--list"]).json();
+    assert!(
+        closed["text"]
+            .as_str()
+            .unwrap()
+            .contains("1 tab left\n*[0]"),
+        "{closed}"
+    );
+    let stale = run(&["see", &reference]).json();
+    assert_eq!(stale["error"]["code"], "stale_ref", "{stale}");
+    assert_eq!(
+        stale["error"]["message"],
+        format!("{reference} is gone (was [{reference} button Save])")
+    );
+    assert!(stale["text"].as_str().unwrap().contains("full view"));
 }
 
 #[test]
@@ -213,13 +290,13 @@ fn wait_timeout_uses_configured_seconds_and_shows_wait_start_update() {
         let reply = harness
             .run(
                 &[
-                    &["--format", "0.3", "--json", "--timeout", "2000"][..],
+                    &["--format", "0.3", "--json", "--timeout", "2500"][..],
                     args,
                 ]
                 .concat(),
             )
             .json();
-        let secs = if args[0] == "wait" { 2 } else { 1 };
+        let secs = if args[0] == "wait" { "2.5" } else { "1" };
         assert_eq!(reply["error"]["code"], "wait_timeout", "{reply}");
         assert_eq!(
             reply["error"]["message"],

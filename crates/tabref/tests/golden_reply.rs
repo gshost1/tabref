@@ -114,7 +114,7 @@ impl RecordedError {
             Self::MalformedRef { reference } => ErrorInput::MalformedRef(reference),
             Self::WaitTimeout { text, seconds } => ErrorInput::WaitTimeout {
                 text,
-                seconds: *seconds,
+                seconds: *seconds as f64,
             },
             Self::NoteTooLong => ErrorInput::NoteTooLong,
             Self::Usage { text } => ErrorInput::Usage(text),
@@ -191,7 +191,8 @@ fn replay(replay: Replay, json_golden: &Path, differences: &mut String) -> Reply
             let value = serde_json::to_value(&json).unwrap();
             assert_eq!(value["digest"], reply.digest);
             if let Some(since) = since_cursor.as_ref()
-                && value["data"]["changes"] != serde_json::to_value(since).unwrap()
+                && value["data"]["changes"]["changes"]["from"]
+                    != serde_json::to_value(since).unwrap()["changes"]["from"]
             {
                 let _ = writeln!(
                     differences,

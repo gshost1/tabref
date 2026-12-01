@@ -41,6 +41,7 @@ pub(crate) fn refusal_details(
     if target_is_ref {
         clean_details(&mut details, context);
     }
+    super::super::super::json::replace_node_ids(&mut details, &context.model.tab, context.refs);
     details
 }
 

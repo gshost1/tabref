@@ -203,7 +203,7 @@ fn diff(path: &Path, expected: &str, actual: &str) -> String {
 }
 
 #[test]
-fn json_keeps_the_contract_model_and_annotates_printed_controls_only() {
+fn view_json_replaces_node_ids_and_annotates_printed_controls_only() {
     let replay = load(&directory().join("root-control.json"));
     let mut book = replay.book();
     let model = replay.model.unwrap();
@@ -217,7 +217,15 @@ fn json_keeps_the_contract_model_and_annotates_printed_controls_only() {
     assert!(view["body"]["items"][0]["control"].get("ref").is_none());
     let printed = view["body"]["items"][1]["control"].as_object_mut().unwrap();
     assert_eq!(printed.remove("ref").unwrap(), "e3");
-    assert_eq!(view, serde_json::to_value(model).unwrap());
+    assert!(view["body"]["items"][0]["control"].get("id").is_none());
+    assert!(view["body"].get("id").is_none());
+    for entry in view["ref_order"].as_array_mut().unwrap() {
+        assert!(entry.get("id").is_none());
+        entry.as_object_mut().unwrap().remove("ref");
+    }
+    let mut expected = serde_json::to_value(model).unwrap();
+    remove_fixture_ids(&mut expected);
+    assert_eq!(view, expected);
 }
 
 #[test]
@@ -281,5 +289,24 @@ fn find_json_annotates_controls_and_expanders_only_in_the_printed_rows() {
         book.number(book.tab(), hits[20].control.as_ref().unwrap().id)
             .is_none()
     );
-    assert_eq!(data, serde_json::to_value(hits).unwrap());
+    let mut expected = serde_json::to_value(hits).unwrap();
+    remove_fixture_ids(&mut expected);
+    assert_eq!(data, expected);
+}
+
+fn remove_fixture_ids(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(fields) => {
+            fields.remove("id");
+            for field in fields.values_mut() {
+                remove_fixture_ids(field);
+            }
+        }
+        serde_json::Value::Array(values) => {
+            for item in values {
+                remove_fixture_ids(item);
+            }
+        }
+        _ => {}
+    }
 }
