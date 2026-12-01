@@ -296,11 +296,12 @@ impl<'a> RecordContext<'a> {
                 vec![],
                 Kind::Text,
             ),
-            Change::Url { old, new } => (
-                format!("~ -> {}", url_change(old, new)),
-                vec![],
-                Kind::Changed,
-            ),
+            Change::Url { old, new } => {
+                return Some(Line::uncapped(
+                    format!("~ -> {}", url_change(old, new)),
+                    vec![],
+                ));
+            }
             Change::Meta { .. } => {
                 let lines: Vec<_> = [
                     self.before

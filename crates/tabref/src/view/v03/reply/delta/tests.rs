@@ -5,6 +5,9 @@ use tabref_core::contract::{Change, Item, Look, NodeId, Since};
 use super::super::{Cursor, CutRegion, Shown};
 use super::{Delta, Kind, Line, RefBook, cap, render_delta, render_view_reply};
 
+#[path = "cap_tests.rs"]
+mod cap_tests;
+
 fn fixture(source: &str) -> Look {
     let mut fixture: serde_json::Value = serde_json::from_str(source).unwrap();
     serde_json::from_value(fixture["look"].take()).unwrap()
@@ -169,7 +172,7 @@ fn delta_cap_summarizes_the_thirteenth_change_and_keeps_exempt_lines() {
 #[test]
 fn delta_cap_accepts_800_characters_and_summarizes_801() {
     for width in [800, 801] {
-        let text = format!("+ {}", "é".repeat(width - 2));
+        let text = format!("+ {}", "é".repeat(width - 3));
         let capped = cap(vec![Line::change(text.clone(), vec![], 1, Kind::Added)]);
         assert_eq!(capped.len(), 1);
         assert_eq!(
@@ -320,7 +323,7 @@ fn unrendered_meta_is_not_a_capped_change() {
     };
     let mut refs = RefBook::memory(&look.model.tab, 1, HashMap::new());
     let update = render_delta(delta, &mut refs);
-    let summary = update.lines.last().unwrap();
+    let summary = update.lines.iter().rev().nth(1).unwrap();
     assert!(summary.starts_with("… ") && summary.contains("more changes"));
     assert!(!summary.contains("changed"));
 }

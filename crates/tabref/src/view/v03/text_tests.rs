@@ -210,12 +210,13 @@ fn controls_pack_at_40_printed_characters_but_stand_alone_at_41() {
                 format!("{}\\[", "é".repeat(27)),
             ),
         ] {
-            page.body.items = vec![
-                button(101, "Before"),
-                text(102, "Label"),
-                control(103, role, &name),
-                button(104, "After"),
-            ];
+            page.body.items = vec![button(101, "Before")];
+            if role != "button" {
+                page.body.items.push(text(102, "Label"));
+            }
+            page.body
+                .items
+                .extend([control(103, role, &name), button(104, "After")]);
             let token = format!("[e2 {role} {printed}]");
             assert_eq!(token.chars().count(), width);
             let mut refs = RefBook::memory(&page.tab, 1, HashMap::new());
@@ -224,11 +225,14 @@ fn controls_pack_at_40_printed_characters_but_stand_alone_at_41() {
                 (40, "select") => vec![format!(
                     "[e1 button Before] · Label · {token} [e3 button After]"
                 )],
-                (40, _) => vec![format!(
-                    "[e1 button Before] Label {token} [e3 button After]"
-                )],
-                _ => vec![
+                (40, _) => vec![format!("[e1 button Before] {token} [e3 button After]")],
+                (_, "select") => vec![
                     "[e1 button Before] Label".into(),
+                    token,
+                    "[e3 button After]".into(),
+                ],
+                _ => vec![
+                    "[e1 button Before]".into(),
                     token,
                     "[e3 button After]".into(),
                 ],
@@ -243,6 +247,33 @@ fn controls_pack_at_40_printed_characters_but_stand_alone_at_41() {
                 expected
             );
         }
+    }
+}
+
+#[test]
+fn long_link_tokens_do_not_break_paragraph_or_list_prose() {
+    let mut page = model(MAIN);
+    let title = "Read the complete terms and conditions of the offer";
+    for kind in [BlockKind::Paragraph, BlockKind::ListItem] {
+        let mut block = page.body.clone();
+        block.id = NodeId(101);
+        block.kind = kind;
+        block.items = vec![
+            text(102, "Please"),
+            control(103, "link", title),
+            text(104, "before ordering."),
+        ];
+        page.body.items = vec![Item::Block(block)];
+        let mut refs = RefBook::memory(&page.tab, 1, HashMap::new());
+        let rendered = render_main(&page, None, &ViewOptions::default(), &mut refs);
+        assert!(
+            rendered
+                .text
+                .lines()
+                .any(|line| line.contains(&format!("Please [e1 link {title}] before ordering."))),
+            "{}",
+            rendered.text
+        );
     }
 }
 

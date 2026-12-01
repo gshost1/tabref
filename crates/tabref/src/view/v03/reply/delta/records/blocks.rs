@@ -44,7 +44,11 @@ impl RecordContext<'_> {
             "tabref see --all",
         );
         numbers.finish();
-        let mut ids = if anonymous { vec![] } else { vec![block.id] };
+        let mut row_ids = if anonymous {
+            vec![]
+        } else {
+            vec![vec![block.id]]
+        };
         let inline = !modal
             && !anonymous
             && matches!(fitted.lines.as_slice(), [line] if
@@ -59,19 +63,24 @@ impl RecordContext<'_> {
             } else if inline {
                 first.push(' ');
                 first.push_str(line.text.trim_start());
+                row_ids[0].extend(line.printed());
+                continue;
             } else {
                 first.push('\n');
                 first.push_str(&line.text);
             }
-            ids.extend(line.printed());
+            row_ids.push(line.printed().collect());
         }
         if first.is_empty() {
             return None;
         }
         Some(if modal {
-            Line::uncapped(first, ids)
+            Line::uncapped(first, row_ids.into_iter().flatten().collect())
         } else {
-            Line::change(first, ids, 1, Kind::Added)
+            Line {
+                row_ids,
+                ..Line::change(first, vec![], 1, Kind::Added)
+            }
         })
     }
 }

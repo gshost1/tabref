@@ -231,6 +231,11 @@ impl Line<'_> {
         let mut previous_standalone = false;
         let mut form_end = 0;
         let mut form = false;
+        let limit_controls = self.form
+            || self
+                .parts
+                .iter()
+                .all(|part| matches!(part, Part::Control(..)));
         for (index, part) in self.parts.iter().enumerate() {
             let mark = numbers.mark();
             let (mut text, mut id, mut reference) = part.render(numbers, url, options);
@@ -238,7 +243,8 @@ impl Line<'_> {
                 Part::Control(_, labels) => Some(labels),
                 _ => None,
             };
-            let standalone = labels.is_some() && text.text.chars().count() > ITEM_MAX;
+            let standalone =
+                limit_controls && labels.is_some() && text.text.chars().count() > ITEM_MAX;
             if standalone {
                 form_end = index + 1;
                 form = false;
@@ -276,7 +282,7 @@ impl Line<'_> {
             let separator = if spans.is_empty() { "" } else { separator };
             let start = append(&mut prefix, part, &text, separator);
             previous_standalone =
-                (labels.is_some() || form) && prefix.text[start..].chars().count() > ITEM_MAX;
+                standalone || form && prefix.text[start..].chars().count() > ITEM_MAX;
             if let Some(id) = id {
                 let end = depth * 2 + prefix.text.len();
                 spans.push(Span {

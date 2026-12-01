@@ -77,13 +77,21 @@ pub(crate) fn render_delta(delta: Delta<'_>, refs: &mut RefBook) -> RenderedUpda
     let mut text = Vec::new();
     let mut numbers = refs.numbering();
     for line in cap(lines) {
-        for &id in &line.ids {
+        let ids = line.ids.iter().chain(line.row_ids.iter().flatten());
+        for &id in ids.clone() {
             if preview.number(&model.tab, id).is_some() {
                 numbers.number(id);
             }
         }
-        shown.ids.extend(line.ids.iter().copied());
+        shown.ids.extend(ids.copied());
         text.push(line.text);
+    }
+    if !changes.churn.is_empty() {
+        let count = changes.churn.len();
+        let noun = if count == 1 { "place" } else { "places" };
+        text.push(format!(
+            "~ also changing on its own: {count} {noun} (not listed)"
+        ));
     }
     numbers.finish();
     let ids = index(model);
@@ -136,8 +144,8 @@ struct Line {
     uncapped: bool,
     text: String,
     ids: Vec<NodeId>,
+    row_ids: Vec<Vec<NodeId>>,
     counts: [usize; KINDS.len()],
-    rows: usize,
 }
 
 impl Line {
@@ -146,9 +154,9 @@ impl Line {
         counts[kind as usize] = count;
         Self {
             uncapped: false,
-            rows: text.lines().count(),
             text,
             ids,
+            row_ids: vec![],
             counts,
         }
     }
@@ -156,9 +164,9 @@ impl Line {
     fn marker(text: String) -> Self {
         Self {
             uncapped: false,
-            rows: 1,
             text,
             ids: vec![],
+            row_ids: vec![],
             counts: [0; KINDS.len()],
         }
     }
@@ -173,6 +181,10 @@ impl Line {
 
     fn count(&self) -> usize {
         self.counts.iter().sum()
+    }
+
+    fn foldable(&self) -> bool {
+        !self.uncapped && !self.text.contains('\n')
     }
 }
 
@@ -212,8 +224,7 @@ fn records(
             continue;
         }
         if let Some(line) = context.line(position, record) {
-            if !line.uncapped
-                && line.rows == 1
+            if line.foldable()
                 && let Some(&index) = folded.get(&line.text)
             {
                 let previous: &mut Line = &mut lines[index];
@@ -221,8 +232,9 @@ fn records(
                     *count += added;
                 }
                 previous.ids.extend(line.ids);
+                previous.ids.extend(line.row_ids.into_iter().flatten());
             } else {
-                if !line.uncapped && line.rows == 1 {
+                if line.foldable() {
                     folded.insert(line.text.clone(), lines.len());
                 }
                 lines.push(line);
@@ -242,14 +254,7 @@ fn records(
         marker.counts = hidden_counts;
         lines.push(marker);
     }
-    if !changes.churn.is_empty() {
-        let count = changes.churn.len();
-        let noun = if count == 1 { "place" } else { "places" };
-        lines.push(Line::marker(format!(
-            "~ also changing on its own: {count} {noun} (not listed)"
-        )));
-    }
-    if lines.is_empty() {
+    if lines.is_empty() && changes.churn.is_empty() {
         lines.push(Line::uncapped(no_change(&changes.coverage), vec![]));
     }
     lines
@@ -280,32 +285,34 @@ fn cap(lines: Vec<Line>) -> Vec<Line> {
     let mut result = Vec::new();
     let mut omitted = [0; KINDS.len()];
     let mut capped = false;
-    for line in lines {
+    for mut line in lines {
         if line.uncapped {
             result.push(line);
             continue;
         }
-        if !capped {
-            let mut change_lines = line
-                .text
-                .lines()
-                .filter(|row| matches!(row.as_bytes(), [b'+' | b'-' | b'~', b' ', ..]))
-                .peekable();
-            if change_lines.peek().is_none() && line.count() > 0 {
-                chars += line.text.chars().count() + usize::from(rows > 0);
-                rows += 1;
+        let mut kept = 0;
+        let mut bytes = 0;
+        for row in line.text.lines() {
+            let cost = row.chars().count() + 1;
+            if capped || rows == MAX_LINES || chars + cost > MAX_CHARS {
+                capped = true;
+                break;
             }
-            for row in change_lines {
-                chars += row.chars().count() + usize::from(rows > 0);
-                rows += 1;
-            }
-            capped = rows > MAX_LINES || chars > MAX_CHARS;
+            rows += 1;
+            chars += cost;
+            bytes += row.len() + 1;
+            kept += 1;
         }
         if capped {
             for (count, added) in omitted.iter_mut().zip(line.counts) {
                 *count += added;
             }
-        } else {
+            if kept > 0 {
+                line.text.truncate(bytes - 1);
+                line.row_ids.truncate(kept);
+            }
+        }
+        if kept > 0 {
             result.push(line);
         }
     }
