@@ -46,6 +46,21 @@ impl Proof {
                     text = text.replace(line, "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it");
                 }
             }
+            if let Ok(json) = serde_json::from_str::<Value>(&text)
+                && let Some(warnings) = json["data"]["warnings"].as_array()
+            {
+                for warning in warnings {
+                    if warning.as_str().is_some_and(|warning| {
+                        warning.starts_with("port ")
+                            && warning.ends_with("not by a Chrome of this user; tabref attached only because --cdp names it")
+                    }) {
+                        text = text.replace(
+                            &serde_json::to_string(warning).unwrap(),
+                            r#""port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it""#,
+                        );
+                    }
+                }
+            }
             if let Some((prefix, rest)) = text.split_once("ok after ")
                 && let Some((elapsed, suffix)) = rest.split_once(" ms waiting for ")
                 && !elapsed.is_empty()

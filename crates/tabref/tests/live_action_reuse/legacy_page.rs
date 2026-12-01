@@ -15,6 +15,8 @@ use super::record::Proof;
 
 #[path = "legacy_cli.rs"]
 mod legacy_cli;
+#[path = "legacy_tabs.rs"]
+mod legacy_tabs;
 #[path = "legacy_wait.rs"]
 mod legacy_wait;
 use legacy_cli::{call, checked};
