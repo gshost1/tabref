@@ -165,6 +165,14 @@ fn adopted_present_ref_wait_keeps_the_direct_trace() {
                 assert!(!String::from_utf8_lossy(&output.stdout).contains("hidden-test-value"));
                 assert!(!String::from_utf8_lossy(&output.stderr).contains("hidden-test-value"));
             }
+            if workload == "short-value-timeout" {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                let elapsed = stderr
+                    .split_once("error TIMEOUT (wait_timeout): waited ")
+                    .and_then(|(_, rest)| rest.split_once(" ms for "))
+                    .and_then(|(ms, _)| ms.parse::<u64>().ok());
+                assert!(elapsed.is_some_and(|ms| ms >= 1200), "{stderr}");
+            }
             samples.push(proof.sample(workload, &output, &trace, attached));
         }
         proof.check(name == "direct", &samples);

@@ -1,5 +1,6 @@
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{ExitStatus, Output};
 
 use serde_json::{Value, json};
 
@@ -69,7 +70,6 @@ impl Proof {
             if let Ok(json) = serde_json::from_str::<Value>(&text)
                 && json["command"] == "wait"
                 && let Some(elapsed) = json["data"]["elapsed_ms"].as_u64()
-                && elapsed > 0
             {
                 text = text.replacen(
                     &format!(r#""elapsed_ms":{elapsed},"#),
@@ -79,7 +79,7 @@ impl Proof {
             }
             if let Some((prefix, rest)) = text.split_once("ok after ")
                 && let Some((elapsed, suffix)) = rest.split_once(" ms waiting for ")
-                && elapsed.parse::<u64>().is_ok_and(|ms| ms > 0)
+                && elapsed.parse::<u64>().is_ok()
             {
                 text = format!("{prefix}ok after <elapsed> ms waiting for {suffix}");
             }
@@ -87,7 +87,7 @@ impl Proof {
                 && let Some((prefix, rest)) =
                     text.split_once("error TIMEOUT (wait_timeout): waited ")
                 && let Some((elapsed, suffix)) = rest.split_once(" ms for ")
-                && elapsed.parse::<u64>().is_ok_and(|ms| ms >= 1200)
+                && elapsed.parse::<u64>().is_ok()
             {
                 text = format!(
                     "{prefix}error TIMEOUT (wait_timeout): waited <elapsed> ms for {suffix}"
@@ -184,4 +184,29 @@ fn collapse_hidden_polls(sample: &mut Value) {
         .count();
     assert!(count > 1, "expected actionability polling");
     methods.drain(start + 1..start + count);
+}
+
+#[test]
+fn immediate_wait_receipts_normalize_zero_elapsed() {
+    let proof = Proof::new("wait", 0, Path::new("/scratch"), 1);
+    for (raw, normalized) in [
+        (
+            "ok after 0 ms waiting for the address to contain \"/ready\"\n",
+            "ok after <elapsed> ms waiting for the address to contain \"/ready\"\n",
+        ),
+        (
+            r#"{"command":"wait","data":{"elapsed_ms":0,"now":"visible"}}"#,
+            r#"{"command":"wait","data":{"elapsed_ms":"<elapsed>","now":"visible"}}"#,
+        ),
+    ] {
+        let output = Output {
+            status: ExitStatus::from_raw(0),
+            stdout: raw.as_bytes().to_vec(),
+            stderr: Vec::new(),
+        };
+        assert_eq!(
+            proof.sample("wait", &output, &[], [0, 0])["stdout"],
+            normalized
+        );
+    }
 }
