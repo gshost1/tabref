@@ -93,7 +93,13 @@ pub(super) fn display(error: &AppError) -> ErrorDisplay {
             &code,
             ErrorText {
                 message: error.message.clone(),
-                hint: error.suggestion.clone(),
+                hint: if code == "cdp_not_a_browser" {
+                    Some(
+                        "read and act on the app's page with see and do (js to read it)".to_owned(),
+                    )
+                } else {
+                    error.suggestion.clone()
+                },
             },
         )
         .display()
@@ -131,18 +137,7 @@ pub(super) fn batch_failure(
     let mut batch: FailedBatch = serde_json::from_str(encoded)?;
     batch.command = "tabref do".to_owned();
     let skipped = total - steps.len() - 1;
-    let mut lines = steps
-        .iter()
-        .filter_map(|step| step.text.lines().next())
-        .collect::<Vec<_>>();
-    lines.push(batch.text.trim_end_matches('\n'));
-    let skipped_line = match skipped {
-        0 => None,
-        1 => Some("1 step after it did not run".to_owned()),
-        count => Some(format!("{count} steps after it did not run")),
-    };
-    lines.extend(skipped_line.as_deref());
-    batch.text = lines.join("\n");
+    batch.text = batch_text(steps, &batch.text, skipped);
     let details = &mut batch.error.details;
     if !details.is_object() {
         *details = json!({});
@@ -161,6 +156,21 @@ pub(super) fn batch_failure(
     error.details =
         Some(json!({ "format_03": serde_json::to_string(&batch)?, "text": batch.text }));
     Ok(error)
+}
+
+fn batch_text(steps: &[StepReport], failure: &str, skipped: usize) -> String {
+    let mut lines = steps
+        .iter()
+        .filter_map(|step| step.text.lines().next())
+        .collect::<Vec<_>>();
+    lines.push(failure.trim_end_matches('\n'));
+    let skipped_line = match skipped {
+        0 => None,
+        1 => Some("1 step after it did not run".to_owned()),
+        count => Some(format!("{count} steps after it did not run")),
+    };
+    lines.extend(skipped_line.as_deref());
+    lines.join("\n")
 }
 
 pub(super) fn is_formatted(error: &AppError) -> bool {
@@ -184,4 +194,47 @@ pub(super) fn carry_error(
         error.details = Some(serde_json::json!({ "format_03": json, "text": text }));
     }
     error
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn batch_text_lists_ran_failed_and_skipped_steps_in_order() {
+        let steps = [StepReport {
+            text: "ok fill\npage changed: full view".into(),
+            digest: None,
+            data: Value::Null,
+        }];
+        assert_eq!(
+            batch_text(&steps, "error element_disabled: locked\n", 1),
+            "ok fill\nerror element_disabled: locked\n1 step after it did not run"
+        );
+        assert_eq!(
+            batch_text(&steps, "error element_disabled: locked\n", 2),
+            "ok fill\nerror element_disabled: locked\n2 steps after it did not run"
+        );
+    }
+
+    #[test]
+    fn success_and_error_wire_envelopes_have_ordered_keys_and_trimmed_text() {
+        let outcome = success("tabref see", "view".into(), Some("view"), json!({})).unwrap();
+        assert_eq!(
+            outcome.data["format_03"],
+            r#"{"version":"0.3","ok":true,"command":"tabref see","text":"view","digest":"view","data":{}}"#
+        );
+        let display = ErrorInput::MalformedRef("e01").display();
+        let mut refs = crate::view::v03::RefBook::memory("", 1, Default::default());
+        let reply = render_error(&display, &[], None, &mut refs);
+        let wire =
+            serde_json::to_string(&error_json("tabref see e01", &reply, &display, None, None))
+                .unwrap();
+        assert_eq!(
+            wire,
+            r#"{"version":"0.3","ok":false,"command":"tabref see e01","text":"error ref_malformed: \"e01\" is not a ref; refs look like e12","digest":"error ref_malformed: \"e01\" is not a ref; refs look like e12","error":{"code":"ref_malformed","message":"\"e01\" is not a ref; refs look like e12","hint":null,"details":null}}"#
+        );
+    }
 }

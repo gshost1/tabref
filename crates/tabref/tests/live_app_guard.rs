@@ -124,6 +124,10 @@ fn v03_blocks_app_navigation_and_close_before_any_step_runs() {
         assert!(!refused.ok);
         let reply = refused.json();
         assert_eq!(reply["error"]["code"], "cdp_not_a_browser", "{reply}");
+        assert_eq!(
+            reply["error"]["hint"],
+            "read and act on the app's page with see and do (js to read it)"
+        );
     }
     assert_eq!(tabref.ok(&["tabs"]).stdout.lines().count(), 1);
     let still = tabref.ok(&["js", "document.getElementById('out').textContent"]);
