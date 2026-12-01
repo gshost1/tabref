@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 4 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 5 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -171,21 +171,21 @@ on its own line just before the view, so a model can learn why:
 ## A7. Action reply
 
 ```
-ok click [e12 button Add to cart]
+ok click [e12 button Add to cart (disabled)]
 ~ in "Cart": "Cart (0)" -> "Cart (1)"
 + alert: Added to cart. [e231 View cart -> /cart]
-~ [e12 button Add to cart (disabled)]
 ```
 
 ### A7.1 Receipt (first line, always)
 
 `ok <verb> <target>[ <readback>]` where `<target>` is the control token as printed after the action
-(states included). The receipt states what was sent and read back; what came of it is the first effect line, and
+(states included). The target's own `Value` and `States` records print no delta line, since the receipt
+already shows them. The receipt states what was sent and read back; what came of it is the first effect line, and
 history tools keep both as the digest (§A7.6).
 
 | Outcome [C§5] | Receipt |
 |---|---|
-| Delivered | `ok click [e12 button Add to cart]` |
+| Delivered | `ok click [e12 button Add to cart (disabled)]` (the click disabled it) |
 | Delivered, Field readback | `ok fill [e3 textbox Email = "ada@example.com"]` (value read back, inside the token) |
 | Delivered, Selected readback | `ok select [e7 select Size = "M"]` |
 | Delivered, check/uncheck | `ok check [e8 checkbox Terms (checked)]` |
@@ -239,7 +239,7 @@ event or notes line:
 | Reply | First effect line | Digest |
 |---|---|---|
 | Navigated (§B6) | `-> /cart "Cart"` | `ok click [e9 View cart -> /cart]; -> /cart "Cart"` |
-| Delta | its first line | `ok click [e12 button Add to cart]; ~ in "Cart": "Cart (0)" -> "Cart (1)"` |
+| Delta | its first line | `ok click [e12 button Add to cart (disabled)]; ~ in "Cart": "Cart (0)" -> "Cart (1)"` |
 | Opened a modal block | `opened dialog "Sign in":` | `ok click [e4 button Sign in]; opened dialog "Sign in":` |
 | Nothing changed | `no visible page change` (with its `; not checked: …`) | `ok click [e5 button Save]; no visible page change` |
 | Full view for a reason (§A6) | the reason line | `ok click [e3 button Sort]; too many changes: full view` |
