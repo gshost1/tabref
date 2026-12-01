@@ -7,6 +7,8 @@ mod binding_tests;
 #[cfg(test)]
 mod delivery_tests;
 pub(in crate::engine) mod events;
+#[cfg(test)]
+mod focus_model_tests;
 mod id;
 mod model;
 mod preflight;

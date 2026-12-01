@@ -5,7 +5,7 @@ use tabref_core::capability::CLICK;
 use tabref_core::contract::{
     Block, Deadline, Frames, Item, Look, NodeId, PageModel, RefNode, Since, TabId,
 };
-use tabref_core::{AppError, is_ref_able};
+use tabref_core::{AppError, is_ref_able, state};
 
 use super::LegacyEngine;
 use super::id::{element_id, hash};
@@ -214,11 +214,20 @@ impl LegacyEngine<'_> {
             })?,
             None => outline_with_origins(&capture.input, Some(&loaders)),
         };
-        let (body, dialogs, stats) = capture.convert(tracked, &doc);
+        let (mut body, mut dialogs, stats) = capture.convert(tracked, &doc);
+        let focused: HashSet<_> = capture
+            .snapshot
+            .preorder()
+            .into_iter()
+            .filter(|(node, _)| state::has_state(&node.presentation.states, state::FOCUSED))
+            .filter_map(|(_, origin)| {
+                origin.map(|origin| (origin.target_id.as_str(), origin.backend_node_id))
+            })
+            .collect();
         self.version += 1;
         let mut non_elements = HashSet::new();
-        non_element_ids(&body, &capture.tokens, &mut non_elements);
-        non_element_ids(&dialogs, &capture.tokens, &mut non_elements);
+        index_model_nodes(&mut body, &capture.tokens, &focused, &mut non_elements);
+        index_model_nodes(&mut dialogs, &capture.tokens, &focused, &mut non_elements);
         self.non_elements.insert(tab.clone(), non_elements);
         self.identities
             .insert(tab.clone(), identities(&capture.ref_order));
@@ -289,21 +298,28 @@ pub(super) fn identities(ref_order: &[RefNode]) -> HashMap<NodeId, (String, Opti
         .collect()
 }
 
-fn non_element_ids(
-    block: &Block,
+fn index_model_nodes(
+    block: &mut Block,
     tokens: &HashMap<NodeId, ElementToken>,
+    focused: &HashSet<(&str, i64)>,
     ids: &mut HashSet<NodeId>,
 ) {
     if !tokens.contains_key(&block.id) {
         ids.insert(block.id);
     }
-    for item in &block.items {
+    for item in &mut block.items {
         match item {
-            Item::Block(child) => non_element_ids(child, tokens, ids),
+            Item::Block(child) => index_model_nodes(child, tokens, focused, ids),
             Item::Text { id, .. } | Item::Break { id } => {
                 ids.insert(*id);
             }
-            Item::Control(_) => {}
+            Item::Control(control) => {
+                if tokens.get(&control.id).is_some_and(|token| {
+                    focused.contains(&(token.target_id.as_str(), token.backend_node_id))
+                }) {
+                    control.states.insert(0, state::FOCUSED.to_owned());
+                }
+            }
         }
     }
 }
