@@ -1,4 +1,13 @@
 <!doctype html><title>Ticket form</title>
+<link rel="stylesheet" href="/receipt-layout.css">
+<style>
+  form { width: 560px; height: 28px; font-size: 0; white-space: nowrap; }
+  label { display: inline-block; position: relative; width: 184px; height: 28px;
+          margin-right: 8px; font-size: 16px; vertical-align: top; overflow: hidden; }
+  select { position: absolute; right: 0; box-sizing: border-box;
+           width: 104px; height: 28px; line-height: 20px; }
+  button { vertical-align: top; }
+</style>
 <p role=alert>Ticket could not be saved: enter an owner.</p>
 <form action=/form-error>
 <label>Status <select name=status><option>Open</option><option>Pending</option><option>Resolved</option></select></label>

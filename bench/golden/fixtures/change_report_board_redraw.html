@@ -1,5 +1,15 @@
 <!doctype html>
 <title>Task board</title>
+<link rel="stylesheet" href="receipt-layout.css">
+<style>
+  .column { width: 420px; }
+  .card { height: 64px; font-size: 0; white-space: nowrap; overflow: hidden; }
+  .card h3 { margin: 0; font-size: 19px; }
+  .badge { display: inline-block; width: 48px; font-size: 16px; }
+  #menu-host > div { width: 328px; height: 28px; font-size: 0; white-space: nowrap; }
+  .card button, #menu-host button { vertical-align: top; }
+  #menu-host button + button { margin-left: 8px; }
+</style>
 <h1>Task board</h1>
 <div id="board"></div>
 <div id="menu-host"></div>

@@ -1,4 +1,9 @@
 <!doctype html><title>Owned category editor</title>
+<link rel="stylesheet" href="receipt-layout.css">
+<style>
+  #combo { width: 184px; height: 28px; }
+  input { display: block; box-sizing: border-box; width: 184px; height: 28px; line-height: 20px; }
+</style>
 <div role=combobox aria-label=Category aria-owns=owned-list aria-expanded=false id=combo>
 <input aria-label="Search categories" onclick="document.getElementById('owned-list').hidden=false;document.getElementById('combo').setAttribute('aria-expanded','true')">
 </div>

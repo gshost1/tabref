@@ -1,4 +1,9 @@
 <!doctype html><title>Category editor</title>
+<link rel="stylesheet" href="receipt-layout.css">
+<style>
+  label { display: block; width: 96px; height: 24px; white-space: nowrap; overflow: hidden; }
+  input { display: block; box-sizing: border-box; width: 184px; height: 28px; line-height: 20px; }
+</style>
 <label for=category>Category</label>
 <input id=category role=combobox aria-controls=categories aria-expanded=false value=News>
 <ul id=categories role=listbox aria-label=Category hidden></ul>

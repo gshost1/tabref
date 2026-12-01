@@ -1,5 +1,8 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Action reuse</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>Action reuse</title>
+<link rel="stylesheet" href="receipt-layout.css">
+<style>body > button { display: block; }</style>
+</head>
 <body><h1>Action reuse</h1>
 <button id="go" onclick="document.getElementById('out').textContent='done';const b=document.createElement('button');b.textContent='Undo';document.body.append(b)">Go</button>
 <button onclick="document.getElementById('out').textContent='wrong'">Go now</button>
