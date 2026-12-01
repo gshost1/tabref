@@ -15,7 +15,7 @@ pub fn scroll_into_view(
     deadline: Deadline,
 ) -> Result<(), AppError> {
     prove_document(connection, session, token, deadline)?;
-    scroll_node(connection, session, token, deadline)
+    scroll_node_with(connection, session, token, deadline, true)
 }
 
 /// The centre of the node's border box in CSS pixels of the main frame's
@@ -38,7 +38,32 @@ pub(crate) fn scroll_node(
     token: &ElementToken,
     deadline: Deadline,
 ) -> Result<(), AppError> {
-    let error = match scroll_backend(connection, session, token.backend_node_id, deadline) {
+    scroll_node_with(connection, session, token, deadline, false)
+}
+
+fn scroll_node_with(
+    connection: &mut CdpConnection,
+    session: &PageSession,
+    token: &ElementToken,
+    deadline: Deadline,
+    input: bool,
+) -> Result<(), AppError> {
+    let call = if input {
+        CdpConnection::call_input
+    } else {
+        CdpConnection::call
+    };
+    let scroll = |connection: &mut CdpConnection, backend_node_id| {
+        call(
+            connection,
+            "DOM.scrollIntoViewIfNeeded",
+            json!({ "backendNodeId": backend_node_id }),
+            Some(&session.session_id),
+            deadline,
+        )
+        .map(|_| ())
+    };
+    let error = match scroll(connection, token.backend_node_id) {
         Ok(()) => return Ok(()),
         Err(error) => not_rendered(error, token),
     };
@@ -48,23 +73,7 @@ pub(crate) fn scroll_node(
     let Some(child) = drawn_child(connection, session, token, deadline)? else {
         return Err(error);
     };
-    scroll_backend(connection, session, child.backend_node_id, deadline).map_err(|_| error)
-}
-
-fn scroll_backend(
-    connection: &mut CdpConnection,
-    session: &PageSession,
-    backend_node_id: i64,
-    deadline: Deadline,
-) -> Result<(), AppError> {
-    connection
-        .call(
-            "DOM.scrollIntoViewIfNeeded",
-            json!({ "backendNodeId": backend_node_id }),
-            Some(&session.session_id),
-            deadline,
-        )
-        .map(|_| ())
+    scroll(connection, child.backend_node_id).map_err(|_| error)
 }
 
 fn node_center(

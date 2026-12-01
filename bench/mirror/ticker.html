@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Mirror ticker</title>
+<h1>Mirror ticker</h1>
+<button id="start">Start ticker</button>
+<button id="poll">Start long poll</button>
+<button id="late">Schedule late change</button>
+<button id="release">Release long poll</button>
+<p id="ticks">Ticker idle</p>
+<p id="polled">Poll idle</p>
+<p id="delayed">No late change</p>
+<script>
+const set = (id, text) => document.getElementById(id).textContent = text;
+document.getElementById('start').onclick = () => {
+  let tick = 0;
+  const timer = setInterval(() => {
+    set('ticks', 'Ticker tick ' + ++tick);
+    if (tick === 3) clearInterval(timer);
+  }, 100);
+};
+document.getElementById('poll').onclick = () => {
+  set('polled', 'Poll pending');
+  fetch('/__mirror_poll').then(() => set('polled', 'Poll completed'));
+};
+document.getElementById('late').onclick = () => {
+  setTimeout(() => set('delayed', 'Late change applied'), 700);
+};
+document.getElementById('release').onclick = () => fetch('/__mirror_release');
+</script>

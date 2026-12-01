@@ -23,6 +23,19 @@ const CANCEL_SLICE: Duration = Duration::from_millis(50);
 const CLEANUP_SLICE: Duration = Duration::from_millis(20);
 
 impl CdpConnection {
+    /// Like `call`, but explicitly tracks a request that dispatches input
+    /// through a method also used for other purposes (e.g. a page script).
+    pub fn call_input(
+        &mut self,
+        method: &str,
+        params: Value,
+        session_id: Option<&str>,
+        deadline: Deadline,
+    ) -> Result<Value, AppError> {
+        let id = self.send_request((method, true), params, session_id, deadline)?;
+        self.reply(id, deadline)
+    }
+
     pub(super) fn read_one(&mut self, deadline: Deadline) -> Result<(), AppError> {
         let text = self.receive_text(deadline)?;
         if let Some(event) = self.route(&text, deadline)? {
@@ -66,6 +79,15 @@ impl CdpConnection {
                 Ok(None)
             }
             Some(Incoming::UnreadableReply { id }) => {
+                if text.len() < RAW_SCAN_MIN
+                    && self
+                        .replies
+                        .waiter(id)
+                        .is_some_and(|waiter| waiter.raw_deep)
+                    && self.settle_raw(text)
+                {
+                    return Ok(None);
+                }
                 if self.replies.take_late_script_session(id).is_some() {
                     self.health.closed = true;
                 }
@@ -75,6 +97,12 @@ impl CdpConnection {
                 Ok(None)
             }
             Some(Incoming::Event(mut event)) => {
+                if let Some(bindings) = self.bindings.as_deref_mut() {
+                    if bindings.route(&mut event) {
+                        return Ok(None);
+                    }
+                    bindings.route_lifecycle(&event);
+                }
                 self.note_child_tab(&event);
                 self.answer_dialog(&mut event, deadline)?;
                 if event.method == DETACHED {
@@ -115,15 +143,11 @@ impl CdpConnection {
         }
     }
 
-    /// Settles a large reply someone wants raw from its id and error alone,
-    /// without building the rest of it. `false` when the frame is not one.
-    pub(super) fn settle_raw(&mut self, text: &str) -> bool {
+    fn settle_raw(&mut self, text: &str) -> bool {
         let Ok(envelope) = serde_json::from_str::<FrameEnvelope>(text) else {
             return false;
         };
-        let Some(id) = envelope.id else {
-            return false;
-        };
+        let Some(id) = envelope.id else { return false };
         let Some(waiter) = self.replies.waiter(id).filter(|waiter| waiter.raw) else {
             return false;
         };

@@ -88,7 +88,7 @@ pub fn apply(model: &PageModel, set: &ChangeSet) -> Result<PageModel, ApplyError
         });
     }
 
-    let mut removals = Removals::new(model);
+    let mut removals = Removals::new(model, &set.records);
     let mut model = model.clone();
     let mut seen = HashSet::from([model.body.id]);
     if !seen.insert(model.dialogs.id) {

@@ -20,6 +20,7 @@ pub enum ScrollSite<'a> {
 pub(crate) struct SiteScript<'s> {
     pub(crate) function: &'s str,
     pub(crate) arguments: &'s [Value],
+    pub(crate) input: bool,
 }
 
 impl ScrollSite<'_> {
@@ -38,6 +39,7 @@ impl ScrollSite<'_> {
             (delta, true),
             deadline,
         )
+        .map(|(outcome, _)| outcome)
     }
 
     /// Checks rendered text inside the same container a scroll would move.
@@ -54,6 +56,7 @@ impl ScrollSite<'_> {
             SiteScript {
                 function: VISIBLE_TEXT,
                 arguments: &[json!(text)],
+                input: false,
             },
             deadline,
         )
@@ -86,12 +89,19 @@ impl ScrollSite<'_> {
         let SiteScript {
             function,
             arguments,
+            input,
         } = script;
+        let call = if input {
+            CdpConnection::call_input
+        } else {
+            CdpConnection::call
+        };
         let reply = match self {
             Self::Page => {
                 let listed: Vec<String> = arguments.iter().map(Value::to_string).collect();
                 let expression = format!("({function}).call(window, {})", listed.join(", "));
-                connection.call(
+                call(
+                    connection,
                     "Runtime.evaluate",
                     json!({
                         "expression": expression,
@@ -112,7 +122,8 @@ impl ScrollSite<'_> {
                         .iter()
                         .map(|value| json!({ "value": value }))
                         .collect();
-                    connection.call(
+                    call(
+                        connection,
                         "Runtime.callFunctionOn",
                         json!({
                         "objectId": object,

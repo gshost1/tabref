@@ -74,12 +74,38 @@ pub(crate) fn call_function(
     call: ElementCall,
     deadline: Deadline,
 ) -> Result<Value, AppError> {
+    call_function_with(connection, session, object_id, (call, false), deadline)
+}
+
+pub(crate) fn call_input_function(
+    connection: &mut CdpConnection,
+    session: &PageSession,
+    object_id: &str,
+    call: ElementCall,
+    deadline: Deadline,
+) -> Result<Value, AppError> {
+    call_function_with(connection, session, object_id, (call, true), deadline)
+}
+
+fn call_function_with(
+    connection: &mut CdpConnection,
+    session: &PageSession,
+    object_id: &str,
+    (call, input): (ElementCall, bool),
+    deadline: Deadline,
+) -> Result<Value, AppError> {
     let arguments: Vec<Value> = call
         .arguments
         .into_iter()
         .map(|value| json!({ "value": value }))
         .collect();
-    let mut reply = connection.call(
+    let send = if input {
+        CdpConnection::call_input
+    } else {
+        CdpConnection::call
+    };
+    let mut reply = send(
+        connection,
         "Runtime.callFunctionOn",
         json!({
             "objectId": object_id,

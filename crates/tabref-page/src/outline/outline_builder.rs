@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::block::Block;
 use super::block_kind::BlockKind;
@@ -15,6 +15,11 @@ use super::repeat_key::repeat_key;
 use super::shown_map::ShownMap;
 use super::text_runs::collapse_run;
 use super::walk_context::WalkContext;
+use crate::ElementToken;
+
+#[path = "provenance.rs"]
+mod provenance;
+pub(crate) use provenance::{BlockOrigin, ItemOrigin, Loaders, TrackedBlock};
 
 const MAX_DEPTH: usize = 256;
 
@@ -29,10 +34,16 @@ pub(crate) struct OutlineBuilder<'a> {
     pub(crate) frames: FrameStats,
     pub(crate) lift_dialogs: bool,
     pub(crate) frame_captures: HashMap<(String, i64), usize>,
+    pub(crate) dialog_origins: BTreeMap<usize, BlockOrigin>,
+    loaders: Option<&'a Loaders>,
 }
 
 impl<'a> OutlineBuilder<'a> {
-    pub(crate) fn new(input: &'a OutlineInput, lift_dialogs: bool) -> Self {
+    pub(crate) fn new(
+        input: &'a OutlineInput,
+        lift_dialogs: bool,
+        loaders: Option<&'a Loaders>,
+    ) -> Self {
         let mut captures: Vec<&'a [DomTree]> = vec![input.trees.as_slice()];
         let mut owners: Vec<(&(String, i64), &'a Vec<DomTree>)> = input.frames.iter().collect();
         owners.sort_by(|left, right| left.0.cmp(right.0));
@@ -50,6 +61,8 @@ impl<'a> OutlineBuilder<'a> {
             frames: FrameStats::default(),
             lift_dialogs,
             frame_captures,
+            dialog_origins: BTreeMap::new(),
+            loaders,
         }
     }
 
@@ -58,7 +71,7 @@ impl<'a> OutlineBuilder<'a> {
     }
 
     /// The blocks for the children of `index`, built into `into`.
-    pub(crate) fn visit_children(&mut self, context: &WalkContext, index: usize, into: &mut Block) {
+    fn visit_children(&mut self, context: &WalkContext, index: usize, into: &mut TrackedBlock) {
         let Some(tree) = self.tree(context) else {
             return;
         };
@@ -72,7 +85,7 @@ impl<'a> OutlineBuilder<'a> {
 
     /// A closed `<details>` shows only its `<summary>`: the rest is laid out
     /// for find-in-page but not shown.
-    fn visit_summaries(&mut self, context: &WalkContext, index: usize, into: &mut Block) {
+    fn visit_summaries(&mut self, context: &WalkContext, index: usize, into: &mut TrackedBlock) {
         let Some(tree) = self.tree(context) else {
             return;
         };
@@ -89,7 +102,28 @@ impl<'a> OutlineBuilder<'a> {
         }
     }
 
-    pub(crate) fn visit(&mut self, context: &WalkContext, index: usize, into: &mut Block) {
+    pub(crate) fn lift_dialog(&mut self, dialog: TrackedBlock) {
+        self.dialog_origins
+            .insert(self.dialogs.len(), dialog.origin);
+        self.dialogs.push(dialog.block);
+    }
+
+    pub(crate) fn token(&self, tree: &DomTree, backend_node_id: i64) -> Option<ElementToken> {
+        if backend_node_id <= 0 {
+            return None;
+        }
+        let loader_id = self
+            .loaders?
+            .get(&(tree.target_id.clone(), tree.frame_id.clone()))?;
+        Some(ElementToken {
+            target_id: tree.target_id.clone(),
+            frame_id: tree.frame_id.clone(),
+            loader_id: loader_id.clone(),
+            backend_node_id,
+        })
+    }
+
+    pub(crate) fn visit(&mut self, context: &WalkContext, index: usize, into: &mut TrackedBlock) {
         if context.depth > MAX_DEPTH {
             return;
         }
@@ -107,7 +141,7 @@ impl<'a> OutlineBuilder<'a> {
                     } else {
                         collapse_run(text)
                     };
-                    push_text(into, &run);
+                    push_text(&mut into.block, &run);
                 }
             }
             NodeKind::Document => self.visit_children(&context.deeper(), index, into),
@@ -116,7 +150,10 @@ impl<'a> OutlineBuilder<'a> {
                     return;
                 }
                 match tag.as_str() {
-                    "BR" => into.items.push(Item::Break),
+                    "BR" => into.push(
+                        Item::Break,
+                        self.token(tree, node.backend_id).map(ItemOrigin::Node),
+                    ),
                     "IFRAME" | "FRAME" => self.frame(context, index, into),
                     _ => self.element(context, index, into),
                 }
@@ -125,7 +162,7 @@ impl<'a> OutlineBuilder<'a> {
         }
     }
 
-    fn element(&mut self, context: &WalkContext, index: usize, into: &mut Block) {
+    fn element(&mut self, context: &WalkContext, index: usize, into: &mut TrackedBlock) {
         let Some(tree) = self.tree(context) else {
             return;
         };
@@ -134,15 +171,16 @@ impl<'a> OutlineBuilder<'a> {
         };
         let key = (tree.target_id.clone(), node.backend_id);
         let label = self.input.refs.get(&key);
+        let token = self.token(tree, node.backend_id);
         if self.lift_dialogs && is_dialog_candidate(node, self.input.viewport) {
-            let mut dialog = Block::new(BlockKind::Dialog);
-            dialog.label = dialog_label(tree, index);
+            let mut dialog = TrackedBlock::new(BlockKind::Dialog, token);
+            dialog.block.label = dialog_label(tree, index);
             self.visit_children(&context.deeper(), index, &mut dialog);
-            if keeps_as_dialog(node, &dialog) {
-                self.dialogs.push(dialog);
+            if keeps_as_dialog(node, &dialog.block) {
+                self.lift_dialog(dialog);
                 return;
             }
-            into.items.push(Item::Block(dialog));
+            into.push_child(dialog);
             return;
         }
         let mut control = control_of(tree, index, label);
@@ -151,7 +189,7 @@ impl<'a> OutlineBuilder<'a> {
             .is_some_and(|_| is_container(tree, index, &self.input.refs));
         if let Some(found) = control.take() {
             if !container {
-                into.items.push(Item::Control(found));
+                into.push(Item::Control(found), token.map(ItemOrigin::Node));
                 return;
             }
             control = Some(found);
@@ -168,15 +206,15 @@ impl<'a> OutlineBuilder<'a> {
         let Some(kind) = kind else {
             if let Some(mut found) = control {
                 found.name.clear();
-                into.items.push(Item::Control(found));
+                into.push(Item::Control(found), token.map(ItemOrigin::Node));
             }
             let boxed = node.display().starts_with("inline-");
             if boxed {
-                push_text(into, " ");
+                push_text(&mut into.block, " ");
             }
             self.visit_children(&inner, index, into);
             if boxed {
-                push_text(into, " ");
+                push_text(&mut into.block, " ");
             }
             return;
         };
@@ -188,21 +226,21 @@ impl<'a> OutlineBuilder<'a> {
             in_main: inner.in_main || kind == BlockKind::Landmark("main".to_owned()),
             ..inner
         };
-        let mut block = Block::new(kind);
-        block.key = repeat_key(node);
-        if matches!(block.kind, BlockKind::Landmark(_) | BlockKind::Dialog) {
-            block.label = dialog_label(tree, index);
+        let mut block = TrackedBlock::new(kind, token.clone());
+        block.block.key = repeat_key(node);
+        if matches!(block.block.kind, BlockKind::Landmark(_) | BlockKind::Dialog) {
+            block.block.label = dialog_label(tree, index);
         }
         if let Some(mut found) = control {
             found.name.clear();
-            block.items.push(Item::Control(found));
+            block.push(Item::Control(found), token.map(ItemOrigin::Node));
         }
         if node.tag() == "DETAILS" && node.attr("open").is_none() {
             self.visit_summaries(&inner, index, &mut block);
         } else {
             self.visit_children(&inner, index, &mut block);
         }
-        push_block(into, block);
+        into.push_nonempty(block);
     }
 }
 
@@ -220,35 +258,4 @@ pub(crate) fn push_text(into: &mut Block, run: &str) {
         return;
     }
     into.items.push(Item::Text(run.to_owned()));
-}
-
-/// Appends `block` unless it is empty. A wrapper holding a single block and
-/// nothing else gives way to that block, and a block whose only content is
-/// one plain wrapper takes the wrapper's content, so nesting that carries
-/// no meaning costs no line.
-pub(crate) fn push_block(into: &mut Block, mut block: Block) {
-    if block.is_empty() {
-        return;
-    }
-    block.items.retain(|item| match item {
-        Item::Block(inner) => !inner.is_empty(),
-        _ => true,
-    });
-    let only_block = match block.items.as_slice() {
-        [Item::Block(inner)] => Some(inner.clone()),
-        _ => None,
-    };
-    if let Some(mut inner) = only_block {
-        if block.kind == BlockKind::Generic && block.label.is_none() {
-            if inner.key.is_none() {
-                inner.key = block.key;
-            }
-            into.items.push(Item::Block(inner));
-            return;
-        }
-        if inner.kind == BlockKind::Generic && inner.label.is_none() {
-            block.items = inner.items;
-        }
-    }
-    into.items.push(Item::Block(block));
 }
