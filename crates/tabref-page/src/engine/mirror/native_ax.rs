@@ -8,7 +8,7 @@ use crate::mirror::{FrameWorld, Node, NodeId};
 use crate::secret_value::hide_bullet_runs;
 use crate::tree::cdp_ax_node::CdpAxNode;
 
-use super::{AxCache, AxControl, FrameDom, control, full_tree, preorder};
+use super::{AxCache, AxControl, FrameDom, control, full_tree, preorder, with_failed_frame};
 
 impl AxCache {
     pub(super) fn refresh_native(
@@ -48,7 +48,7 @@ impl AxCache {
             ) {
                 Ok(data) => data,
                 Err(error) if is_node_gone(&error) => continue,
-                Err(error) => return Err(error),
+                Err(error) => return Err(with_failed_frame(error, &world.frame_id)),
             };
             let ua = ua_nodes(&data["node"]);
             let refs = ordered

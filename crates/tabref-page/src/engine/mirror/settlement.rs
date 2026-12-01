@@ -253,6 +253,24 @@ mod tests {
     use crate::engine::mirror::delivery::with_failed_frame;
 
     #[test]
+    fn untagged_frame_detach_without_a_child_transition_cannot_keep_delivery() {
+        let settlement = ActionSettlement {
+            tracker: SettleTracker::new("top"),
+            loading_children: HashSet::new(),
+            ended_children: HashSet::new(),
+        };
+        let error = AppError::internal("AX read failed")
+            .with_details(json!({"kind": "cdp_protocol_error"}))
+            .with_platform_detail("Frame is detached.");
+        assert!(frame_id(&error).is_none());
+        assert!(!read_can_keep_delivery(
+            &error,
+            false,
+            settlement.child_transition(&error, None),
+        ));
+    }
+
+    #[test]
     fn a_known_detached_frame_must_match_the_child_transition() {
         let mut settlement = ActionSettlement {
             tracker: SettleTracker::new("top"),

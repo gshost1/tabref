@@ -13,6 +13,7 @@ use crate::outline::url_resolve::origin_of;
 use super::{
     MirrorModelStore,
     ax::AxCache,
+    delivery::with_failed_frame,
     live::{Frame, Tab, count, graft, read_facts},
     processing::MAX_SEED_ATTEMPTS,
     project::{Input, Projection, RefEntry, empty_block},
@@ -28,7 +29,10 @@ impl Tab {
         (budget, deadline): (usize, Deadline),
     ) -> Result<(), AppError> {
         let Some(world) = world else { return Ok(()) };
-        let dom = FrameDom::new(mirror.dump(conn, &world.frame_id, Some(budget), deadline)?);
+        let dump = mirror
+            .dump(conn, &world.frame_id, Some(budget), deadline)
+            .map_err(|error| with_failed_frame(error, &world.frame_id))?;
+        let dom = FrameDom::new(dump);
         let navigation = world.frame_id == page.target_id && dom.doc != self.document;
         let replacement = self
             .frames

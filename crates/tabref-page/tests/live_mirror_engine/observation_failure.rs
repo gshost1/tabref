@@ -1,6 +1,7 @@
+use std::collections::VecDeque;
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
 use serde_json::{Value, json};
@@ -155,5 +156,101 @@ fn failed_post_click_read_keeps_delivery_and_requests_a_fresh_look() {
     assert!(matches!(outcome.changes, Since::Gone), "{outcome:?}");
     let recovered = engine.look(tab, None, None, deadline()).unwrap().model;
     assert!(visible(&recovered.dialogs, "Update sent"), "{recovered:?}");
+    engine.shutdown(deadline());
+}
+
+struct EndChildLoadOnFlush {
+    socket: WebSocketTransport,
+    events: VecDeque<String>,
+    after_page_turn: bool,
+    flushes: Arc<AtomicUsize>,
+}
+
+impl CdpTransport for EndChildLoadOnFlush {
+    fn send_text(&mut self, text: &str, deadline: Deadline) -> Result<(), AppError> {
+        let call: Value = serde_json::from_str(text).unwrap();
+        if call["method"] != "Runtime.evaluate" {
+            return self.socket.send_text(text, deadline);
+        }
+        let expression = call["params"]["expression"].as_str().unwrap_or_default();
+        if call["params"]["awaitPromise"] == true && expression.contains("new MessageChannel()") {
+            self.after_page_turn = true;
+        }
+        if self.after_page_turn
+            && expression.ends_with(".flushCoverage()")
+            && self.flushes.fetch_add(1, Ordering::Relaxed) == 0
+        {
+            for method in ["Page.frameStartedLoading", "Page.frameStoppedLoading"] {
+                self.events.push_back(
+                    json!({
+                        "method": method,
+                        "sessionId": call["sessionId"],
+                        "params": {"frameId": "fixture-child"},
+                    })
+                    .to_string(),
+                );
+            }
+        }
+        self.socket.send_text(text, deadline)
+    }
+
+    fn receive_text(&mut self, deadline: Deadline) -> Result<String, AppError> {
+        self.events
+            .pop_front()
+            .map_or_else(|| self.socket.receive_text(deadline), Ok)
+    }
+
+    fn poll_text(&mut self) -> Result<Option<String>, AppError> {
+        self.events
+            .pop_front()
+            .map_or_else(|| self.socket.poll_text(), |event| Ok(Some(event)))
+    }
+}
+
+#[test]
+fn a_child_load_ending_during_sync_requires_another_settlement_sync() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[("/", "<input aria-label='Name'>")]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    command
+        .call(
+            "Page.bringToFront",
+            json!({}),
+            Some(&page.session_id),
+            deadline(),
+        )
+        .unwrap();
+    let endpoint = chrome.browser.endpoint().unwrap();
+    let flushes = Arc::new(AtomicUsize::new(0));
+    let transport = EndChildLoadOnFlush {
+        socket: WebSocketTransport::connect(&endpoint.websocket_url, deadline()).unwrap(),
+        events: VecDeque::new(),
+        after_page_turn: false,
+        flushes: Arc::clone(&flushes),
+    };
+    let mut engine = MirrorEngine::new(
+        CdpConnection::new(Box::new(transport)),
+        EngineConfig::default(),
+    );
+    let tab = &page.target_id;
+    engine.look(tab, None, None, deadline()).unwrap();
+    let outcome = engine
+        .act(
+            tab,
+            Target::Locate(Locator {
+                name: Some("Name".into()),
+                ..Locator::default()
+            }),
+            Action::Fill { text: "Ada".into() },
+            ActOptions::default(),
+            deadline(),
+        )
+        .unwrap();
+    assert!(matches!(outcome.delivery, Delivery::Delivered { .. }));
+    assert_eq!(flushes.load(Ordering::Relaxed), 2, "{outcome:?}");
     engine.shutdown(deadline());
 }
