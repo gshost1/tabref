@@ -2,10 +2,12 @@
 
 use std::fs;
 
+use super::store::{CallerFile, MAX_CALLERS, MAX_STATE_BYTES, MAX_TABS, OLD_STATE};
 use super::*;
 use crate::cli::five::note_step;
 use crate::view::v03::reply::Shown;
 use tabref_core::contract::NodeId;
+use tabref_core::{RefStore, create_private_dir};
 use tabref_page::Word;
 
 #[test]
@@ -40,7 +42,7 @@ fn detached_processes_use_the_default_caller() {
 }
 
 #[test]
-fn fitting_state_evicts_older_callers_then_the_least_recently_used_tab() {
+fn a_caller_keeps_only_the_sixteen_most_recently_used_tabs() {
     let store = store("fit");
     let caller = CallerId("current".into());
     let cursor = Cursor {
@@ -50,26 +52,24 @@ fn fitting_state_evicts_older_callers_then_the_least_recently_used_tab() {
             cuts: vec![],
         },
     };
-    for tab in ["old", "recent"] {
+    for tab in 0..MAX_TABS {
         assert!(
             store
-                .commit_after_success(&caller, tab, None, cursor.clone())
+                .commit_after_success(&caller, &tab.to_string(), None, cursor.clone())
                 .unwrap()
         );
     }
-    let state = store.read_for_tab(&caller, "old").unwrap();
-    let input = vec![
-        ("older".to_owned(), CallerState::default()),
-        (caller.0.clone(), state),
-    ];
-    let bytes = fit_state(input, 800).unwrap();
-    assert!(bytes.len() <= 800);
-    let states: BTreeMap<String, CallerState> = serde_json::from_slice(&bytes).unwrap();
-    assert!(!states.contains_key("older"));
-    assert_eq!(
-        states["current"].cursors.keys().collect::<Vec<_>>(),
-        ["old"]
+    store.read_for_tab(&caller, "0").unwrap();
+    assert!(
+        store
+            .commit_after_success(&caller, "new", None, cursor)
+            .unwrap()
     );
+    let state = store.read(&caller).unwrap();
+    assert_eq!(state.cursors.len(), MAX_TABS);
+    assert!(state.cursors.contains_key("0"));
+    assert!(state.cursors.contains_key("new"));
+    assert!(!state.cursors.contains_key("1"));
 }
 
 #[test]
@@ -175,48 +175,101 @@ fn commits_move_only_the_successful_callers_tab() {
 }
 
 #[test]
-fn caller_state_recovers_corrupt_or_oversize_files_and_evicts_by_access() {
+fn caller_state_recovers_corrupt_or_oversize_files() {
     let store = store("bounded");
-    create_private_dir(store.store.base_dir()).unwrap();
-    let path = store.store.base_dir().join(STATE);
-    let caller = |index: usize| CallerId(index.to_string());
+    create_private_dir(&store.folder()).unwrap();
+    let caller = CallerId("a".into());
+    let path = store.path(&caller);
     fs::write(&path, "{bad").unwrap();
-    assert!(store.read(&caller(0)).unwrap().notes.is_empty());
-    assert_eq!(fs::read(&path).unwrap(), b"{}");
+    assert!(store.read(&caller).unwrap().notes.is_empty());
+    let repaired = fs::read(&path).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<CallerFile>(&repaired)
+            .unwrap()
+            .caller,
+        caller
+    );
     fs::File::options()
         .write(true)
         .open(&path)
         .unwrap()
         .set_len(MAX_STATE_BYTES + 1)
         .unwrap();
-    assert!(store.read(&caller(0)).unwrap().notes.is_empty());
-    assert_eq!(fs::read(&path).unwrap(), b"{}");
+    assert!(store.read(&caller).unwrap().notes.is_empty());
+    assert_eq!(fs::read(&path).unwrap(), repaired);
+}
+
+#[test]
+fn legacy_map_is_discarded_and_hash_collisions_do_not_overwrite_state() {
+    let store = store("old-map");
+    create_private_dir(&store.folder()).unwrap();
+    let legacy = store.store.base_dir().join(OLD_STATE);
+    fs::write(&legacy, r#"{"default":{"notes":["old"]}}"#).unwrap();
+    let caller = CallerId::resolved(None);
+    assert!(store.read(&caller).unwrap().notes.is_empty());
+    assert!(!legacy.exists());
+    let path = store.path(&caller);
+    let bytes = serde_json::to_vec(&CallerFile {
+        caller: CallerId("other".into()),
+        state: CallerState::default(),
+    })
+    .unwrap();
+    fs::write(&path, &bytes).unwrap();
+    assert!(
+        store
+            .apply_note(&caller, NoteStep::Pin("new".into()))
+            .is_err()
+    );
+    assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+#[test]
+fn a_new_caller_evicts_the_least_recently_written_file() {
+    use std::time::{Duration, SystemTime};
+
+    let store = store("caller-lru");
+    let caller = |index: usize| CallerId(index.to_string());
     for index in 0..MAX_CALLERS {
         store
             .apply_note(&caller(index), NoteStep::Pin(index.to_string()))
             .unwrap()
             .unwrap();
     }
+    for index in [0, 1] {
+        let file = fs::File::options()
+            .write(true)
+            .open(store.path(&caller(index)))
+            .unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(index as u64))
+            .unwrap();
+    }
     assert_eq!(store.read(&caller(0)).unwrap().notes, ["0"]);
+    let old_lock = store.path(&caller(0)).with_extension("lock");
+    assert!(old_lock.exists());
     store
         .apply_note(&caller(MAX_CALLERS), NoteStep::Clear)
         .unwrap()
         .unwrap();
-    assert!(
-        !store
-            .read_all()
-            .unwrap()
-            .0
-            .contains_key(&MAX_CALLERS.to_string())
-    );
+    assert!(!store.path(&caller(MAX_CALLERS)).exists());
     store
         .apply_note(&caller(MAX_CALLERS), NoteStep::Pin("new".to_owned()))
         .unwrap()
         .unwrap();
-    let (states, _) = store.read_all().unwrap();
-    assert_eq!(states.len(), MAX_CALLERS);
-    assert!(states.contains_key("0"));
-    assert!(!states.contains_key("1"));
+    let caller_files = fs::read_dir(store.folder())
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "json")
+        })
+        .count();
+    assert_eq!(caller_files, MAX_CALLERS);
+    assert!(!store.path(&caller(0)).exists());
+    assert!(!old_lock.exists());
+    assert!(store.path(&caller(1)).exists());
 }
 
 #[test]
