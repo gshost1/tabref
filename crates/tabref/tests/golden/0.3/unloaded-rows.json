@@ -1,0 +1,203 @@
+{
+  "command": "see",
+  "session": {"next":55,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Unloaded",
+    "body": {
+      "id": 17529215046072775903,
+      "kind": "generic",
+      "items": [
+        {
+          "control": {
+            "id": 17529215046072643151,
+            "stable": {"key":"sk1:https://fixture.test/*:button:Outside","ambiguous":false},
+            "role": "button",
+            "name": "Outside",
+            "href": null,
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        },
+        {
+          "block": {
+            "id": 17529215046072701230,
+            "kind": "table",
+            "items": [
+              {
+                "block": {
+                  "id": 17529215046072692933,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046072684636,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046072676339,"text":"Apple"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              }
+            ],
+            "key": null,
+            "label": "Files",
+            "stable": {"key":"sk1:https://fixture.test/*:\"table\":Files","ambiguous":false},
+            "rows_below": 40
+          }
+        },
+        {
+          "block": {
+            "id": 17529215046072734418,
+            "kind": "list",
+            "items": [
+              {
+                "block": {
+                  "id": 17529215046072709527,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 17529215046072651448,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:First","ambiguous":false},
+                        "role": "button",
+                        "name": "First",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046072717824,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 17529215046072659745,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Last","ambiguous":false},
+                        "role": "button",
+                        "name": "Last",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046072726121,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 17529215046072668042,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Not addressable","ambiguous":false},
+                        "role": "button",
+                        "name": "Not addressable",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": false
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": 40
+          }
+        },
+        {
+          "block": {
+            "id": 17529215046072767606,
+            "kind": "table",
+            "items": [
+              {
+                "block": {
+                  "id": 17529215046072759309,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046072751012,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046072742715,"text":"0"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": 40
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {"id":17529215046072784200,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null,"rows_below":null},
+    "ref_order": [
+      {"id":17529215046072643151,"role":"button","name":"Outside"},
+      {"id":17529215046072651448,"role":"button","name":"First"},
+      {"id":17529215046072659745,"role":"button","name":"Last"}
+    ],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

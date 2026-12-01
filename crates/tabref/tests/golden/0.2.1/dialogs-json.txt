@@ -1,0 +1,28 @@
+$ tabref open --launch http://127.0.0.1:PORT/dialogs.html --profile TMP/profile
+stdout:
+page "Browser dialogs" http://127.0.0.1:PORT/dialogs.html · refs eN = eN
+# Browser dialogs
+[e1 button Confirm] [e2 button Alert] [e3 button Prompt]
+Ready
+-- 3 lines, 81 chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref --json --dialog dismiss click Confirm
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"{Ready -> Discarded}"}],"changes":["{Ready -> Discarded}"],"count":1,"dialogs":[{"answer":{"accept":false},"late":false,"message":"Keep this order?","tab":"TARGET","type":"confirm","url":"http://127.0.0.1:PORT/dialogs.html"}],"distinct_changes_omitted":0,"navigated":false,"new":[],"point":{"x":58.0,"y":74.0},"target":"\"Confirm\"","title":"Browser dialogs","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/dialogs.html"}}
+stderr:
+exit: 0
+
+$ tabref --json click Alert
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"{Discard -> Review}ed"}],"changes":["{Discard -> Review}ed"],"count":1,"dialogs":[{"answer":{"accept":true},"late":false,"message":"Review this order","tab":"TARGET","type":"alert","url":"http://127.0.0.1:PORT/dialogs.html"}],"distinct_changes_omitted":0,"navigated":false,"new":[],"point":{"x":162.0,"y":74.0},"target":"\"Alert\"","title":"Browser dialogs","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/dialogs.html"}}
+stderr:
+exit: 0
+
+$ tabref --json --dialog accept=Ada click Prompt
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"{Reviewed -> Name: Ada}"}],"changes":["{Reviewed -> Name: Ada}"],"count":1,"dialogs":[{"answer":{"accept":true,"text":"Ada"},"late":false,"message":"What name?","tab":"TARGET","type":"prompt","url":"http://127.0.0.1:PORT/dialogs.html"}],"distinct_changes_omitted":0,"navigated":false,"new":[],"point":{"x":266.0,"y":74.0},"target":"\"Prompt\"","title":"Browser dialogs","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/dialogs.html"}}
+stderr:
+exit: 0

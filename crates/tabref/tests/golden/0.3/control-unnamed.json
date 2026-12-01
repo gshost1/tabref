@@ -1,0 +1,38 @@
+{
+  "command": "see",
+  "session": {"next":7,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Control",
+    "body": {
+      "id": 11529215046069335740,
+      "kind": "generic",
+      "items": [
+        {
+          "control": {
+            "id": 11529215046069327813,
+            "stable": {"key":"sk1:https://fixture.test/*:button:","ambiguous":false},
+            "role": "button",
+            "name": "",
+            "href": null,
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":11529215046069343667,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [{"id":11529215046069327813,"role":"button","name":null}],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

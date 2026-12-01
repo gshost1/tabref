@@ -1,0 +1,3 @@
+page "Empty tokens" https://fixture.test/page
+[e1 button Visible]
+-- 1 line, 20 chars, all shown

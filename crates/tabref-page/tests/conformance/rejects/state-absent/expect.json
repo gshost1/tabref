@@ -1,0 +1,10 @@
+{
+  "check": "apply",
+  "index": 0,
+  "reason": {
+    "state_absent": {
+      "id": 14,
+      "state": "required"
+    }
+  }
+}

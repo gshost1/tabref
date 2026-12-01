@@ -1,0 +1,39 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "JSON view",
+    "body": {
+      "id": 17529215046072468914,
+      "kind": "generic",
+      "items": [
+        {
+          "control": {
+            "id": 17529215046072460617,
+            "stable": {"key":"sk1:https://fixture.test/*:button:Inspect","ambiguous":false},
+            "role": "button",
+            "name": "Inspect",
+            "href": null,
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {"id":17529215046072477211,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null,"rows_below":null},
+    "ref_order": [{"id":17529215046072460617,"role":"button","name":"Inspect"}],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {"json":true}
+}

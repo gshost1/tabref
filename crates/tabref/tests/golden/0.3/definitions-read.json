@@ -1,0 +1,302 @@
+{
+  "command": "see --text",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "http://127.0.0.1:PORT/definitions",
+    "title": "gleam | Word Book",
+    "body": {
+      "id": 11529215046068699643,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 11529215046068667935,
+            "kind": {"landmark":"header"},
+            "items": [
+              {
+                "block": {
+                  "id": 11529215046068660008,
+                  "kind": {"landmark":"nav"},
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068636227,
+                        "stable": {"key":"sk1:https://fixture.test/*:link:Home","ambiguous":false},
+                        "role": "link",
+                        "name": "Home",
+                        "href": "/",
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    },
+                    {
+                      "control": {
+                        "id": 11529215046068644154,
+                        "stable": {"key":"sk1:https://fixture.test/*:link:Browse","ambiguous":false},
+                        "role": "link",
+                        "name": "Browse",
+                        "href": "/browse",
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    },
+                    {
+                      "control": {
+                        "id": 11529215046068652081,
+                        "stable": {"key":"sk1:https://fixture.test/*:link:About","ambiguous":false},
+                        "role": "link",
+                        "name": "About",
+                        "href": "/about",
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": "Site",
+                  "stable": {"key":"sk1:https://fixture.test/*:nav:Site","ambiguous":false}
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": {"key":"sk1:https://fixture.test/*:header:","ambiguous":false}
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068675862,
+            "kind": {"landmark":"main"},
+            "items": [
+              {
+                "block": {
+                  "id": 11529215046068485614,
+                  "kind": {"heading":1},
+                  "items": [{"text":{"id":11529215046068477687,"text":"Meaning of gleam in English"}}],
+                  "key": null,
+                  "label": null,
+                  "stable": {"key":"sk1:https://fixture.test/*:heading:Meaning of gleam in English","ambiguous":false}
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068501468,
+                  "kind": "paragraph",
+                  "items": [{"text":{"id":11529215046068493541,"text":"gleam noun"}}],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068541103,
+                  "kind": "paragraph",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068509395,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Save","ambiguous":false},
+                        "role": "button",
+                        "name": "Save",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    },
+                    {"text":{"id":11529215046068517322,"text":"A gleam of light is a small, bright light that shines briefly: the"}},
+                    {
+                      "control": {
+                        "id": 11529215046068525249,
+                        "stable": {"key":"sk1:https://fixture.test/*::gleam","ambiguous":false},
+                        "role": "",
+                        "name": "gleam",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    },
+                    {"text":{"id":11529215046068533176,"text":"of a lighthouse across the bay"}}
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068572811,
+                  "kind": "paragraph",
+                  "items": [
+                    {"text":{"id":11529215046068549030,"text":"Synonyms"}},
+                    {
+                      "control": {
+                        "id": 11529215046068556957,
+                        "stable": {"key":"sk1:https://fixture.test/*:link:glint","ambiguous":false},
+                        "role": "link",
+                        "name": "glint",
+                        "href": "/w/glint",
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    },
+                    {
+                      "control": {
+                        "id": 11529215046068564884,
+                        "stable": {"key":"sk1:https://fixture.test/*:link:flash","ambiguous":false},
+                        "role": "link",
+                        "name": "flash",
+                        "href": "/w/flash",
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068612446,
+                  "kind": "paragraph",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068580738,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Save","ambiguous":false},
+                        "role": "button",
+                        "name": "Save",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    },
+                    {"text":{"id":11529215046068588665,"text":"a brief sign of a quality or"}},
+                    {
+                      "control": {
+                        "id": 11529215046068596592,
+                        "stable": {"key":"sk1:https://fixture.test/*::emotion","ambiguous":false},
+                        "role": "",
+                        "name": "emotion",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    },
+                    {"text":{"id":11529215046068604519,"text":"seen in someone's eyes"}}
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068628300,
+                  "kind": "paragraph",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068620373,
+                        "stable": {"key":"sk1:https://fixture.test/*:disclosure:More examples","ambiguous":false},
+                        "role": "disclosure",
+                        "name": "More examples",
+                        "href": null,
+                        "value": null,
+                        "states": ["collapsed"],
+                        "options": [],
+                        "clickable": false,
+                        "addressable": false
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": {"key":"sk1:https://fixture.test/*:main:","ambiguous":false}
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068691716,
+            "kind": {"landmark":"footer"},
+            "items": [
+              {
+                "control": {
+                  "id": 11529215046068683789,
+                  "stable": {"key":"sk1:https://fixture.test/*:link:Terms","ambiguous":false},
+                  "role": "link",
+                  "name": "Terms",
+                  "href": "/terms",
+                  "value": null,
+                  "states": [],
+                  "options": [],
+                  "clickable": true,
+                  "addressable": true
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": {"key":"sk1:https://fixture.test/*:footer:","ambiguous":false}
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":11529215046068707570,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [
+      {"id":11529215046068636227,"role":"link","name":"Home"},
+      {"id":11529215046068644154,"role":"link","name":"Browse"},
+      {"id":11529215046068652081,"role":"link","name":"About"},
+      {"id":11529215046068509395,"role":"button","name":"Save"},
+      {"id":11529215046068525249,"role":"","name":"gleam"},
+      {"id":11529215046068556957,"role":"link","name":"glint"},
+      {"id":11529215046068564884,"role":"link","name":"flash"},
+      {"id":11529215046068580738,"role":"button","name":"Save"},
+      {"id":11529215046068596592,"role":"","name":"emotion"},
+      {"id":11529215046068683789,"role":"link","name":"Terms"}
+    ],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

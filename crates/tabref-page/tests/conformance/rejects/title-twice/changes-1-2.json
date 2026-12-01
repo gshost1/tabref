@@ -1,0 +1,25 @@
+{
+  "from": 1,
+  "to": 2,
+  "navigated": false,
+  "overflow": false,
+  "coverage": {
+    "unread_frames": 0,
+    "unchecked_blocks": 0
+  },
+  "churn": [],
+  "records": [
+    {
+      "title": {
+        "old": "Tickets",
+        "new": "Current tickets"
+      }
+    },
+    {
+      "title": {
+        "old": "Current tickets",
+        "new": "Checkout"
+      }
+    }
+  ]
+}

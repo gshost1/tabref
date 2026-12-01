@@ -1,0 +1,36 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Code escapes",
+    "body": {
+      "id": 17529215046068527839,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 17529215046068519542,
+            "kind": "pre",
+            "items": [{"text":{"id":17529215046068511245,"text":"-- line 0\n# not a heading\nordinary"}}],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {"id":17529215046068536136,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null,"rows_below":null},
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

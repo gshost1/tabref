@@ -1,0 +1,63 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Blocks",
+    "body": {
+      "id": 15529215046068580738,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 15529215046068564884,
+            "kind": "generic",
+            "items": [{"text":{"id":15529215046068556957,"text":"Plain text."}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        },
+        {
+          "block": {
+            "id": 15529215046068572811,
+            "kind": {"landmark":"region"},
+            "items": [
+              {
+                "control": {
+                  "id": 15529215046068549030,
+                  "stable": {"key":"sk1:https://fixture.test/*:button:Only control","ambiguous":false},
+                  "role": "button",
+                  "name": "Only control",
+                  "href": null,
+                  "value": null,
+                  "states": [],
+                  "options": [],
+                  "clickable": true,
+                  "addressable": true
+                }
+              }
+            ],
+            "key": null,
+            "label": "Card",
+            "stable": {"key":"sk1:https://fixture.test/*:region:Card","ambiguous":false}
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":15529215046068588665,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [
+      {"id":15529215046068564884,"role":"group","name":null},
+      {"id":15529215046068572811,"role":"region","name":"Card"},
+      {"id":15529215046068549030,"role":"button","name":"Only control"}
+    ],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

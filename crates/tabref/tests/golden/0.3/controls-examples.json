@@ -1,0 +1,104 @@
+{
+  "command": "see",
+  "session": {"next":5,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Controls",
+    "body": {
+      "id": 11529215046069288178,
+      "kind": "generic",
+      "items": [
+        {
+          "control": {
+            "id": 11529215046069216835,
+            "stable": {"key":"sk1:https://fixture.test/*:button:Save","ambiguous":false},
+            "role": "button",
+            "name": "Save",
+            "href": null,
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        },
+        {"break":{"id":11529215046069256470}},
+        {
+          "control": {
+            "id": 11529215046069224762,
+            "stable": {"key":"sk1:https://fixture.test/*:textbox:Email","ambiguous":false},
+            "role": "textbox",
+            "name": "Email",
+            "href": null,
+            "value": "ada@example.com",
+            "states": ["required"],
+            "options": [],
+            "clickable": false,
+            "addressable": true
+          }
+        },
+        {"break":{"id":11529215046069264397}},
+        {
+          "control": {
+            "id": 11529215046069232689,
+            "stable": {"key":"sk1:https://fixture.test/*:select:Size","ambiguous":false},
+            "role": "select",
+            "name": "Size",
+            "href": null,
+            "value": "M",
+            "states": [],
+            "options": [{"label":"S","value":"S","selected":false},{"label":"M","value":"M","selected":true},{"label":"L","value":"L","selected":false}],
+            "clickable": false,
+            "addressable": true
+          }
+        },
+        {"break":{"id":11529215046069272324}},
+        {
+          "control": {
+            "id": 11529215046069240616,
+            "stable": {"key":"sk1:https://fixture.test/*:checkbox:Terms","ambiguous":false},
+            "role": "checkbox",
+            "name": "Terms",
+            "href": null,
+            "value": null,
+            "states": ["checked"],
+            "options": [],
+            "clickable": false,
+            "addressable": true
+          }
+        },
+        {"break":{"id":11529215046069280251}},
+        {
+          "control": {
+            "id": 11529215046069248543,
+            "stable": {"key":"sk1:https://fixture.test/*:button:Economics","ambiguous":false},
+            "role": "button",
+            "name": "Economics",
+            "href": null,
+            "value": null,
+            "states": ["collapsed"],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":11529215046069296105,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [
+      {"id":11529215046069216835,"role":"button","name":"Save"},
+      {"id":11529215046069224762,"role":"textbox","name":"Email"},
+      {"id":11529215046069232689,"role":"select","name":"Size"},
+      {"id":11529215046069240616,"role":"checkbox","name":"Terms"},
+      {"id":11529215046069248543,"role":"button","name":"Economics"}
+    ],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

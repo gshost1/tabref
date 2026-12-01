@@ -1,0 +1,45 @@
+{
+  "from": 1,
+  "to": 2,
+  "navigated": false,
+  "overflow": false,
+  "coverage": {
+    "unread_frames": 0,
+    "unchecked_blocks": 0
+  },
+  "churn": [],
+  "records": [
+    {
+      "meta": {
+        "frames": {
+          "stats": {
+            "shown": 0,
+            "tiny": 0,
+            "cross_origin": 0,
+            "empty": 0,
+            "unread": 0
+          },
+          "skipped": []
+        },
+        "truncated": null,
+        "ref_order": []
+      }
+    },
+    {
+      "meta": {
+        "frames": {
+          "stats": {
+            "shown": 0,
+            "tiny": 0,
+            "cross_origin": 0,
+            "empty": 0,
+            "unread": 0
+          },
+          "skipped": []
+        },
+        "truncated": null,
+        "ref_order": []
+      }
+    }
+  ]
+}

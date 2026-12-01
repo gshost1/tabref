@@ -1,0 +1,64 @@
+$ tabref open --launch http://127.0.0.1:PORT/empty.html --profile TMP/profile
+stdout:
+page "Empty" http://127.0.0.1:PORT/empty.html
+-- 0 lines, 0 chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref read
+stdout:
+page "Empty" http://127.0.0.1:PORT/empty.html
+-- 0 lines, 0 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json do 'open http://127.0.0.1:PORT/empty.html; read'
+stdout:
+{"version":"1.0","ok":true,"command":"do","data":{"count":2,"steps":[{"data":{"action":"open","title":"Empty","url":"http://127.0.0.1:PORT/empty.html"},"step":"open http://127.0.0.1:PORT/empty.html","text":"ok open /empty.html \"Empty\""},{"data":{"action":"read","text":"","truncated":false},"step":"read","text":"ok read\n"}]}}
+stderr:
+exit: 0
+
+$ tabref --json read
+stdout:
+{"version":"1.0","ok":true,"command":"read","data":{"after_to":null,"chars_total":0,"complete":true,"first_cut_line":null,"frames_skipped":0,"lines":[],"lines_shown":0,"lines_total":0,"ref_count":0,"skipped_frames":[],"snapshot_id":null,"title":"Empty","unreadable_frames":0,"url":"http://127.0.0.1:PORT/empty.html"}}
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/unchanged.html
+stdout:
+page "Unchanged" http://127.0.0.1:PORT/unchanged.html · refs eN = eN
+# Unchanged
+Ready
+[e1 button Noop]
+-- 3 lines, 35 chars, all shown
+stderr:
+exit: 0
+
+$ tabref click Noop
+stdout:
+clicked "Noop" (no visible change)
+stderr:
+exit: 0
+
+$ tabref snap
+stdout:
+page "Unchanged" http://127.0.0.1:PORT/unchanged.html · refs eN = eN
+# Unchanged
+Ready
+[e1 button Noop]
+-- 3 lines, 35 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json click Noop
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[],"changes":[],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"point":{"x":88.0,"y":110.0},"target":"\"Noop\"","title":"Unchanged","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/unchanged.html"}}
+stderr:
+exit: 0
+
+$ tabref --json read
+stdout:
+{"version":"1.0","ok":true,"command":"read","data":{"after_to":null,"chars_total":23,"complete":true,"first_cut_line":null,"frames_skipped":0,"lines":["# Unchanged","Ready","Noop"],"lines_shown":3,"lines_total":3,"ref_count":0,"skipped_frames":[],"snapshot_id":null,"title":"Unchanged","unreadable_frames":0,"url":"http://127.0.0.1:PORT/unchanged.html"}}
+stderr:
+exit: 0

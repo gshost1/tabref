@@ -1,0 +1,27 @@
+{
+  "command": "see --find",
+  "session": {"next":175,"refs":{},"tab":"tab-1"},
+  "hits": [
+    {
+      "hits": 4,
+      "section": ["Category guide","Economics"],
+      "line": "econ.EM (Econometrics)",
+      "control": null,
+      "hidden": true,
+      "expander": {
+        "id": 11529215046068826475,
+        "stable": {"key":"sk1:https://fixture.test/*:button:Economics","ambiguous":false},
+        "role": "button",
+        "name": "Economics",
+        "href": null,
+        "value": null,
+        "states": ["collapsed"],
+        "options": [],
+        "clickable": true,
+        "addressable": true
+      }
+    },
+    {"hits":1,"section":["Category guide","Archive"],"line":"See econ.EM for methods.","control":null,"hidden":false,"expander":null}
+  ],
+  "options": {"text":"econ."}
+}

@@ -1,0 +1,38 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Frame coverage",
+    "body": {
+      "id": 17529215046072327865,
+      "kind": "generic",
+      "items": [{"text":{"id":17529215046072319568,"text":"Content"}}],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {"id":17529215046072336162,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null,"rows_below":null},
+    "ref_order": [],
+    "frames": {
+      "stats": {"shown":0,"tiny":2,"cross_origin":1,"empty":3,"unread":4},
+      "skipped": [
+        {"frame_id":"ad","url":"https://ads.test/","reason":"empty","out_of_process":true},
+        {"frame_id":"tiny-0","url":"about:blank","reason":"tiny","out_of_process":false},
+        {"frame_id":"tiny-1","url":"about:blank","reason":"tiny","out_of_process":false},
+        {"frame_id":"empty-0","url":"about:blank","reason":"empty","out_of_process":false},
+        {"frame_id":"empty-1","url":"about:blank","reason":"empty","out_of_process":false},
+        {"frame_id":"empty-2","url":"about:blank","reason":"empty","out_of_process":false},
+        {"frame_id":"unreadable-0","url":"about:blank","reason":"unreadable","out_of_process":false},
+        {"frame_id":"unreadable-1","url":"about:blank","reason":"unreadable","out_of_process":false},
+        {"frame_id":"unreadable-2","url":"about:blank","reason":"unreadable","out_of_process":false},
+        {"frame_id":"unreadable-3","url":"about:blank","reason":"unreadable","out_of_process":false}
+      ]
+    },
+    "truncated": null
+  },
+  "options": {}
+}

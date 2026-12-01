@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Inventory</title>
+<h1>Inventory</h1>
+<table>
+  <thead><tr><th>ID</th><th>Name</th><th>Price</th><th>Action</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<script>
+  rows.innerHTML = Array.from({length: 45}, (_, index) => {
+    const row = index + 1;
+    return `<tr><td>${1000 + row}</td><td>Item ${row}</td><td>$${row}.00</td><td><button>Edit</button></td></tr>`;
+  }).join("");
+</script>

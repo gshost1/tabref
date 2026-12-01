@@ -1,0 +1,4 @@
+page "Blocks" https://fixture.test/page
+Plain text.
+Card: [e1 button Only control]
+-- 2 lines, 43 chars, all shown

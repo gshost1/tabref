@@ -1,0 +1,26 @@
+{
+  "command": "see --find",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "hits": [
+    {
+      "hits": 1,
+      "section": ["Synonyms"],
+      "line": "glint",
+      "control": {
+        "id": 15529215046068660008,
+        "stable": {"key":"sk1:https://fixture.test/*:link:glint","ambiguous":false},
+        "role": "link",
+        "name": "glint",
+        "href": "https://fixture.test/w/glint",
+        "value": null,
+        "states": [],
+        "options": [],
+        "clickable": true,
+        "addressable": true
+      },
+      "hidden": false,
+      "expander": null
+    }
+  ],
+  "options": {"text":"glint","page_url":"https://fixture.test/definitions"}
+}

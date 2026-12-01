@@ -1,0 +1,524 @@
+$ tabref open --launch http://127.0.0.1:PORT/change_report_filtered_cells.html --profile TMP/profile
+stdout:
+page "Shipment filters" http://127.0.0.1:PORT/change_report_filtered_cells.html · refs eN = eN
+[e1 select Depot = "All" options: All | Recent | Reverse] [e5 textbox Owner]
+Balance 10
+Tracking
+(1/120) TRK-162000
+(2/120) TRK-162001
+(3/120) TRK-162002
+(4/120) TRK-162003
+(5/120) TRK-162004
+(6/120) TRK-162005
+(7/120) TRK-162006
+(8/120) TRK-162007
+(9/120) TRK-162008
+(10/120) TRK-162009
+(11/120) TRK-162010
+(12/120) TRK-162011
+(13/120) TRK-162012
+(14/120) TRK-162013
+(15/120) TRK-162014
+(16/120) TRK-162015
+(17/120) TRK-162016
+(18/120) TRK-162017
+(19/120) TRK-162018
+(20/120) TRK-162019
+(21/120) TRK-162020
+(22/120) TRK-162021
+(23/120) TRK-162022
+(24/120) TRK-162023
+(25/120) TRK-162024
+(26/120) TRK-162025
+(27/120) TRK-162026
+(28/120) TRK-162027
+(29/120) TRK-162028
+(30/120) TRK-162029
+(31/120) TRK-162030
+(32/120) TRK-162031
+(33/120) TRK-162032
+(34/120) TRK-162033
+(35/120) TRK-162034
+(36/120) TRK-162035
+(37/120) TRK-162036
+(38/120) TRK-162037
+(39/120) TRK-162038
+(40/120) TRK-162039
+(41/120) TRK-162040
+(42/120) TRK-162041
+(43/120) TRK-162042
+(44/120) TRK-162043
+(45/120) TRK-162044
+(46/120) TRK-162045
+(47/120) TRK-162046
+(48/120) TRK-162047
+(49/120) TRK-162048
+(50/120) TRK-162049
+(51/120) TRK-162050
+(52/120) TRK-162051
+(53/120) TRK-162052
+(54/120) TRK-162053
+(55/120) TRK-162054
+(56/120) TRK-162055
+(57/120) TRK-162056
+(58/120) TRK-162057
+(59/120) TRK-162058
+(60/120) TRK-162059
+(61/120) TRK-162060
+(62/120) TRK-162061
+(63/120) TRK-162062
+(64/120) TRK-162063
+(65/120) TRK-162064
+(66/120) TRK-162065
+(67/120) TRK-162066
+(68/120) TRK-162067
+(69/120) TRK-162068
+(70/120) TRK-162069
+(71/120) TRK-162070
+(72/120) TRK-162071
+(73/120) TRK-162072
+(74/120) TRK-162073
+(75/120) TRK-162074
+(76/120) TRK-162075
+(77/120) TRK-162076
+(78/120) TRK-162077
+(79/120) TRK-162078
+(80/120) TRK-162079
+(81/120) TRK-162080
+(82/120) TRK-162081
+(83/120) TRK-162082
+(84/120) TRK-162083
+(85/120) TRK-162084
+(86/120) TRK-162085
+(87/120) TRK-162086
+(88/120) TRK-162087
+(89/120) TRK-162088
+(90/120) TRK-162089
+(91/120) TRK-162090
+(92/120) TRK-162091
+(93/120) TRK-162092
+(94/120) TRK-162093
+(95/120) TRK-162094
+(96/120) TRK-162095
+(97/120) TRK-162096
+(98/120) TRK-162097
+(99/120) TRK-162098
+(100/120) TRK-162099
+(101/120) TRK-162100
+(102/120) TRK-162101
+(103/120) TRK-162102
+(104/120) TRK-162103
+(105/120) TRK-162104
+(106/120) TRK-162105
+(107/120) TRK-162106
+(108/120) TRK-162107
+(109/120) TRK-162108
+(110/120) TRK-162109
+(111/120) TRK-162110
+(112/120) TRK-162111
+(113/120) TRK-162112
+(114/120) TRK-162113
+(115/120) TRK-162114
+(116/120) TRK-162115
+(117/120) TRK-162116
+(118/120) TRK-162117
+(119/120) TRK-162118
+(120/120) TRK-162119
+-- 123 lines, 2.5k chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref select Depot Recent
+stdout:
+selected "Depot" "All" -> "Recent"
+Balance {10 -> 20}
++ Owner required
+- 120 rows replaced, 120 new
+  TRK-162120
+  TRK-162121
+  TRK-162122
+  TRK-162123
+  TRK-162124
+  (+115 more: tabref snap)
+new e247 button "Retry shipment"
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_filtered_cells.html
+stdout:
+page "Shipment filters" http://127.0.0.1:PORT/change_report_filtered_cells.html · refs eN = eN
+[e248 select Depot = "All" options: All | Recent | Reverse] [e252 textbox Owner]
+Balance 10
+Tracking
+(1/120) TRK-162000
+(2/120) TRK-162001
+(3/120) TRK-162002
+(4/120) TRK-162003
+(5/120) TRK-162004
+(6/120) TRK-162005
+(7/120) TRK-162006
+(8/120) TRK-162007
+(9/120) TRK-162008
+(10/120) TRK-162009
+(11/120) TRK-162010
+(12/120) TRK-162011
+(13/120) TRK-162012
+(14/120) TRK-162013
+(15/120) TRK-162014
+(16/120) TRK-162015
+(17/120) TRK-162016
+(18/120) TRK-162017
+(19/120) TRK-162018
+(20/120) TRK-162019
+(21/120) TRK-162020
+(22/120) TRK-162021
+(23/120) TRK-162022
+(24/120) TRK-162023
+(25/120) TRK-162024
+(26/120) TRK-162025
+(27/120) TRK-162026
+(28/120) TRK-162027
+(29/120) TRK-162028
+(30/120) TRK-162029
+(31/120) TRK-162030
+(32/120) TRK-162031
+(33/120) TRK-162032
+(34/120) TRK-162033
+(35/120) TRK-162034
+(36/120) TRK-162035
+(37/120) TRK-162036
+(38/120) TRK-162037
+(39/120) TRK-162038
+(40/120) TRK-162039
+(41/120) TRK-162040
+(42/120) TRK-162041
+(43/120) TRK-162042
+(44/120) TRK-162043
+(45/120) TRK-162044
+(46/120) TRK-162045
+(47/120) TRK-162046
+(48/120) TRK-162047
+(49/120) TRK-162048
+(50/120) TRK-162049
+(51/120) TRK-162050
+(52/120) TRK-162051
+(53/120) TRK-162052
+(54/120) TRK-162053
+(55/120) TRK-162054
+(56/120) TRK-162055
+(57/120) TRK-162056
+(58/120) TRK-162057
+(59/120) TRK-162058
+(60/120) TRK-162059
+(61/120) TRK-162060
+(62/120) TRK-162061
+(63/120) TRK-162062
+(64/120) TRK-162063
+(65/120) TRK-162064
+(66/120) TRK-162065
+(67/120) TRK-162066
+(68/120) TRK-162067
+(69/120) TRK-162068
+(70/120) TRK-162069
+(71/120) TRK-162070
+(72/120) TRK-162071
+(73/120) TRK-162072
+(74/120) TRK-162073
+(75/120) TRK-162074
+(76/120) TRK-162075
+(77/120) TRK-162076
+(78/120) TRK-162077
+(79/120) TRK-162078
+(80/120) TRK-162079
+(81/120) TRK-162080
+(82/120) TRK-162081
+(83/120) TRK-162082
+(84/120) TRK-162083
+(85/120) TRK-162084
+(86/120) TRK-162085
+(87/120) TRK-162086
+(88/120) TRK-162087
+(89/120) TRK-162088
+(90/120) TRK-162089
+(91/120) TRK-162090
+(92/120) TRK-162091
+(93/120) TRK-162092
+(94/120) TRK-162093
+(95/120) TRK-162094
+(96/120) TRK-162095
+(97/120) TRK-162096
+(98/120) TRK-162097
+(99/120) TRK-162098
+(100/120) TRK-162099
+(101/120) TRK-162100
+(102/120) TRK-162101
+(103/120) TRK-162102
+(104/120) TRK-162103
+(105/120) TRK-162104
+(106/120) TRK-162105
+(107/120) TRK-162106
+(108/120) TRK-162107
+(109/120) TRK-162108
+(110/120) TRK-162109
+(111/120) TRK-162110
+(112/120) TRK-162111
+(113/120) TRK-162112
+(114/120) TRK-162113
+(115/120) TRK-162114
+(116/120) TRK-162115
+(117/120) TRK-162116
+(118/120) TRK-162117
+(119/120) TRK-162118
+(120/120) TRK-162119
+-- 123 lines, 2.5k chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json select Depot Recent
+stdout:
+{"version":"1.0","ok":true,"command":"select","data":{"action":"select","change_counts":[{"count":1,"line":"Balance {10 -> 20}"},{"count":1,"line":"+ Owner required"},{"count":1,"line":"+ Retry shipment"}],"changes":["Balance {10 -> 20}","+ Owner required","+ Retry shipment"],"dialogs":[],"distinct_changes_omitted":0,"label":"Recent","navigated":false,"new":["e494 button \"Retry shipment\""],"previous":"All","rows_replaced":{"new":120,"old":120,"omitted":70,"preview":[{"id":123,"text":"TRK-162120"},{"id":124,"text":"TRK-162121"},{"id":125,"text":"TRK-162122"},{"id":126,"text":"TRK-162123"},{"id":127,"text":"TRK-162124"},{"id":128,"text":"TRK-162125"},{"id":129,"text":"TRK-162126"},{"id":130,"text":"TRK-162127"},{"id":131,"text":"TRK-162128"},{"id":132,"text":"TRK-162129"},{"id":133,"text":"TRK-162130"},{"id":134,"text":"TRK-162131"},{"id":135,"text":"TRK-162132"},{"id":136,"text":"TRK-162133"},{"id":137,"text":"TRK-162134"},{"id":138,"text":"TRK-162135"},{"id":139,"text":"TRK-162136"},{"id":140,"text":"TRK-162137"},{"id":141,"text":"TRK-162138"},{"id":142,"text":"TRK-162139"},{"id":143,"text":"TRK-162140"},{"id":144,"text":"TRK-162141"},{"id":145,"text":"TRK-162142"},{"id":146,"text":"TRK-162143"},{"id":147,"text":"TRK-162144"},{"id":148,"text":"TRK-162145"},{"id":149,"text":"TRK-162146"},{"id":150,"text":"TRK-162147"},{"id":151,"text":"TRK-162148"},{"id":152,"text":"TRK-162149"},{"id":153,"text":"TRK-162150"},{"id":154,"text":"TRK-162151"},{"id":155,"text":"TRK-162152"},{"id":156,"text":"TRK-162153"},{"id":157,"text":"TRK-162154"},{"id":158,"text":"TRK-162155"},{"id":159,"text":"TRK-162156"},{"id":160,"text":"TRK-162157"},{"id":161,"text":"TRK-162158"},{"id":162,"text":"TRK-162159"},{"id":163,"text":"TRK-162160"},{"id":164,"text":"TRK-162161"},{"id":165,"text":"TRK-162162"},{"id":166,"text":"TRK-162163"},{"id":167,"text":"TRK-162164"},{"id":168,"text":"TRK-162165"},{"id":169,"text":"TRK-162166"},{"id":170,"text":"TRK-162167"},{"id":171,"text":"TRK-162168"},{"id":172,"text":"TRK-162169"}]},"target":"\"Depot\"","title":"Shipment filters","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_filtered_cells.html","value":"Recent","verified":true}}
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_load_more.html
+stdout:
+page "Releases and plan" http://127.0.0.1:PORT/change_report_load_more.html · refs eN = eN
+# Changelog
+[e495 button Version 4.0.0] · [e496 button Version 3.9.0] · [e497 button Version 3.8.0] · [e498 button Version 3.7.0]
+[e499 button Show older releases]
+## Items
+table 8 rows:
+  Row 1 | [e500 button Open]
+  Row 2 | [e501 button Open]
+  Row 3 | [e502 button Open]
+  Row 4 | [e503 button Open]
+  Row 5 | [e504 button Open]
+  Row 6 | [e505 button Open]
+  Row 7 | [e506 button Open]
+  Row 8 | [e507 button Open]
+[e508 button Load more rows]
+## Plan
+Choose plan [e509 radio Starter] [e510 radio Team]
+Billing [e511 radio Monthly] [e512 radio Annual]
+-- 17 lines, 556 chars, all shown
+stderr:
+exit: 0
+
+$ tabref click 'Load more rows'
+stdout:
+clicked "Load more rows"
++ Row 9 Open
++ Row 10 Open
++ Row 11 Open
++ Row 12 Open
+new e521 button "Open" in "Row 9"
+new e522 button "Open" in "Row 10"
+new e523 button "Open" in "Row 11"
+new e524 button "Open" in "Row 12"
+new e513 button "Open" in "Row 1"
+new e514 button "Open" in "Row 2"
+new e515 button "Open" in "Row 3"
+new e516 button "Open" in "Row 4"
++4 more new: tabref snap
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_load_more.html
+stdout:
+page "Releases and plan" http://127.0.0.1:PORT/change_report_load_more.html · refs eN = eN
+# Changelog
+[e525 button Version 4.0.0] · [e526 button Version 3.9.0] · [e527 button Version 3.8.0] · [e528 button Version 3.7.0]
+[e529 button Show older releases]
+## Items
+table 8 rows:
+  Row 1 | [e530 button Open]
+  Row 2 | [e531 button Open]
+  Row 3 | [e532 button Open]
+  Row 4 | [e533 button Open]
+  Row 5 | [e534 button Open]
+  Row 6 | [e535 button Open]
+  Row 7 | [e536 button Open]
+  Row 8 | [e537 button Open]
+[e538 button Load more rows]
+## Plan
+Choose plan [e539 radio Starter] [e540 radio Team]
+Billing [e541 radio Monthly] [e542 radio Annual]
+-- 17 lines, 556 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json click 'Load more rows'
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"+ Row 9 Open"},{"count":1,"line":"+ Row 10 Open"},{"count":1,"line":"+ Row 11 Open"},{"count":1,"line":"+ Row 12 Open"}],"changes":["+ Row 9 Open","+ Row 10 Open","+ Row 11 Open","+ Row 12 Open"],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":["e543 button \"Open\" in \"Row 1\"","e544 button \"Open\" in \"Row 2\"","e545 button \"Open\" in \"Row 3\"","e546 button \"Open\" in \"Row 4\"","e547 button \"Open\" in \"Row 5\"","e548 button \"Open\" in \"Row 6\"","e549 button \"Open\" in \"Row 7\"","e550 button \"Open\" in \"Row 8\"","e551 button \"Open\" in \"Row 9\"","e552 button \"Open\" in \"Row 10\"","e553 button \"Open\" in \"Row 11\"","e554 button \"Open\" in \"Row 12\""],"point":{"x":88.0,"y":478.0},"target":"\"Load more rows\"","title":"Releases and plan","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_load_more.html"}}
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_board_redraw.html
+stdout:
+page "Task board" http://127.0.0.1:PORT/change_report_board_redraw.html · refs eN = eN
+# Task board
+## Backlog (4)
+### Audit session cookies
+AL [e555 button Card actions]
+### Fix login bug
+EA [e556 button Card actions]
+### Trim bundle size
+MK [e557 button Card actions]
+### Upgrade postgres driver
+JR [e558 button Card actions]
+## In Progress (4)
+### Add dark mode
+DT [e559 button Card actions]
+### Refactor billing webhook
+SP [e560 button Card actions]
+### Cache avatar thumbnails
+LN [e561 button Card actions]
+### Migrate email templates
+CW [e562 button Card actions]
+## In Review (4)
+### Export CSV receipts
+NP [e563 button Card actions]
+### Rate limit password reset
+GH [e564 button Card actions]
+### Support passkey login
+VT [e565 button Card actions]
+### Fix timezone offset
+RS [e566 button Card actions]
+## Done (4)
+### Rotate signing keys
+BZ [e567 button Card actions]
+### Add health check endpoint
+XK [e568 button Card actions]
+### Document CLI flags
+PL [e569 button Card actions]
+### Fix flaky checkout test
+QM [e570 button Card actions]
+-- 37 lines, 961 chars, all shown
+stderr:
+exit: 0
+
+$ tabref click '"Card actions" nth 2'
+stdout:
+clicked "Card actions"
++ Move to Done Assign…
+new e571 menuitem "Move to Done"
+new e572 menuitem "Assign…"
+stderr:
+exit: 0
+
+$ tabref click 'Move to Done'
+stdout:
+clicked "Move to Done"
+reordered 35 lines below "Backlog (3)", now starting:
+  Audit session cookies
+  AL Card actions
+  Trim bundle size
+  MK Card actions
+  Upgrade postgres driver
+  (+30 more: tabref snap)
+Backlog ({4 -> 3})
+Done ({4 -> 5})
+- Move to Done Assign…
+new e589 button "Undo move"
+new e588 button "Card actions" in "Fix login bug" [haspopup]
+new e573 button "Card actions" in "Audit session cookies" [haspopup]
+new e574 button "Card actions" in "Trim bundle size" [haspopup]
+new e575 button "Card actions" in "Upgrade postgres driver" [haspopup]
+new e576 button "Card actions" in "Add dark mode" [haspopup]
+new e577 button "Card actions" in "Refactor billing webhook" [haspopup]
+new e578 button "Card actions" in "Cache avatar thumbnails" [haspopup]
++9 more new: tabref snap
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_board_redraw.html
+stdout:
+page "Task board" http://127.0.0.1:PORT/change_report_board_redraw.html · refs eN = eN
+# Task board
+## Backlog (4)
+### Audit session cookies
+AL [e590 button Card actions]
+### Fix login bug
+EA [e591 button Card actions]
+### Trim bundle size
+MK [e592 button Card actions]
+### Upgrade postgres driver
+JR [e593 button Card actions]
+## In Progress (4)
+### Add dark mode
+DT [e594 button Card actions]
+### Refactor billing webhook
+SP [e595 button Card actions]
+### Cache avatar thumbnails
+LN [e596 button Card actions]
+### Migrate email templates
+CW [e597 button Card actions]
+## In Review (4)
+### Export CSV receipts
+NP [e598 button Card actions]
+### Rate limit password reset
+GH [e599 button Card actions]
+### Support passkey login
+VT [e600 button Card actions]
+### Fix timezone offset
+RS [e601 button Card actions]
+## Done (4)
+### Rotate signing keys
+BZ [e602 button Card actions]
+### Add health check endpoint
+XK [e603 button Card actions]
+### Document CLI flags
+PL [e604 button Card actions]
+### Fix flaky checkout test
+QM [e605 button Card actions]
+-- 37 lines, 961 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json click '"Card actions" nth 2'
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"+ Move to Done Assign…"}],"changes":["+ Move to Done Assign…"],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":["e606 menuitem \"Move to Done\"","e607 menuitem \"Assign…\""],"point":{"x":136.0,"y":210.0},"target":"\"Card actions\"","title":"Task board","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_board_redraw.html"}}
+stderr:
+exit: 0
+
+$ tabref --json click 'Move to Done'
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"lines reordered: 5 of 35"},{"count":1,"line":"Backlog ({4 -> 3})"},{"count":1,"line":"Done ({4 -> 5})"},{"count":1,"line":"- Move to Done Assign…"},{"count":1,"line":"+ Undo move"}],"changes":["lines reordered: 5 of 35","Backlog ({4 -> 3})","Done ({4 -> 5})","- Move to Done Assign…","+ Undo move"],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":["e608 button \"Card actions\" in \"Audit session cookies\" [haspopup]","e609 button \"Card actions\" in \"Trim bundle size\" [haspopup]","e610 button \"Card actions\" in \"Upgrade postgres driver\" [haspopup]","e611 button \"Card actions\" in \"Add dark mode\" [haspopup]","e612 button \"Card actions\" in \"Refactor billing webhook\" [haspopup]","e613 button \"Card actions\" in \"Cache avatar thumbnails\" [haspopup]","e614 button \"Card actions\" in \"Migrate email templates\" [haspopup]","e615 button \"Card actions\" in \"Export CSV receipts\" [haspopup]","e616 button \"Card actions\" in \"Rate limit password reset\" [haspopup]","e617 button \"Card actions\" in \"Support passkey login\" [haspopup]","e618 button \"Card actions\" in \"Fix timezone offset\" [haspopup]","e619 button \"Card actions\" in \"Rotate signing keys\" [haspopup]","e620 button \"Card actions\" in \"Add health check endpoint\" [haspopup]","e621 button \"Card actions\" in \"Document CLI flags\" [haspopup]","e622 button \"Card actions\" in \"Fix flaky checkout test\" [haspopup]","e623 button \"Card actions\" in \"Fix login bug\" [haspopup]","e624 button \"Undo move\""],"point":{"x":520.0,"y":22.0},"reordered":{"above":"Backlog (3)","rows":5,"table":false,"total":35},"target":"\"Move to Done\"","title":"Task board","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_board_redraw.html"}}
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_review_controls.html
+stdout:
+page "Checkout" http://127.0.0.1:PORT/change_report_review_controls.html · refs eN = eN
+# Checkout
+[e625 button Quiet] [e626 button Reveal cards] [e627 button Place order] [e628 button Reveal two button-first cards] [e629 button Reveal three button-first cards] [e630 button Reveal ambiguous cards] 0
+-- 2 lines, 213 chars, all shown
+stderr:
+exit: 0
+
+$ tabref click 'Reveal cards'
+stdout:
+clicked "Reveal cards"
++ Card A
++ Card B
+new e631 button "Actions" in "Card A"
+new e632 button "Actions" in "Card B"
+new e633 button "Undo"
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_review_controls.html
+stdout:
+page "Checkout" http://127.0.0.1:PORT/change_report_review_controls.html · refs eN = eN
+# Checkout
+[e634 button Quiet] [e635 button Reveal cards] [e636 button Place order] [e637 button Reveal two button-first cards] [e638 button Reveal three button-first cards] [e639 button Reveal ambiguous cards] 0
+-- 2 lines, 213 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json click 'Reveal cards'
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"+ Card A"},{"count":2,"line":"+ Actions"},{"count":1,"line":"+ Card B"},{"count":1,"line":"+ Undo"}],"changes":["+ Card A","+ Actions ×2","+ Card B","+ Undo"],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":["e640 button \"Actions\" in \"Card A\"","e641 button \"Actions\" in \"Card B\"","e642 button \"Undo\""],"point":{"x":120.0,"y":102.0},"target":"\"Reveal cards\"","title":"Checkout","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_review_controls.html"}}
+stderr:
+exit: 0

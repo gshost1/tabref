@@ -1,0 +1,54 @@
+{
+  "from": 1,
+  "to": 2,
+  "navigated": false,
+  "overflow": false,
+  "coverage": {
+    "unread_frames": 0,
+    "unchecked_blocks": 0
+  },
+  "churn": [],
+  "records": [
+    {
+      "removed": {
+        "id": 10,
+        "item": {
+          "block": {
+            "id": 10,
+            "kind": "generic",
+            "items": [
+              {
+                "block": {
+                  "id": 11,
+                  "kind": "paragraph",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 12,
+                        "text": "Check-in details"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "text": {
+                  "id": 13,
+                  "text": "Check-in"
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        }
+      }
+    }
+  ]
+}

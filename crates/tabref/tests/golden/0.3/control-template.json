@@ -1,0 +1,60 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Controls",
+    "body": {
+      "id": 11529215046069311959,
+      "kind": "generic",
+      "items": [
+        {
+          "control": {
+            "id": 11529215046069304032,
+            "stable": {"key":"sk1:https://fixture.test/*:textbox:Type [notes]","ambiguous":false},
+            "role": "textbox",
+            "name": "Type [notes]",
+            "href": null,
+            "value": "a\nb",
+            "states": ["invalid","required","focused","readonly","selected"],
+            "options": [
+              {"label":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","value":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","selected":false},
+              {"label":"Choice 2","value":"Choice 2","selected":false},
+              {"label":"Choice 3","value":"Choice 3","selected":false},
+              {"label":"Choice 4","value":"Choice 4","selected":false},
+              {"label":"Choice 5","value":"Choice 5","selected":false},
+              {"label":"Choice 6","value":"Choice 6","selected":false},
+              {"label":"Choice 7","value":"Choice 7","selected":false},
+              {"label":"Choice 8","value":"Choice 8","selected":false},
+              {"label":"Choice 9","value":"Choice 9","selected":false},
+              {"label":"Choice 10","value":"Choice 10","selected":false},
+              {"label":"Choice 11","value":"Choice 11","selected":false},
+              {"label":"Choice 12","value":"Choice 12","selected":false},
+              {"label":"Choice 13","value":"Choice 13","selected":false},
+              {"label":"Choice 14","value":"Choice 14","selected":false},
+              {"label":"Choice 15","value":"Choice 15","selected":false},
+              {"label":"Choice 16","value":"Choice 16","selected":false},
+              {"label":"Choice 17","value":"Choice 17","selected":false},
+              {"label":"Choice 18","value":"Choice 18","selected":false},
+              {"label":"Choice 19","value":"Choice 19","selected":false},
+              {"label":"Choice 20","value":"Choice 20","selected":false},
+              {"label":"Choice 21","value":"Choice 21","selected":false}
+            ],
+            "clickable": false,
+            "addressable": true
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":11529215046069319886,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [{"id":11529215046069304032,"role":"textbox","name":"Type [notes]"}],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

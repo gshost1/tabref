@@ -1,0 +1,185 @@
+{
+  "command": "see",
+  "session": {
+    "next": 1,
+    "refs": {},
+    "tab": "tab-1"
+  },
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Home \n [Files]\t now",
+    "body": {
+      "id": 1,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 3,
+            "kind": "list",
+            "items": [
+              {
+                "block": {
+                  "id": 4,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 5,
+                        "text": "One"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              }
+            ],
+            "key": null,
+            "label": "My \n [Files]",
+            "stable": null,
+            "rows_below": null
+          }
+        },
+        {
+          "block": {
+            "id": 6,
+            "kind": "table",
+            "items": [
+              {
+                "block": {
+                  "id": 7,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 8,
+                        "kind": "header_cell",
+                        "items": [
+                          {
+                            "text": {
+                              "id": 9,
+                              "text": "Cost"
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 10,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 11,
+                        "kind": "cell",
+                        "items": [
+                          {
+                            "text": {
+                              "id": 12,
+                              "text": "$1"
+                            }
+                          }
+                        ],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              }
+            ],
+            "key": null,
+            "label": "Our\t [Prices]",
+            "stable": null,
+            "rows_below": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {
+      "id": 2,
+      "kind": "dialogs",
+      "items": [
+        {
+          "block": {
+            "id": 13,
+            "kind": "dialog",
+            "items": [
+              {
+                "text": {
+                  "id": 14,
+                  "text": "OK"
+                }
+              }
+            ],
+            "key": null,
+            "label": "Privacy\n [choices]",
+            "stable": null,
+            "rows_below": null
+          }
+        },
+        {
+          "block": {
+            "id": 15,
+            "kind": "alert_dialog",
+            "items": [
+              {
+                "text": {
+                  "id": 16,
+                  "text": "Sign in"
+                }
+              }
+            ],
+            "key": null,
+            "label": "Session \n [expired]",
+            "stable": null,
+            "rows_below": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "ref_order": [],
+    "frames": {
+      "stats": {
+        "shown": 0,
+        "tiny": 0,
+        "cross_origin": 0,
+        "empty": 0,
+        "unread": 0
+      },
+      "skipped": []
+    },
+    "truncated": null
+  },
+  "options": {}
+}

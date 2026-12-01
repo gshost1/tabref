@@ -1,0 +1,10 @@
+{
+  "check": "apply",
+  "index": 0,
+  "reason": {
+    "state_already_present": {
+      "id": 14,
+      "state": "disabled"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+$ tabref open --launch http://127.0.0.1:PORT/controls.html --profile TMP/profile
+stdout:
+page "Order form" http://127.0.0.1:PORT/controls.html · refs eN = eN
+# Order form
+form:
+  [e1 textbox Name]
+  [e2 textbox Email (type=email)]
+  [e3 textbox Password (type=password)]
+  [e4 incrementor Quantity = "1" (type=number)]
+  [e7 datefield Arrival = "2024-01-02" (type=date)]
+  [e12 textbox Notes]
+  [e13 select Color = "Blue" options: Blue | Green]
+  [e16 checkbox Gift wrap]
+  [e17 radio Standard (checked)]
+  [e18 radio Express]
+  [e19 button Attachment (type=file)]
+  [e20 slider Level = "30" (type=range)]
+  [e21 colorwell Theme = "#112233" (type=color)]
+  [e22 textbox Comment = "A note"] [e23 button Save] [e24 button Locked (disabled)]
+Ready
+Pointer away
+[e25 More information -> /unchanged.html]
+[e26 disclosure Terms (collapsed)]
+End of form
+-- 21 lines, 689 chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref --json click Locked
+stdout:
+{"version":"1.0","ok":false,"command":"click","error":{"code":"ACTION_FAILED","message":"button \"Locked\" is disabled; wait for the page to enable it, or fill what it needs","details":{"kind":"element_disabled","reason":"disabled","waited_ms":N},"disposition":{"delivery":"not_delivered","retry":"safe"}}}
+stderr:
+exit: 1

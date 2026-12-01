@@ -1,0 +1,90 @@
+{
+  "command": "see",
+  "session": {
+    "next": 1,
+    "refs": {},
+    "tab": "tab-1"
+  },
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Options",
+    "body": {
+      "id": 1,
+      "kind": "generic",
+      "items": [
+        {
+          "control": {
+            "id": 3,
+            "stable": {"key":"sk1:https://fixture.test/*:select:Filter","ambiguous":false},
+            "role": "select",
+            "name": "Filter",
+            "href": null,
+            "value": null,
+            "states": [],
+            "options": [
+              {"label":"A long option with [brackets] | still whole","value":"0","selected":false},
+              {"label":"Option 2","value":"1","selected":false},
+              {"label":"Option 3","value":"2","selected":false},
+              {"label":"Option 4","value":"3","selected":false},
+              {"label":"Option 5","value":"4","selected":false},
+              {"label":"Option 6","value":"5","selected":false},
+              {"label":"Option 7","value":"6","selected":false},
+              {"label":"Option 8","value":"7","selected":false},
+              {"label":"Option 9","value":"8","selected":false},
+              {"label":"Option 10","value":"9","selected":false},
+              {"label":"Option 11","value":"10","selected":false},
+              {"label":"Option 12","value":"11","selected":false},
+              {"label":"Option 13","value":"12","selected":false},
+              {"label":"Option 14","value":"13","selected":false},
+              {"label":"Option 15","value":"14","selected":false},
+              {"label":"Option 16","value":"15","selected":false},
+              {"label":"Option 17","value":"16","selected":false},
+              {"label":"Option 18","value":"17","selected":false},
+              {"label":"Option 19","value":"18","selected":false},
+              {"label":"Option 20","value":"19","selected":false},
+              {"label":"Option 21","value":"20","selected":false}
+            ],
+            "clickable": true,
+            "addressable": true
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {
+      "id": 2,
+      "kind": "dialogs",
+      "items": [],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "ref_order": [
+      {
+        "id": 3,
+        "role": "select",
+        "name": "Filter"
+      }
+    ],
+    "frames": {
+      "stats": {
+        "shown": 0,
+        "tiny": 0,
+        "cross_origin": 0,
+        "empty": 0,
+        "unread": 0
+      },
+      "skipped": []
+    },
+    "truncated": null
+  },
+  "options": {
+    "full": true
+  }
+}

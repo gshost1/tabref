@@ -59,3 +59,56 @@ fn title_then_url_each_at_most_once() {
     assert_error(vec![title.clone(), title], Some(1), TitleOrUrlNotFirst);
     assert_error(vec![url.clone(), url], Some(1), TitleOrUrlNotFirst);
 }
+
+#[test]
+fn a_removed_block_takes_its_subtree_in_either_order() {
+    use super::ApplyErrorReason::NestedRemoval;
+    use super::apply_rejection_tests::assert_error;
+    let before = model();
+    let child = Change::Removed {
+        id: NodeId(4),
+        item: text(4, "hello"),
+    };
+    let parent = Change::Removed {
+        id: NodeId(3),
+        item: Item::Block(block(3, BlockKind::Paragraph, vec![text(4, "hello")])),
+    };
+    assert_error(
+        vec![child.clone(), parent.clone()],
+        Some(1),
+        NestedRemoval(NodeId(4)),
+    );
+    assert_error(
+        vec![parent.clone(), child.clone()],
+        Some(1),
+        NestedRemoval(NodeId(4)),
+    );
+    let after = apply(&before, &set(vec![parent.clone()])).unwrap();
+    for records in [vec![child.clone(), parent.clone()], vec![parent, child]] {
+        assert_eq!(
+            check_order(&before, &after, &set(records)),
+            Err(ApplyError {
+                index: Some(1),
+                reason: NestedRemoval(NodeId(4)),
+            })
+        );
+    }
+}
+
+#[test]
+fn a_child_moved_out_first_leaves_its_old_parent_removable() {
+    let before = model();
+    let records = set(vec![
+        Change::Moved {
+            id: NodeId(4),
+            parent: before.body.id,
+            after: None,
+        },
+        Change::Removed {
+            id: NodeId(3),
+            item: Item::Block(block(3, BlockKind::Paragraph, vec![])),
+        },
+    ]);
+    let after = apply(&before, &records).unwrap();
+    assert_eq!(check_order(&before, &after, &records), Ok(()));
+}
