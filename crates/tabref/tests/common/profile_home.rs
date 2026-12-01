@@ -46,8 +46,8 @@ pub fn launched_pid(home: &Path) -> Option<u32> {
     u32::try_from(record["pid"].as_u64()?).ok()
 }
 
-/// Ends the browser `pid` the way a user closing it does (SIGTERM, so it
-/// writes its profile out), and waits until it is gone.
+/// Sends the browser `pid` SIGTERM and waits up to ten seconds before
+/// killing its process group. This does not guarantee profile writes.
 pub fn stop_browser(pid: u32) {
     let _ = Command::new("kill")
         .args(["-TERM", &pid.to_string()])
