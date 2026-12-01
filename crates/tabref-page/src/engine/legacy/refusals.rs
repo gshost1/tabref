@@ -1,0 +1,77 @@
+use serde_json::Value;
+use tabref_core::contract::{Delivery, Refusal, RefusalCode, UncertainCode};
+use tabref_core::{AppError, ErrorCode};
+
+pub(super) fn refusal(error: AppError) -> Refusal {
+    let tagged = error
+        .kind()
+        .and_then(|kind| serde_json::from_value(Value::String(kind.to_owned())).ok());
+    let code = tagged.unwrap_or_else(|| match error.code {
+        ErrorCode::ElementNotFound => RefusalCode::LocateNotFound,
+        ErrorCode::AmbiguousTarget => RefusalCode::LocateAmbiguous,
+        ErrorCode::StaleRef => RefusalCode::StaleRef,
+        ErrorCode::WindowNotFound => RefusalCode::TabNotFound,
+        ErrorCode::InvalidArgs => RefusalCode::InvalidArgs,
+        ErrorCode::Timeout if error.kind() == Some("deadline") => RefusalCode::DeadlineBeforeSend,
+        ErrorCode::Timeout => RefusalCode::CdpTimeout,
+        ErrorCode::ActionNotSupported => RefusalCode::ActionNotSupported,
+        _ => RefusalCode::CdpProtocolError,
+    });
+    Refusal {
+        code,
+        details: error.details.clone().unwrap_or_default(),
+        candidates: Vec::new(),
+        legacy: Some(error),
+    }
+}
+
+pub(super) fn uncertain(error: &AppError) -> Delivery {
+    let tagged = error
+        .kind()
+        .and_then(|kind| serde_json::from_value(Value::String(kind.to_owned())).ok());
+    Delivery::Uncertain {
+        code: tagged.unwrap_or(if error.code == ErrorCode::Timeout {
+            UncertainCode::CdpTimeout
+        } else {
+            UncertainCode::DeliveryUncertain
+        }),
+        details: error.details.clone().unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use tabref_core::{AppError, ErrorCode};
+
+    use super::{RefusalCode, refusal};
+
+    #[test]
+    fn legacy_errors_keep_codes_and_details() {
+        let blocked = crate::Unactionable {
+            blocker: crate::Blocker::Disabled,
+            detail: "disabled".into(),
+            waited_ms: 10,
+        }
+        .error("button \"Save\"");
+        for (error, code) in [
+            (super::super::stale_ref(), RefusalCode::StaleRef),
+            (
+                AppError::new(ErrorCode::ElementNotFound, "nothing matches")
+                    .with_details(json!({"kind":"locate_not_found","closest":[]})),
+                RefusalCode::LocateNotFound,
+            ),
+            (
+                AppError::new(ErrorCode::AmbiguousTarget, "two matches")
+                    .with_details(json!({"kind":"locate_ambiguous","count":2})),
+                RefusalCode::LocateAmbiguous,
+            ),
+            (blocked, RefusalCode::ElementDisabled),
+        ] {
+            let refused = refusal(error.clone());
+            assert_eq!(refused.code, code);
+            assert_eq!(refused.details, error.details.clone().unwrap_or_default());
+            assert_eq!(refused.legacy, Some(error));
+        }
+    }
+}
