@@ -1,5 +1,5 @@
 use tabref_core::contract::{Control, redact_url};
-use tabref_page::{cut_chars, escape_line, origin_of, resolve_href, squash};
+use tabref_page::{cut_chars, escape_line, origin_of, resolve_href, shown_value, squash};
 
 use super::escaped::Escaped;
 
@@ -59,11 +59,9 @@ pub(super) fn control_token(
         .iter()
         .any(|state| matches!(state.as_str(), "type=password" | "protected" | "secure"))
     {
-        if control.value.as_deref().is_none_or(str::is_empty) {
-            output.push_str(" = \"\"");
-        } else {
-            output.push_str(" = \"••••\"");
-        }
+        output.push_str(" = \"");
+        output.push_str(&shown_value(true, control.value.as_deref().unwrap_or("")));
+        output.push_str("\"");
     } else if let Some(value) = &control.value {
         output.push_str(" = ");
         output.append(&quote_value(value, 80));

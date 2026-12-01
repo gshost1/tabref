@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use tabref_core::contract::{Block, Change, ChangeSet, Item, NodeId, PageModel, redact_url};
+use tabref_core::contract::{
+    Block, Change, ChangeSet, HIDDEN_VALUE, Item, NodeId, PageModel, redact_url,
+};
 
 use super::super::super::RefBook;
 use super::super::super::metadata::{frames_line, truncation_line};
@@ -81,9 +83,8 @@ impl<'a> RecordContext<'a> {
         refs: &'a mut RefBook,
     ) -> Self {
         let model = &delta.look.model;
-        let before = delta
-            .before
-            .filter(|before| before.version == changes.from && before.tab == model.tab);
+        let same_tab_before = delta.before.filter(|before| before.tab == model.tab);
+        let before = same_tab_before.filter(|before| before.version == changes.from);
         let old = before.map(index).unwrap_or_default();
         let (folded_moves, skipped) = fold_pairs(&changes.records, &old);
         refs.select_tab(&model.tab);
@@ -105,7 +106,7 @@ impl<'a> RecordContext<'a> {
             moves: HashMap::new(),
             refs,
             order: positions(model),
-            old_order: before.map(positions).unwrap_or_default(),
+            old_order: same_tab_before.map(positions).unwrap_or_default(),
         };
         context.group_moves(&changes.records);
         context
@@ -245,7 +246,7 @@ impl<'a> RecordContext<'a> {
                     || matches!(self.old.get(id).and_then(|entry| entry.item), Some(Item::Control(control)) if secure(control)))
                     && old.as_ref().is_some_and(|value| !value.is_empty())
                 {
-                    "••••"
+                    HIDDEN_VALUE
                 } else {
                     old.as_deref().unwrap_or("")
                 };

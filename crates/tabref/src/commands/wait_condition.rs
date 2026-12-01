@@ -144,7 +144,7 @@ fn names_element(target: &[Word]) -> bool {
 /// Whether `words` are an element condition whose `value=` was split at a
 /// space: `T is value=a b`.
 /// `text` with everything from its first `value=` word on as
-/// `value=••••••••`, since what follows may be a password.
+/// `value=` and the mask, since what follows may be a password.
 fn hide_value_words(text: &str) -> String {
     let words: Vec<&str> = text.split_whitespace().collect();
     match words.iter().position(|word| is_value(word)) {

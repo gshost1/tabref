@@ -2,11 +2,13 @@ use std::{borrow::Cow, collections::HashSet};
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use tabref_core::contract::{
-    Action, ActionOutcome, Block, Change, Control, Item, NodeId, Readback, Since,
-};
+use tabref_core::contract::{Action, Block, Change, Control, Item, NodeId, Readback, Since};
+use tabref_page::shown_value;
 
-use super::super::{RefBook, json::annotate};
+use super::super::{
+    RefBook,
+    json::{replace_node_ids, view_data},
+};
 use super::page_text::secure;
 use super::{ActionReply, ErrorDisplay, Reply};
 
@@ -23,8 +25,8 @@ pub(crate) struct ActionJson<'a> {
 #[derive(Serialize)]
 struct ActionData<'a> {
     view: Value,
-    outcome: ActionOutcome,
-    changes: Since,
+    outcome: Value,
+    changes: Value,
     events: &'a [tabref_core::contract::Event],
     notes: &'a [String],
 }
@@ -36,7 +38,7 @@ pub(crate) fn action_json<'a>(
     refs: &RefBook,
 ) -> ActionJson<'a> {
     let mut model = &input.look.model;
-    let mut printed = HashSet::new();
+    let mut printed = &[][..];
     if let Some((tab, cursor)) = &reply.cursor {
         if let Some(new_tab) = input
             .new_tab
@@ -45,7 +47,7 @@ pub(crate) fn action_json<'a>(
         {
             model = &new_tab.look.model;
         }
-        printed.extend(cursor.shown.ids.iter().copied());
+        printed = &cursor.shown.ids;
     }
     let mut secured = HashSet::new();
     let mut known = HashSet::new();
@@ -98,7 +100,6 @@ pub(crate) fn action_json<'a>(
             }
             _ => {}
         }
-        outcome.legacy = None;
     }
     mask_changes(&mut outcome.changes, mask_node);
     let mut changes = input.changes().clone();
@@ -107,14 +108,30 @@ pub(crate) fn action_json<'a>(
     for root in [&mut model_data.body, &mut model_data.dialogs] {
         mask_block(root, |id| secured.contains(&id));
     }
-    let mut view = json!(model_data);
-    annotate(&mut view["body"], &printed, &model.tab, refs);
-    annotate(&mut view["dialogs"], &printed, &model.tab, refs);
+    let view = if reply.cursor.is_some() {
+        view_data(&model_data, printed, refs)
+    } else {
+        Value::Null
+    };
+    let mut outcome = json!(outcome);
+    if let Some(fields) = outcome.as_object_mut() {
+        fields.remove("legacy");
+    }
+    let mut changes = if reply.cursor.is_some() {
+        json!(changes)
+    } else {
+        Value::Null
+    };
+    if reply.cursor.is_none() {
+        outcome["changes"] = Value::Null;
+    }
+    replace_node_ids(&mut outcome, &input.look.model.tab, refs);
+    replace_node_ids(&mut changes, &input.look.model.tab, refs);
     ActionJson {
         version: "0.3",
         ok: true,
         command: redact_command(command, Some(input.action), mask_target),
-        text: &reply.text,
+        text: reply.text.trim_end_matches('\n'),
         digest: &reply.digest,
         data: ActionData {
             view,
@@ -178,9 +195,7 @@ fn mask(value: &mut Option<String>) {
 }
 
 fn mask_text(value: &mut String) {
-    if !value.is_empty() {
-        *value = "••••".to_owned();
-    }
+    *value = shown_value(true, value);
 }
 
 #[derive(Serialize)]
@@ -212,7 +227,7 @@ pub(crate) fn error_json<'a>(
         version: "0.3",
         ok: false,
         command: redact_command(command, action, target.is_none_or(secure)),
-        text: &reply.text,
+        text: reply.text.trim_end_matches('\n'),
         digest: &reply.digest,
         error: ErrorData {
             code: &error.code,

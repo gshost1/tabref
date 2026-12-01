@@ -1,2 +1,2 @@
-ok fill [e3 textbox Password = "••••"]
+ok fill [e3 textbox Password = "••••••••"]
 no visible page change
