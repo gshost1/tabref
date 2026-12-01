@@ -138,7 +138,16 @@ fn run_step(
                 follow_late_navigation: !last
                     && matches!(verb.as_str(), "click" | "double-click" | "press"),
             };
-            action::run(session, state, &command, target, &action, options)
+            action::run(
+                session,
+                state,
+                action::Call {
+                    command: &command,
+                    target,
+                    action: &action,
+                    options,
+                },
+            )
         }
     }
 }
@@ -241,15 +250,26 @@ fn scroll(
     Ok((target, Action::Scroll(ScrollTo::By { dx, dy })))
 }
 
+pub(super) struct ScrollRequest<'a> {
+    pub(super) direction: &'a str,
+    pub(super) container: Option<&'a str>,
+    pub(super) px: Option<u32>,
+    pub(super) until: Option<&'a [String]>,
+    pub(super) to_end: bool,
+}
+
 pub(super) fn scroll_command(
     session: &mut Session,
     state: &State,
-    direction: &str,
-    container: Option<&str>,
-    px: Option<u32>,
-    until: Option<&[String]>,
-    to_end: bool,
+    request: ScrollRequest<'_>,
 ) -> Result<Outcome, AppError> {
+    let ScrollRequest {
+        direction,
+        container,
+        px,
+        until,
+        to_end,
+    } = request;
     let mut target = |text| action::target(session, state, TargetSpec::from_arg(text)?);
     let (target, action) = if let Some((dx, dy)) = scroll_delta(direction, px.unwrap_or(600)) {
         let target = container
@@ -274,11 +294,13 @@ pub(super) fn scroll_command(
     action::run(
         session,
         state,
-        "tabref do scroll",
-        target,
-        &action,
-        ActOptions {
-            follow_late_navigation: false,
+        action::Call {
+            command: "tabref do scroll",
+            target,
+            action: &action,
+            options: ActOptions {
+                follow_late_navigation: false,
+            },
         },
     )
 }

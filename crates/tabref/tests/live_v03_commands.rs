@@ -33,6 +33,7 @@ fn see_do_open_and_tabs_in_both_connection_modes() {
             assert!(text["text"].as_str().unwrap().contains("Meaning of gleam"));
             assert!(!text["text"].as_str().unwrap().contains("Browse"));
             let seen = run(&["see"]);
+            assert_eq!(seen["version"], "0.3");
             assert_eq!(seen["data"]["view"]["tab"], opened["data"]["view"]["tab"]);
             let hits = run(&["see", "--find", "lighthouse"]);
             assert!(!hits["data"]["hits"].as_array().unwrap().is_empty());
@@ -49,6 +50,9 @@ fn see_do_open_and_tabs_in_both_connection_modes() {
             let tab = new["data"]["view"]["tab"].as_str().unwrap();
             assert_ne!(Value::from(tab), opened["data"]["view"]["tab"]);
             let listed = run(&["tabs"]);
+            let default = run_env(&harness, &["--json"], &["tabs"], &env);
+            let legacy = run_env(&harness, &["--format", "0.2", "--json"], &["tabs"], &env);
+            assert_eq!(legacy.stdout, default.stdout);
             assert!(
                 listed["data"]["tabs"]
                     .as_array()
@@ -82,6 +86,8 @@ fn daemon_keeps_notes_and_first_look_per_caller() {
         .json()
     };
     run("A", &["open", &url]);
+    let status = run_env(&harness, &["--json"], &["daemon", "status"], &[]);
+    assert!(status.json()["data"]["pid"].is_u64());
     run("A", &["do", "note \"only A\""]);
     let b = run("B", &["do", "click button \"Save\" nth 1"]);
     assert!(

@@ -22,14 +22,24 @@ use super::report::{carry_error, encoded};
 use super::see::resolve_ref;
 use super::state::State;
 
+pub(super) struct Call<'a> {
+    pub(super) command: &'a str,
+    pub(super) target: Target,
+    pub(super) action: &'a Action,
+    pub(super) options: ActOptions,
+}
+
 pub(super) fn run(
     session: &mut Session,
     state: &State,
-    command: &str,
-    target: Target,
-    action: &Action,
-    options: ActOptions,
+    call: Call<'_>,
 ) -> Result<Outcome, AppError> {
+    let Call {
+        command,
+        target,
+        action,
+        options,
+    } = call;
     let tab = session.tab_id()?;
     let mut refs = state.refs(&tab);
     let caller = state.read(&tab)?;

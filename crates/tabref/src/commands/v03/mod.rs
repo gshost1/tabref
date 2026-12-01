@@ -171,11 +171,13 @@ fn direct_action(
             return batch::scroll_command(
                 session,
                 state,
-                direction,
-                target.as_deref(),
-                *px,
-                until.as_deref(),
-                *to_end,
+                batch::ScrollRequest {
+                    direction,
+                    container: target.as_deref(),
+                    px: *px,
+                    until: until.as_deref(),
+                    to_end: *to_end,
+                },
             );
         }
         _ => {
@@ -198,11 +200,13 @@ fn direct_action(
     action::run(
         session,
         state,
-        &line,
-        target,
-        &action,
-        ActOptions {
-            follow_late_navigation: false,
+        action::Call {
+            command: &line,
+            target,
+            action: &action,
+            options: ActOptions {
+                follow_late_navigation: false,
+            },
         },
     )
 }
