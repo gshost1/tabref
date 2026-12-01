@@ -99,11 +99,11 @@ fn help_matches_the_02_base() {
         (&["--forma"][..], "Usage: tabref [OPTIONS] <COMMAND>"),
         (
             &["see", "--forma"][..],
-            "  tip: a similar argument exists: '--from'\n\nUsage: tabref see --from <LINE> [REF]...",
+            "  tip: a similar argument exists: '--from'\n\nUsage: tabref see [OPTIONS] [T]",
         ),
         (
             &["--format=0.2", "see", "--forma"][..],
-            "  tip: a similar argument exists: '--from'\n\nUsage: tabref see --from <LINE> [REF]...",
+            "  tip: a similar argument exists: '--from'\n\nUsage: tabref see [OPTIONS] [T]",
         ),
         (
             &["open", "--forma"][..],
