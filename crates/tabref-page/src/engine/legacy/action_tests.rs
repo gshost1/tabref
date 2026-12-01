@@ -12,6 +12,7 @@ use crate::act::act_fixture::{deadline, laid_out, proven, resolved, session, tok
 
 pub(super) fn start_watch(transport: ScriptedTransport) -> ScriptedTransport {
     transport
+        .expect("Browser.setDownloadBehavior", json!({}))
         .expect("Page.enable", json!({}))
         .expect("Network.enable", json!({}))
         .expect(
@@ -214,6 +215,7 @@ fn failed_settle_skips_select_readback() {
     let transport = resolved(proven(ScriptedTransport::new()))
         .expect("Runtime.callFunctionOn", json!({"result":{"value":{}}}))
         .expect("Runtime.releaseObject", json!({}))
+        .expect("Browser.setDownloadBehavior", json!({}))
         .expect("Page.enable", json!({}))
         .expect("Network.enable", json!({}))
         .expect(
@@ -331,10 +333,24 @@ fn target_gone_on_key_up_is_uncertain() {
         },
     );
     assert!(matches!(delivery, Delivery::Uncertain { .. }));
+    let requests = sent.lock().unwrap();
+    let setup = requests
+        .iter()
+        .position(|r| r["method"] == "Browser.setDownloadBehavior")
+        .unwrap();
+    assert_eq!(requests[setup - 1]["method"], "DOM.focus");
     assert_eq!(
-        sent.lock().unwrap().last().unwrap()["params"]["type"],
-        "keyUp"
+        requests[setup]["params"],
+        json!({"behavior":"default","eventsEnabled":true})
     );
+    assert!(requests[setup].get("sessionId").is_none());
+    assert_eq!(requests[setup + 1]["method"], "Page.enable");
+    assert!(
+        !requests[..setup]
+            .iter()
+            .any(|r| r["method"].as_str().unwrap().starts_with("Input."))
+    );
+    assert_eq!(requests.last().unwrap()["params"]["type"], "keyUp");
 }
 
 #[test]
