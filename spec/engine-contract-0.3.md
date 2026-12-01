@@ -222,7 +222,9 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
   deleted in 0.4.
 - Stated so they can be tested [G-F8]: `changes.from` = version just before dispatch, `to` = version at
   settle end; `readback` is `Some` for Fill/Type/Append/Select/Upload/Scroll/Focus;
-  `events` = events stamped in [dispatch start, settle end]; a removed `Target::Id` = `cdp_node_gone`.
+  `events` = events stamped in [dispatch start, settle end]; a `Target::Id` this engine instance issued
+  and then saw removed = `cdp_node_gone`; one it never issued (another instance, a restart) = `stale_ref`.
+  Both are refusals before any input.
 - Real input stays CDP `Input.*`. The in-page script only observes; it never clicks.
 - `tabref-page` gets a cargo feature `fault-inject` with points `after_dispatch:{close_tab, detach,
   navigate, drop_socket}` read from `TABREF_FAULT`, so the never-NotDelivered rule is testable.

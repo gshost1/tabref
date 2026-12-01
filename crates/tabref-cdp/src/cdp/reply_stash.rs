@@ -22,9 +22,10 @@ impl ReplyStash {
         self.waiting.insert(id, waiter);
     }
 
-    pub(crate) fn mark_raw(&mut self, id: u64) {
+    pub(crate) fn mark_raw(&mut self, id: u64, raw_deep: bool) {
         if let Some(waiter) = self.waiting.get_mut(&id) {
             waiter.raw = true;
+            waiter.raw_deep = raw_deep;
         }
     }
 
