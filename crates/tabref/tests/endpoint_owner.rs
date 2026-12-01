@@ -11,35 +11,27 @@ mod common;
 use std::net::TcpListener;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use common::port_lock::lock_9222;
 use common::{Run, harness_home, live};
 use tabref_cdp::{endpoint_from_port, find_chrome};
 use tabref_core::Deadline;
 
 /// A program listening on `port` that counts every connection it is sent.
 struct Impostor {
-    contacts: Arc<AtomicUsize>,
+    listener: TcpListener,
 }
 
 impl Impostor {
     fn on(port: u16) -> Option<Self> {
         let listener = TcpListener::bind(("127.0.0.1", port)).ok()?;
-        let contacts = Arc::new(AtomicUsize::new(0));
-        let seen = Arc::clone(&contacts);
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                seen.fetch_add(1, Ordering::SeqCst);
-                drop(stream);
-            }
-        });
-        Some(Self { contacts })
+        listener.set_nonblocking(true).unwrap();
+        Some(Self { listener })
     }
 
     fn contacts(&self) -> usize {
-        self.contacts.load(Ordering::SeqCst)
+        self.listener.incoming().map_while(Result::ok).count()
     }
 }
 
@@ -67,6 +59,7 @@ fn stop_daemon(home: &std::path::Path) {
 
 #[test]
 fn a_program_that_is_not_chrome_on_9222_is_refused_untouched() {
+    let _port = lock_9222();
     let Some(impostor) = Impostor::on(9222) else {
         eprintln!("skipped: port 9222 is in use");
         return;
@@ -214,6 +207,7 @@ fn a_chrome_of_this_user_on_9222_is_used_without_being_named() {
     if !live() {
         return;
     }
+    let _port = lock_9222();
     if TcpListener::bind(("127.0.0.1", 9222)).is_err() {
         eprintln!("skipped: port 9222 is in use");
         return;
@@ -257,6 +251,7 @@ fn a_launched_browser_is_reused_by_the_next_command() {
     if !live() {
         return;
     }
+    let _port = lock_9222();
     let home = harness_home("owner-reuse");
     let opened = tabref(
         &home,
@@ -289,6 +284,7 @@ fn a_launched_browser_whose_port_was_taken_over_is_forgotten_untouched() {
     if !live() {
         return;
     }
+    let _port = lock_9222();
     let home = harness_home("owner-launched");
     let opened = tabref(
         &home,
