@@ -1,0 +1,315 @@
+(() => {
+  const key = Symbol.for('tabref.mirror.v1');
+  if (globalThis[key]) return;
+  const binding = globalThis[__TABREF_BINDING_NAME__];
+  const doc = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, '0')).join('');
+  const ids = new WeakMap([[document, 0]]);
+  const nodes = new Map();
+  const reclaimed = new FinalizationRegistry(id => nodes.delete(id));
+  const observed = new WeakSet();
+  const checked = new WeakSet();
+  const late = new Map();
+  const encoder = new TextEncoder();
+  const maxRecords = 5_000;
+  const maxBytes = 1024 * 1024;
+  const interval = 50;
+  let nextId = 1;
+  let seq = 0;
+  let queue = [];
+  let overflow = false;
+  let last = -Infinity;
+  let timer;
+
+  function node(id) {
+    return id === 0 ? document : nodes.get(id)?.deref() ?? null;
+  }
+
+  function idOf(node) {
+    return ids.get(node) ?? null;
+  }
+
+  function identify(node) {
+    let id = ids.get(node);
+    if (id === undefined) {
+      id = nextId++;
+      ids.set(node, id);
+      nodes.set(id, new WeakRef(node));
+      reclaimed.register(node, id);
+    }
+    return id;
+  }
+
+  function included(node) {
+    return node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.TEXT_NODE;
+  }
+
+  function properties(node) {
+    const value = {};
+    if (typeof node.value === 'string') value.value = node.value;
+    if (typeof node.checked === 'boolean') value.checked = node.checked;
+    if (typeof node.selectedIndex === 'number') value.selectedIndex = node.selectedIndex;
+    if (typeof node.open === 'boolean') value.open = node.open;
+    return value;
+  }
+
+  function attrKey(namespace, name) {
+    return namespace ? '{' + namespace + '}' + name : name;
+  }
+
+  function snapshot(node, id) {
+    if (node.nodeType === Node.TEXT_NODE) return {id, k: 'text', text: node.data, kids: []};
+    if (node.nodeType !== Node.ELEMENT_NODE) return {id, k: 'shadow', kids: []};
+    return {
+      id, k: 'el', tag: node.localName, kids: [],
+      attrs: Object.fromEntries(Array.from(node.attributes,
+        attr => [attrKey(attr.namespaceURI, attr.localName), attr.value])),
+      ...properties(node),
+    };
+  }
+
+  function readTree(roots, maxNodes, history) {
+    const nodes = [];
+    const rootIds = [];
+    const stack = roots.slice().reverse().map(node => ({node}));
+    let nodes_left = 0;
+    while (stack.length) {
+      const {node, parent, shadow} = stack.pop();
+      const root = node.nodeType === Node.ELEMENT_NODE && node.shadowRoot;
+      const children = history?.get(node) ?? node.childNodes;
+      let value;
+      if (nodes.length === maxNodes) {
+        nodes_left++;
+      } else {
+        value = snapshot(node, identify(node));
+        nodes.push(value);
+        if (!parent) rootIds.push(value.id);
+        else if (shadow) parent.shadow = value.id;
+        else parent.kids.push(value.id);
+      }
+      if (root) stack.push({node: root, parent: value, shadow: true});
+      for (let index = children.length - 1; index >= 0; index--) {
+        if (included(children[index])) stack.push({node: children[index], parent: value});
+      }
+    }
+    return {roots: rootIds, nodes, nodes_left};
+  }
+
+  function dump(maxNodes = 20_000) {
+    flush();
+    scan(document);
+    return {doc, seq, url: location.href,
+      ...readTree(Array.from(document.childNodes).filter(included), maxNodes)};
+  }
+
+  function facts(ids) {
+    return ids.flatMap(id => {
+      const element = node(id);
+      if (element?.nodeType !== Node.ELEMENT_NODE || !element.isConnected) return [];
+      const style = getComputedStyle(element);
+      const {x, y, width, height} = element.getBoundingClientRect();
+      return [{id, display: style.display, visibility: style.visibility,
+        content_visibility: style.contentVisibility, rect: {x, y, width, height},
+        inert: element.hasAttribute('inert'), hidden: element.hasAttribute('hidden')}];
+    });
+  }
+
+  function schedule() {
+    if (timer === undefined) {
+      timer = setTimeout(flush, Math.max(0, interval - (performance.now() - last)));
+    }
+  }
+
+  function append(item) {
+    if (!overflow) {
+      queue.push(item);
+      if (queue.length > maxRecords) {
+        overflow = true;
+        queue = [];
+      }
+    }
+    schedule();
+  }
+
+  function observe(root) {
+    if (observed.has(root)) return;
+    observed.add(root);
+    observer.observe(root, {subtree: true, childList: true, attributes: true, characterData: true});
+    for (const type of ['input', 'change', 'toggle']) root.addEventListener(type, onProp, true);
+  }
+
+  function onProp(event) {
+    const target = event.composedPath()[0];
+    if (target?.nodeType !== Node.ELEMENT_NODE || target.getRootNode() !== event.currentTarget) return;
+    const fields = properties(target);
+    if (!Object.keys(fields).length) return;
+    collect(observer.takeRecords());
+    append({record: {t: 'prop', id: identify(target), ...fields}});
+  }
+
+  function scan(root) {
+    const todo = [root];
+    while (todo.length) {
+      const node = todo.pop();
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        if (node.shadowRoot) {
+          observe(node.shadowRoot);
+          todo.push(node.shadowRoot);
+        } else if (node.localName.includes('-') && !checked.has(node)) {
+          checked.add(node);
+          late.set(identify(node), performance.now() + 1_000);
+        }
+      }
+      for (let child = node.lastElementChild; child; child = child.previousElementSibling) {
+        todo.push(child);
+      }
+    }
+    if (late.size) schedule();
+  }
+
+  function checkLate() {
+    const now = performance.now();
+    for (const [id, until] of late) {
+      const host = node(id);
+      if (host?.isConnected && host.shadowRoot) {
+        late.delete(id);
+        if (!observed.has(host.shadowRoot)) {
+          observe(host.shadowRoot);
+          scan(host.shadowRoot);
+          append({shadow: host.shadowRoot, target: id});
+        }
+      } else if (!host || now >= until) {
+        late.delete(id);
+      }
+    }
+  }
+
+  function collect(mutations) {
+    for (const mutation of mutations) {
+      if (mutation.type === 'childList') {
+        for (const child of mutation.addedNodes) {
+          if (child.nodeType === Node.ELEMENT_NODE) scan(child);
+        }
+      }
+      append({mutation});
+    }
+  }
+
+  const observer = new MutationObserver(collect);
+
+  function changeChildren(list, mutation, backward) {
+    const stay = mutation.nextSibling ? list.indexOf(mutation.nextSibling) : list.length;
+    const remove = backward ? mutation.addedNodes : mutation.removedNodes;
+    const add = backward ? mutation.removedNodes : mutation.addedNodes;
+    const start = stay - remove.length;
+    if (start < 0) throw new RangeError('missing child-list anchor');
+    list.splice(start, remove.length, ...add);
+    return start;
+  }
+
+  function historicalChildren(queue) {
+    const history = new Map();
+    for (let i = queue.length - 1; i >= 0; i--) {
+      const mutation = queue[i].mutation;
+      if (mutation?.type !== 'childList') continue;
+      let children = history.get(mutation.target);
+      if (!children) {
+        children = Array.from(mutation.target.childNodes);
+        history.set(mutation.target, children);
+      }
+      changeChildren(children, mutation, true);
+    }
+    return history;
+  }
+
+  function subtree(node, history) {
+    const {roots, nodes, nodes_left} = readTree([node], maxBytes, history);
+    if (nodes_left) throw new RangeError('oversize subtree');
+    return {root: roots[0], nodes};
+  }
+
+  function recordFor(entry, history) {
+    if (entry.record) return entry.record;
+    if (entry.shadow) {
+      return {t: 'children', target: entry.target,
+        added: [subtree(entry.shadow, undefined)], removed: [], prev: null};
+    }
+    const {mutation} = entry;
+    const {target} = mutation;
+    switch (mutation.type) {
+      case 'attributes': {
+        const {attributeNamespace: ns, attributeName: name} = mutation;
+        return {t: 'attr', id: identify(target), name: attrKey(ns, name),
+          value: target.getAttributeNS(ns, name)};
+      }
+      case 'characterData':
+        return included(target) ? {t: 'text', id: identify(target), text: target.data} : null;
+      case 'childList': {
+        const list = history.get(target);
+        const start = changeChildren(list, mutation, false);
+        let before = start - 1;
+        while (before >= 0 && !included(list[before])) before--;
+        const added = Array.from(mutation.addedNodes).filter(included)
+          .map(node => subtree(node, history));
+        const removed = Array.from(mutation.removedNodes).filter(included).map(identify);
+        return added.length || removed.length ? {t: 'children', target: identify(target),
+          added, removed, prev: before < 0 ? null : identify(list[before])} : null;
+      }
+      default:
+        return null;
+    }
+  }
+
+  function send() {
+    const entries = queue;
+    queue = [];
+    const reset = reason => binding(JSON.stringify({t: 'resync', doc, seq: ++seq, reason}));
+    if (overflow) {
+      overflow = false;
+      reset('record_overflow');
+      return true;
+    }
+    if (!entries.length) return false;
+    const prefix = JSON.stringify({t: 'batch', v: 1, doc, seq: seq + 1, url: location.href});
+    let bytes = encoder.encode(prefix).length + 13;
+    const records = [];
+    try {
+      const history = historicalChildren(entries);
+      for (const entry of entries) {
+        const record = recordFor(entry, history);
+        if (!record) continue;
+        const json = JSON.stringify(record);
+        bytes += encoder.encode(json).length + 1;
+        if (bytes > maxBytes) {
+          reset('byte_overflow');
+          return true;
+        }
+        records.push(json);
+      }
+    } catch {
+      reset('record_serialization');
+      return true;
+    }
+    if (!records.length) return false;
+    seq++;
+    binding(prefix.slice(0, -1) + ',"records":[' + records.join(',') + ']}');
+    return true;
+  }
+
+  function flush() {
+    clearTimeout(timer);
+    timer = undefined;
+    collect(observer.takeRecords());
+    checkLate();
+    clearTimeout(timer);
+    timer = undefined;
+    if (send()) last = performance.now();
+    if (late.size) timer = setTimeout(flush, interval);
+    return seq;
+  }
+
+  globalThis[key] = {dump, facts, flush, node, idOf, doc};
+  observe(document);
+  scan(document);
+  binding(JSON.stringify({t: 'hello', v: 1, doc, seq, url: location.href}));
+})();

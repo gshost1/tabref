@@ -1,3 +1,4 @@
+pub(crate) mod binding_queue;
 pub(crate) mod cdp_event;
 pub(crate) mod connection;
 pub(crate) mod connection_health;

@@ -5,6 +5,7 @@ use std::sync::atomic::AtomicBool;
 use serde_json::{Value, json};
 use tabref_core::{AppError, Deadline};
 
+use super::binding_queue::BindingQueue;
 use super::cdp_event::CdpEvent;
 use super::connection_health::{ConnectionGuard, ConnectionHealth};
 use super::connection_io::session_detached;
@@ -32,6 +33,7 @@ pub struct CdpConnection {
     pub(super) transport: Box<dyn CdpTransport>,
     pub(super) next_id: u64,
     pub(super) events: EventBuffer,
+    pub(super) bindings: Option<Box<BindingQueue>>,
     pub(super) ledger: SessionLedger,
     pub(super) replies: ReplyStash,
     pub(super) dialogs: DialogAnswers,
@@ -47,6 +49,7 @@ impl CdpConnection {
             transport,
             next_id: 1,
             events: EventBuffer::default(),
+            bindings: None,
             ledger: SessionLedger::default(),
             replies: ReplyStash::default(),
             dialogs: DialogAnswers::default(),

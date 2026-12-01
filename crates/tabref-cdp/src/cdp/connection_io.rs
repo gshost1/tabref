@@ -75,6 +75,13 @@ impl CdpConnection {
                 Ok(None)
             }
             Some(Incoming::Event(mut event)) => {
+                if self
+                    .bindings
+                    .as_deref_mut()
+                    .is_some_and(|bindings| bindings.route(&mut event))
+                {
+                    return Ok(None);
+                }
                 self.note_child_tab(&event);
                 self.answer_dialog(&mut event, deadline)?;
                 if event.method == DETACHED {

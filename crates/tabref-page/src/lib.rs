@@ -7,6 +7,7 @@
 
 mod act;
 mod locate;
+pub mod mirror;
 mod outline;
 mod page;
 mod settle;
