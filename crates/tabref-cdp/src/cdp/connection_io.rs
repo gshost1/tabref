@@ -81,6 +81,14 @@ impl CdpConnection {
                     }
                     bindings.route_lifecycle(&event);
                 }
+                if event.method.starts_with("DOM.")
+                    && event
+                        .session_id
+                        .as_deref()
+                        .is_some_and(|session| self.has_binding_session(session))
+                {
+                    return Ok(None);
+                }
                 self.note_child_tab(&event);
                 self.answer_dialog(&mut event, deadline)?;
                 if event.method == DETACHED {

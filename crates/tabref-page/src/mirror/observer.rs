@@ -28,6 +28,7 @@ pub struct Mirror {
     sequences: HashMap<String, Sequence>,
     baselines: HashMap<String, Baseline>,
     pending: Vec<MirrorEvent>,
+    ready: Vec<MirrorEvent>,
     root_session: Option<String>,
 }
 
@@ -50,7 +51,7 @@ impl Mirror {
             });
         match setup {
             Ok(events) => {
-                mirror.pending = events;
+                mirror.ready = events;
                 Ok(mirror)
             }
             Err(error) => {
@@ -70,6 +71,7 @@ impl Mirror {
             sequences: HashMap::new(),
             baselines: HashMap::new(),
             pending: Vec::new(),
+            ready: Vec::new(),
             root_session: None,
         }
     }
@@ -127,7 +129,9 @@ impl Mirror {
         }
         let mut events = std::mem::take(&mut self.pending);
         self.report_added_opaque(conn, &mut events, deadline);
-        Ok(events)
+        let mut ready = std::mem::take(&mut self.ready);
+        ready.append(&mut events);
+        Ok(ready)
     }
 
     pub(super) fn world(&self, frame: &str) -> Result<&FrameWorld, AppError> {

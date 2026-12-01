@@ -14,6 +14,19 @@ impl Mirror {
         let session = event.session_id.as_deref().unwrap_or_default();
         match event.method.as_str() {
             "Target.attachedToTarget" => self.install_child(conn, &event, deadline)?,
+            "DOM.documentUpdated" => self.track_document(conn, session, deadline),
+            "DOM.unreadable" => self.report_shadow_coverage(session, "shadow_dom_event_unreadable"),
+            "DOM.shadowRootPushed" | "DOM.shadowRootPopped" => {
+                self.on_shadow(conn, session, &event, deadline);
+            }
+            _ => self.update_worlds(&event),
+        }
+        Ok(())
+    }
+
+    pub(super) fn update_worlds(&mut self, event: &CdpEvent) {
+        let session = event.session_id.as_deref().unwrap_or_default();
+        match event.method.as_str() {
             "Target.detachedFromTarget" => {
                 if let Some(detached) = event.params["sessionId"].as_str() {
                     self.injection.scripts.remove(detached);
@@ -59,14 +72,8 @@ impl Mirror {
                     self.frame_gone(frame);
                 }
             }
-            "DOM.documentUpdated" => self.track_document(conn, session, deadline),
-            "DOM.unreadable" => self.report_shadow_coverage(session, "shadow_dom_event_unreadable"),
-            "DOM.shadowRootPushed" | "DOM.shadowRootPopped" => {
-                self.on_shadow(conn, session, &event, deadline);
-            }
             _ => {}
         }
-        Ok(())
     }
 
     fn install_child(

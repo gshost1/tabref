@@ -89,7 +89,13 @@
         value = snapshot(node, identify(node));
         nodes.push(value);
         if (!parent) rootIds.push(value.id);
-        else if (shadow) parent.shadow = value.id;
+        else if (shadow) {
+          parent.shadow = value.id;
+          if (!observed.has(node)) {
+            observe(node);
+            scan(node);
+          }
+        }
         else parent.kids.push(value.id);
       }
       if (root) stack.push({node: root, parent: value, shadow: true});

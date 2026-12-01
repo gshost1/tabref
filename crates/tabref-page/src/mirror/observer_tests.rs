@@ -1,7 +1,49 @@
 use serde_json::{Value, json};
 use tabref_cdp::ScriptedTransport;
 
-use super::{AppError, CdpConnection, Deadline, Mirror, MirrorEventKind};
+use super::{AppError, CdpConnection, Deadline, FrameWorld, Mirror, MirrorEventKind};
+use crate::mirror::wire::Message;
+
+#[test]
+fn install_ready_batch_is_returned_without_reprobing() {
+    let mut mirror = Mirror::new();
+    let world = FrameWorld {
+        session_id: "S".into(),
+        frame_id: "F".into(),
+        context_id: 1,
+    };
+    mirror.frames.insert(world.frame_id.clone(), world.clone());
+    let message: Message = serde_json::from_value(json!({
+        "t":"batch","v":1,"doc":"doc","seq":1,"url":"about:blank",
+        "records":[{"t":"children","target":0,"prev":null,"removed":[],
+            "added":[{"root":1,"nodes":[{"id":1,"k":"el"}]}]}]
+    }))
+    .unwrap();
+    let kind = mirror
+        .sequences
+        .entry(world.frame_id.clone())
+        .or_default()
+        .accept(Message::Resync(crate::mirror::Resync {
+            doc: "doc".into(),
+            seq: 0,
+            reason: "fixture".into(),
+        }));
+    assert!(matches!(kind, MirrorEventKind::Resync(_)));
+    let kind = mirror
+        .sequences
+        .get_mut(&world.frame_id)
+        .unwrap()
+        .accept(message);
+    assert!(matches!(kind, MirrorEventKind::Batch(_)));
+    mirror.ready.push(world.event(kind));
+    let mut conn = CdpConnection::new(ScriptedTransport::new().boxed());
+    let events = mirror
+        .pump(&mut conn, Deadline::after(1_000).unwrap())
+        .unwrap();
+    assert!(
+        matches!(events.as_slice(), [event] if matches!(event.kind, MirrorEventKind::Batch(_)))
+    );
+}
 
 #[test]
 fn child_install_error_preserves_later_lifecycle_and_calls() {

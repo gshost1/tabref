@@ -3,6 +3,8 @@
 mod common;
 #[path = "live_mirror/review.rs"]
 mod review;
+#[path = "live_mirror/review_round2.rs"]
+mod review_round2;
 
 use serde_json::json;
 use tabref_cdp::{CdpConnection, PageSession, navigate};

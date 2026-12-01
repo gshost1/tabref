@@ -99,3 +99,30 @@ fn watched_lifecycle_preserves_wire_order_and_leaves_legacy_events_available() {
                 && destroyed.method == "Runtime.executionContextDestroyed"
     ));
 }
+
+#[test]
+fn watched_dom_flood_does_not_evict_a_dialog_or_other_sessions_events() {
+    let dom = |method, session| json!({"method":method,"sessionId":session,"params":{}});
+    let mut transport = ScriptedTransport::new()
+        .push_inbound(dom("Page.javascriptDialogOpening", "S"))
+        .push_inbound(dom("DOM.attributeModified", "other"))
+        .push_inbound(dom("DOM.shadowRootPushed", "S"));
+    for _ in 0..3_000 {
+        transport = transport.push_inbound(dom("DOM.attributeModified", "S"));
+    }
+    let mut connection = CdpConnection::new(transport.boxed());
+    connection.set_answer_dialogs(false);
+    connection.watch_binding_sessions("mirror", "S", "world");
+    connection
+        .poll_pending(Deadline::after(1_000).unwrap())
+        .unwrap();
+    assert_eq!(connection.dropped_event_count(), 0);
+    let events = connection.take_events();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].method, "Page.javascriptDialogOpening");
+    assert_eq!(events[1].session_id.as_deref(), Some("other"));
+    assert!(
+        matches!(connection.take_binding_events("mirror").as_slice(),
+        [BindingEvent::Lifecycle(event)] if event.method == "DOM.shadowRootPushed")
+    );
+}

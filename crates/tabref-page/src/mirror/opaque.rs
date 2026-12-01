@@ -129,7 +129,7 @@ impl Mirror {
         deadline: Deadline,
     ) {
         self.record_baseline(&world.frame_id, dump);
-        match opaque_hosts(conn, world, 0, deadline, false) {
+        match opaque_hosts(conn, world, 0, deadline) {
             Ok(ids) => dump.opaque = ids,
             Err(_) => self.enqueue(world.event(MirrorEventKind::ShadowCoverage(Resync {
                 doc: dump.doc.clone(),
@@ -180,7 +180,7 @@ impl Mirror {
                                     continue;
                                 }
                                 probes -= 1;
-                                match opaque_hosts(conn, world, subtree.root, deadline, true) {
+                                match opaque_hosts(conn, world, subtree.root, deadline) {
                                     Ok(hosts) => ids.extend(hosts),
                                     Err(_) => incomplete = true,
                                 }
@@ -217,16 +217,11 @@ fn opaque_hosts(
     world: &FrameWorld,
     id: NodeId,
     deadline: Deadline,
-    track: bool,
 ) -> Result<Vec<NodeId>, AppError> {
     let Some(object_id) = world.object(conn, id, deadline)? else {
         return Ok(Vec::new());
     };
-    let tracking = if track {
-        track_subtree(conn, world, &object_id, deadline)
-    } else {
-        Ok(())
-    };
+    let tracking = track_subtree(conn, world, &object_id, deadline);
     let reply = world.call(
         conn,
         "DOM.describeNode",
@@ -249,7 +244,7 @@ fn opaque_hosts(
                 match shadow["shadowRootType"].as_str() {
                     Some("open") => {
                         pending.push(shadow);
-                        if track
+                        if id != 0
                             && let Some(backend) = node["backendNodeId"].as_i64()
                             && let Some(id) = world.id_of(conn, backend, deadline)?
                         {

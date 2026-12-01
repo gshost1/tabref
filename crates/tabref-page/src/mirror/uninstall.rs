@@ -1,5 +1,5 @@
 use serde_json::json;
-use tabref_cdp::{CdpConnection, is_target_gone};
+use tabref_cdp::{BindingEvent, CdpConnection, is_protocol_error, is_target_gone};
 use tabref_core::{AppError, Deadline};
 
 use super::Mirror;
@@ -25,6 +25,7 @@ impl Mirror {
             return Ok(());
         };
         let mut first = conn.poll_pending(deadline).err();
+        self.refresh_cleanup_worlds(conn);
         let mut record = |result: Result<_, AppError>| {
             if let Err(error) = result
                 && !is_target_gone(&error)
@@ -40,16 +41,6 @@ impl Mirror {
             .filter_map(|(event, _)| event.params["sessionId"].as_str())
             .chain(std::iter::once(root.as_str()));
         for session in sessions {
-            for world in self.frames().filter(|world| world.session_id == session) {
-                record(conn.call(
-                    "Runtime.evaluate",
-                    json!({
-                        "expression":format!("{OBSERVER}?.stop()"), "contextId":world.context_id,
-                    }),
-                    Some(session),
-                    deadline,
-                ));
-            }
             if let Some(identifier) = self.injection.scripts.remove(session) {
                 record(conn.call(
                     "Page.removeScriptToEvaluateOnNewDocument",
@@ -58,6 +49,17 @@ impl Mirror {
                     deadline,
                 ));
                 record(conn.call("DOM.disable", json!({}), Some(session), deadline));
+            }
+            self.refresh_cleanup_worlds(conn);
+            for world in self.frames().filter(|world| world.session_id == session) {
+                record(conn.call(
+                    "Runtime.evaluate",
+                    json!({
+                        "expression":format!("{OBSERVER}?.stop()"), "contextId":world.context_id,
+                    }),
+                    Some(session),
+                    deadline,
+                ).or_else(|error| if missing_context(&error) { Ok(serde_json::Value::Null) } else { Err(error) }));
             }
             record(conn.call(
                 "Runtime.removeBinding",
@@ -90,4 +92,20 @@ impl Mirror {
         conn.unregister_binding(&binding);
         first.map_or(Ok(()), Err)
     }
+
+    fn refresh_cleanup_worlds(&mut self, conn: &mut CdpConnection) {
+        for event in conn.take_binding_events(self.binding_name()) {
+            if let BindingEvent::Lifecycle(event) = event {
+                self.update_worlds(&event);
+            }
+        }
+    }
+}
+
+fn missing_context(error: &AppError) -> bool {
+    is_protocol_error(error)
+        && error.platform_detail.as_deref().is_some_and(|detail| {
+            detail.starts_with("Cannot find context")
+                || detail.starts_with("Execution context was destroyed")
+        })
 }
