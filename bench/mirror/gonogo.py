@@ -35,6 +35,8 @@ BENCH = HERE.parent
 REPO = BENCH.parent
 SEED = 610007
 WARMUPS = 3
+# The after-open pair is timed right after its browsers launch: plain `see` calls per arm before any warmup sample.
+OPEN_SEE_WARMUPS = 3
 SAMPLES = 15
 TAG_COMMIT = "3cb74a64fa9fcbd494cec3ce940738938fa08634"
 # Format 0.2 commands always run LegacyEngine; the candidate binary's arms use 0.3 so TABREF_ENGINE takes effect.
@@ -586,10 +588,13 @@ def runtime_directory(root):
     runtime.mkdir(mode=0o700)
 
 
-def measure_views(binary, legacy_env, mirror_env, point="after_script"):
+def measure_views(binary, legacy_env, mirror_env, point="after_script", see_warmups=0):
     timings = {}
     arms = (("legacy", legacy_env), ("mirror", mirror_env))
     changed_views = {name: {} for name, _ in arms}
+    for index in range(see_warmups):
+        for _, env in (arms if index % 2 == 0 else reversed(arms)):
+            command(binary, (*FORMAT_ARGS["0.3"], "see"), env)
     for mode in ("a_unchanged", "a_changed"):
         samples = {name: [] for name, _ in arms}
         for index in range(WARMUPS + SAMPLES):
@@ -627,7 +632,8 @@ def nodes_line(nodes):
 
 def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_misses=(), timed=None,
         open_arms=(), open_timings=None):
-    """`timings` are taken after the script, `open_timings` on the page as opened (open_arms: legacy, mirror)."""
+    """`timings` are taken after the script, `open_timings` on the page as opened (open_arms: legacy, mirror).
+    (a) is gated on the page as opened, the full page; the after-script ratio is reported, not gated."""
     diagnostic = page == "ticker"
     misses = view_misses(legacy.views, mirror.views)
     misses.extend(timed_misses)
@@ -662,6 +668,7 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_mis
         },
         "nodes": legacy.nodes,
         "engine_check": [problem for arm in checked_arms if arm for problem in arm.engine_problems],
+        "a_gate_point": "after_open",
         "a_changed": changed, "a_unchanged": timings.get("a_unchanged"),
         "after_open": {"a_changed": open_changed, "a_unchanged": open_timings.get("a_unchanged")},
         "tokens": {
@@ -677,8 +684,8 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_mis
         },
         "misses": misses, "verify": verifier,
         "verdict": {
-            "a_changed": "not measured" if ratio is None else ("pass" if ratio >= 5 else "fail"),
-            "a_changed_after_open": "not measured" if open_ratio is None else ("pass" if open_ratio >= 5 else "fail"),
+            "a_changed": "not measured" if open_ratio is None else ("pass" if open_ratio >= 5 else "fail"),
+            "a_changed_after_script": "not measured" if ratio is None else ("pass" if ratio >= 5 else "fail"),
             "b": tokens_verdict(designed_arms, lambda arm: arm.tokens_as_designed),
             "b_look_after_every_action": tokens_verdict(token_arms, lambda arm: arm.tokens),
             "c1": "fail" if misses else "pass",
@@ -738,7 +745,8 @@ def main():
                     )) for name, engine, verify in (("legacy-open", "legacy", True),
                                                     ("mirror-open", args.mirror_engine, False)))
                     (legacy_open, legacy_open_env), (mirror_open, mirror_open_env) = open_arms
-                    open_timings, open_misses = measure_views(binary, legacy_open_env, mirror_open_env, "after_open")
+                    open_timings, open_misses = measure_views(binary, legacy_open_env, mirror_open_env, "after_open",
+                                                             see_warmups=OPEN_SEE_WARMUPS)
                     legacy_open.engine_problems += [] if legacy_open.engine_problems else engine_problems(
                         f"{page} legacy-open (timed)", "legacy", Path(legacy_open_env["TABREF_MIRROR_VERIFY"]),
                     )
@@ -747,8 +755,9 @@ def main():
                 open_arms = (legacy_open, mirror_open)
                 median = open_timings["a_changed"]["legacy"]["median_ms"]
                 note = "below" if median / 5 < floor else "at or above"
-                print(f"{page}: after open, legacy changed snap median {median:.3f} ms; "
-                      f"5x requires <= {median / 5:.3f} ms ({note} spawn floor)", flush=True)
+                print(f"{page}: after open (gates a), legacy changed snap median {median:.3f} ms; "
+                      f"5x requires <= {median / 5:.3f} ms ({note} spawn floor); "
+                      f"ratio {open_timings['a_changed']['ratio']:.3f}", flush=True)
             with contextlib.ExitStack() as stack:
                 def arm(name, engine, **kwargs):
                     return stack.enter_context(run_arm(
@@ -793,8 +802,9 @@ def main():
                         median = timings["a_changed"]["legacy"]["median_ms"]
                         target = median / 5
                         note = "below" if target < floor else "at or above"
-                        print(f"{page}: after the script, legacy changed snap median {median:.3f} ms; "
-                              f"5x requires <= {target:.3f} ms ({note} spawn floor)", flush=True)
+                        print(f"{page}: after the script (reported, not gated), legacy changed snap median "
+                              f"{median:.3f} ms; 5x requires <= {target:.3f} ms ({note} spawn floor); "
+                              f"ratio {timings['a_changed']['ratio']:.3f}", flush=True)
                     with run_arm(baseline, root, origin, page, "v0.2.1", "legacy", baseline=True) as (old, _):
                         pass
                     result = row(page, legacy, mirror, old, verifier, False, timings, [*open_misses, *timed_misses],
@@ -820,6 +830,7 @@ def main():
         "legacy_vs_legacy": not args.smoke and args.mirror_engine == "legacy",
         "binary_sha256": binary_hash, "baseline_sha256": baseline_hash, "baseline_source": baseline_source,
         "spawn_floor_ms": floor, "warmups": None if args.smoke else WARMUPS,
+        "after_open_see_warmups": None if args.smoke else OPEN_SEE_WARMUPS, "a_gate_point": "after_open",
         "samples": None if args.smoke else SAMPLES,
         "unchecked_total": sum(r["verify"]["unchecked_total"] for r in rows if r["verify"] is not None),
         "rows": rows, "misses": [{"page": r["page"], **m} for r in rows if not r["diagnostic"] for m in r["misses"]],

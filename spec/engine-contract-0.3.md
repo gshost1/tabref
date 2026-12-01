@@ -373,8 +373,9 @@ outside your area: ask the orchestrator; do not make it.
    `near_empty: true`, never to `Busy`.
    4b. **Prototype go/no-go** (George, 2026-11-30), `bench/mirror/gonogo.py`, free, local, laptop
    [G-F13]: on 3 dev pages, (a) `see` right after a page change (legacy can't serve it from its
-   capture cache): median CLI wall time ≥ 5× faster than legacy; snaps of an unchanged page are reported,
-   not gated; (b) output tokens over the scripted sequence ≤ the v0.2.1 binary; (c) 0 missed changes,
+   capture cache) on the page as opened, the full page (3 untimed `see` calls per arm first): legacy median
+   CLI wall time ÷ mirror median ≥ 5; the same ratio after the scripted sequence and snaps of an unchanged
+   page are reported, not gated; (b) output tokens over the scripted sequence ≤ the v0.2.1 binary; (c) 0 missed changes,
    checked by `TABREF_MIRROR_VERIFY=<file>`: after each settle the engine builds a fresh legacy outline
    and compares it with its model and with `apply`, appending one JSON line per step to `<file>`
    (`{tab, version, missed: [...], extra: [...], shadow_gaps: n, unchecked: n}`); the harness sums

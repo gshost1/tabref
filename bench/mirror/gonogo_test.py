@@ -44,20 +44,22 @@ class GoNoGoTest(unittest.TestCase):
         baseline = gonogo.Arm({}, 10)
         timings = {"a_changed": {"ratio": 5}, "a_unchanged": {"ratio": 1}}
         result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings)
-        self.assertEqual(result["verdict"], {"a_changed": "pass", "a_changed_after_open": "not measured", "b": "pass",
+        # (a) is gated after open; with no after-open timing the gate is not measured, whatever the script point says.
+        self.assertEqual(result["verdict"], {"a_changed": "not measured", "a_changed_after_script": "pass", "b": "pass",
                                              "b_look_after_every_action": "pass", "c1": "pass", "c2": "not measured",
                                              "engine": "pass"})
+        self.assertEqual(result["a_gate_point"], "after_open")
         opened = {"a_changed": {"ratio": 4.99}, "a_unchanged": {"ratio": 1}}
         result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings, open_timings=opened)
-        self.assertEqual((result["verdict"]["a_changed"], result["verdict"]["a_changed_after_open"]), ("pass", "fail"))
+        self.assertEqual((result["verdict"]["a_changed"], result["verdict"]["a_changed_after_script"]), ("fail", "pass"))
         self.assertEqual(result["after_open"], opened)
         opened["a_changed"]["ratio"] = 5
-        result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings, open_timings=opened)
-        self.assertEqual(result["verdict"]["a_changed_after_open"], "pass")
         timings["a_changed"]["ratio"] = 4.99
+        result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings, open_timings=opened)
+        self.assertEqual((result["verdict"]["a_changed"], result["verdict"]["a_changed_after_script"]), ("pass", "fail"))
         mirror.tokens = 10.25
         result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings)
-        self.assertEqual(result["verdict"], {"a_changed": "fail", "a_changed_after_open": "not measured", "b": "fail",
+        self.assertEqual(result["verdict"], {"a_changed": "not measured", "a_changed_after_script": "fail", "b": "fail",
                                              "b_look_after_every_action": "fail", "c1": "pass", "c2": "not measured",
                                              "engine": "pass"})
         mirror.designed_tokens = 7
@@ -100,6 +102,26 @@ class GoNoGoTest(unittest.TestCase):
         row = gonogo.row("desk", arm, arm, arm, None, False, timings, misses)
         self.assertEqual(row["verdict"]["c1"], "fail")
         self.assertEqual(row["misses"], misses)
+
+    def test_after_open_warmup_sees_run_before_any_mutation_and_are_not_timed(self):
+        calls = []
+
+        def command(_binary, args, arm):
+            calls.append((arm, verb_args(args)[0]))
+            return "[e1 button] Same", "", 1, 0
+
+        with patch.object(gonogo, "command", side_effect=command):
+            timings, _ = gonogo.measure_views("bin", "legacy", "mirror", "after_open", see_warmups=gonogo.OPEN_SEE_WARMUPS)
+        warmups = 2 * gonogo.OPEN_SEE_WARMUPS
+        self.assertEqual(calls[:warmups], [("legacy", "see"), ("mirror", "see"), ("mirror", "see"), ("legacy", "see"),
+                                           ("legacy", "see"), ("mirror", "see")])
+        per_mode = 2 * (gonogo.WARMUPS + gonogo.SAMPLES)
+        self.assertEqual(len(calls), warmups + per_mode + 2 * per_mode)  # a_unchanged: see; a_changed: js + see
+        self.assertEqual(len(timings["a_changed"]["legacy"]["samples_ms"]), gonogo.SAMPLES)
+        calls.clear()
+        with patch.object(gonogo, "command", side_effect=command):
+            gonogo.measure_views("bin", "legacy", "mirror")
+        self.assertEqual(len(calls), 3 * 2 * (gonogo.WARMUPS + gonogo.SAMPLES))
 
     def test_settle_tokens_excluded_from_script_tokens(self):
         for baseline in (False, True):
@@ -251,8 +273,12 @@ class GoNoGoTest(unittest.TestCase):
                "verdict": {"a_changed": "not measured", "b": "fail", "c1": "pass", "c2": "not measured"}}
         for key in ("tokens", "as_designed_skipped_views", "as_designed_mirror_run"):
             del old[key]
+        # #200's rows gated (a) after the script and reported after open.
+        script_gated = {**rows[0], "verdict": {**rows[0]["verdict"], "a_changed": "pass", "a_changed_after_open": "fail"}}
+        del script_gated["verdict"]["a_changed_after_script"]
         with tempfile.TemporaryDirectory() as directory:
-            for row, cells in ((rows[0], "| — | — | 10.00 / 9.00 / 5.00 (mirror inferred) | 10.00 / 12.00 / 11.00 (fail) | 0 | not measured / after open not measured | pass |"),
+            for row, cells in ((script_gated, "| 0 | pass / after open fail | pass |"),
+                               (rows[0], "| — | — | 10.00 / 9.00 / 5.00 (mirror inferred) | 10.00 / 12.00 / 11.00 (fail) | 0 | after open not measured; after script not measured (not gated) | pass |"),
                                (old, "| — | — | — | 10.00 / 12.00 / 11.00 (fail) | 0 | not measured | — (old run) |")):
                 result_path = Path(directory) / "result.json"
                 result_path.write_text(json.dumps({"rows": [row], "spawn_floor_ms": None}), encoding="utf-8")
