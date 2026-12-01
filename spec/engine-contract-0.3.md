@@ -51,7 +51,9 @@ Owner: the 0.3 orchestrator. Changes go through the orchestrator only; each chan
   the surface shows it only in `--json` [E-F12].
 - **Refs** (surface): one counter per tabref session that only grows and is kept on disk, as 0.2's
   `NEXT_NUMBER`. A number is never given to two elements, in any tab or across daemon restarts.
-  New nodes are numbered in `PageModel.ref_order` order, so one rule serves 0.3 and `--format 0.2`.
+  0.3 format: a node gets its number the first time it is **printed** (print order), so printed refs
+  stay dense; nodes never printed never use a number. `--format 0.2`: new nodes are numbered in
+  `PageModel.ref_order` order, as 0.2. Both rules draw from the same counter. (Shared with deskref 2.0.)
   A ref the surface no longer maps fails with `stale_ref`; a ref from another tab with
   `ref_other_tab` [B2]. Keeping `StableKey → eN` on disk across restarts is allowed later, not
   required.
