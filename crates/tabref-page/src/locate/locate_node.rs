@@ -29,6 +29,15 @@ pub fn locate(
     locator: &Locator,
     intent: LocateIntent,
 ) -> Result<Located, AppError> {
+    locate_with_candidates(tree, locator, intent, None)
+}
+
+pub(crate) fn locate_with_candidates<'a>(
+    tree: &'a AccessibilityNode,
+    locator: &Locator,
+    intent: LocateIntent,
+    mut candidates: Option<&mut Vec<&'a AccessibilityNode>>,
+) -> Result<Located, AppError> {
     let nodes = index_tree(tree);
     let roles = locator.role.as_deref().and_then(role_word);
     let acting: Vec<bool> = nodes
@@ -81,7 +90,12 @@ pub fn locate(
         match picked.as_slice() {
             [] => continue,
             [only] => return located(&nodes, *only),
-            many => return Err(ambiguous(locator, &labels(&nodes, many), many.len())),
+            many => {
+                if let Some(candidates) = candidates.take() {
+                    candidates.extend(many.iter().map(|&index| nodes[index].node));
+                }
+                return Err(ambiguous(locator, &labels(&nodes, many), many.len()));
+            }
         }
     }
     if record_miss {
@@ -103,6 +117,9 @@ pub fn locate(
         .or_else(|| locator.role.clone())
         .unwrap_or_default();
     let close = closest(&query, &pool, 3);
+    if let Some(candidates) = candidates {
+        candidates.extend(close.iter().map(|&index| nodes[index].node));
+    }
     Err(not_found(locator, intent, &labels(&nodes, &close)))
 }
 

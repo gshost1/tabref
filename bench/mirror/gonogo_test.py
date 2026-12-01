@@ -1,7 +1,12 @@
 """Unit tests for the clean-view and gate contracts."""
 from contextlib import nullcontext
 import importlib.util
+import json
+import os
+import shlex
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -79,11 +84,179 @@ class GoNoGoTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "set a shorter TMPDIR"):
             gonogo.runtime_directory(Path("/") / ("ü" * 32))
 
+    def test_verifier_absent_and_empty_are_not_measured(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "verify.jsonl"
+            def check():
+                self.assertIsNone(gonogo.read_mirror_verify(path, engine="legacy"))
+                verify = gonogo.read_mirror_verify(path, engine="mirror")
+                self.assertEqual(verify["reason"], "verifier missing")
+                arm = gonogo.Arm({}, 0)
+                self.assertEqual(gonogo.row("desk", arm, arm, arm, verify, False)["verdict"]["c2"], "fail")
+
+            check()
+            path.touch()
+            check()
+
+    def test_browser_verifier_environment_is_arm_local(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"TABREF_MIRROR_VERIFY": "/inherited.jsonl"}),
+            patch.object(gonogo, "command", return_value=('{"data":{"running":false}}', "", 1, 0)),
+        ):
+            root = Path(directory)
+            with gonogo.browser("bin", root / "mirror", "mirror", None, False, verify=True) as env:
+                self.assertEqual(env["TABREF_MIRROR_VERIFY"], str(root / "mirror" / "verify.jsonl"))
+            with gonogo.browser("bin", root / "legacy", "legacy", None, False, verify=False) as env:
+                self.assertNotIn("TABREF_MIRROR_VERIFY", env)
+
+    def test_verifier_totals_and_c2(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "verify.jsonl"
+            first = {"tab": "t1", "version": 3, "missed": [], "extra": [], "shadow_gaps": 4}
+            second = {"tab": "t1", "version": 4, "missed": [], "extra": [], "shadow_gaps": 2}
+            lines = json.dumps(first) + "\n" + json.dumps(second) + "\n"
+            path.write_text(lines, encoding="utf-8")
+            steps = (gonogo.VerifyStep("open", 0, 1, True), gonogo.VerifyStep("action", 1, 2, True))
+            verify = gonogo.read_mirror_verify(path, engine="mirror", steps=steps)
+            self.assertEqual(verify, {"lines": 2, "per_step": [{"label": "open", "lines": 1},
+                                                              {"label": "action", "lines": 1}],
+                                      "measure_lines": 0, "missed_total": 0, "missed": [],
+                                      "extra_total": 0, "shadow_gaps_total": 6})
+            arm = gonogo.Arm({}, 0)
+            self.assertEqual(gonogo.row("desk", arm, arm, arm, verify, False)["verdict"]["c2"], "pass")
+            incomplete = gonogo.read_mirror_verify(
+                path, engine="mirror", steps=(*steps, gonogo.VerifyStep("missing action", 2, 2, True)),
+            )
+            self.assertEqual((incomplete["reason"], incomplete["missing_step"], incomplete["lines"]),
+                             ("incomplete", "missing action", 2))
+            row = gonogo.row("desk", arm, arm, arm, incomplete, False)
+            self.assertEqual(row["verdict"]["c2"], "fail")
+            result_path = Path(directory) / "result.json"
+            result_path.write_text(json.dumps({"rows": [row], "spawn_floor_ms": None}), encoding="utf-8")
+            report = subprocess.check_output(
+                [sys.executable, "-I", str(gonogo.BENCH / "report.py"), "mirror", str(result_path)], text=True,
+            )
+            self.assertIn("fail (incomplete: no verifier line for missing action) | 0 | 0 | 6 |", report)
+            for count in (1, 21):
+                second["missed"] = list(range(count))
+                second["extra"] = [0]
+                path.write_text(json.dumps(first) + "\n" + json.dumps(second) + "\n", encoding="utf-8")
+                verify = gonogo.read_mirror_verify(path, engine="mirror", steps=steps)
+                self.assertEqual(verify["missed_total"], count)
+                self.assertEqual(verify["extra_total"], 1)
+                self.assertEqual(verify["missed"], [
+                    {"step": "action", "line": 2, "tab": "t1", "version": 4, "change": index}
+                    for index in range(min(count, 20))
+                ])
+                self.assertEqual(gonogo.row("desk", arm, arm, arm, verify, False)["verdict"]["c2"], "fail")
+
+    def test_verifier_rejects_malformed_lines(self):
+        valid = '{"tab":"t1","version":1,"missed":[],"extra":[],"shadow_gaps":0}'
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "verify.jsonl"
+            for line, message in (
+                ("{", "Expecting property name"),
+                ("[]", "expected a JSON object"),
+                (valid.replace(',"extra":[]', ""), "missing key 'extra'"),
+                (valid.replace('"version":1', '"version":true'), "invalid value for 'version'"),
+                (valid.replace('"version":1', '"version":-1'), "invalid value for 'version'"),
+                (valid.replace('"shadow_gaps":0', '"shadow_gaps":-1'), "invalid value for 'shadow_gaps'"),
+                (valid.replace('"missed":[]', '"missed":[NaN]'), "invalid JSON constant: NaN"),
+                (valid.replace('"missed":[]', '"missed":{}'), "invalid value for 'missed'"),
+                (valid.replace('"extra":[]', '"extra":0'), "invalid value for 'extra'"),
+                (valid.replace('"extra":[]', '"extra":["leftover"]'), "'extra' cannot contain more entries than 'missed'"),
+            ):
+                with self.subTest(line=line):
+                    path.write_text(valid + "\n" + line + "\n", encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, f"verify.jsonl:2:.*{message}"):
+                        gonogo.read_mirror_verify(path, engine="mirror")
+
+    def test_verifier_attribution_keeps_timing_out_of_script_completeness(self):
+        action = gonogo.action('click "Submit"')
+        click = action[0]
+        wait = gonogo.wait_text("Ready")
+        scripted_js = gonogo.js("move()", None, wait)
+        steps = (scripted_js, action)
+        js_label = f"1: {shlex.join(scripted_js[0])}"
+        click_label = f"2: {shlex.join(click)}"
+        for skipped, missing, js_writes in (
+            (click, click_label, False),
+            (("see",), "initial snap", False),
+            (gonogo.wait_text(gonogo.OPEN_READY["ops/shipments"]), "open-ready wait", False),
+            (wait, f"{js_label} wait 1", True),
+            (None, None, False),
+            (None, None, True),
+        ):
+            with self.subTest(missing=missing, js_writes=js_writes), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "verify.jsonl"
+                env = {"TABREF_MIRROR_VERIFY": str(path)}
+                measuring = False
+
+                def command(_binary, args, arm_env):
+                    writes = args[0] in ("open", "do", "see") or (js_writes and args == scripted_js[0])
+                    if arm_env is env and writes and (args != skipped or measuring):
+                        record = {"tab": "t1", "version": 1, "missed": ["stale"] if measuring else [],
+                                  "extra": [], "shadow_gaps": 0}
+                        with path.open("a", encoding="utf-8") as stream:
+                            stream.write(json.dumps(record) + "\n")
+                    return "", "", 1, 0
+
+                with (
+                    patch.dict(gonogo.PAGES, {"ops/shipments": ("/fixture", steps)}),
+                    patch.object(gonogo.HTTP, "open"),
+                    patch.object(gonogo, "browser", return_value=nullcontext(env)),
+                    patch.object(gonogo, "daemon_status", return_value=("mirror", 9)),
+                    patch.object(gonogo, "command", side_effect=command),
+                    gonogo.run_arm("bin", Path(directory), "http://127.0.0.1", "ops/shipments", "mirror", "mirror")
+                    as (arm, mirror_env),
+                ):
+                    if missing is None:
+                        scripted = gonogo.read_mirror_verify(path, engine=arm.engine, steps=arm.verify_steps)
+                        self.assertEqual(gonogo.row("ops/shipments", arm, arm, arm, scripted, False)["verdict"]["c2"],
+                                         "pass")
+                    measuring = True
+                    gonogo.measure_views("bin", {}, mirror_env)
+                    verify = gonogo.read_mirror_verify(
+                        path, engine=arm.engine, steps=arm.verify_steps, measure_from=arm.script_lines,
+                    )
+                if missing is None:
+                    self.assertNotIn("reason", verify)
+                else:
+                    self.assertEqual((verify["reason"], verify["missing_step"]), ("incomplete", missing))
+                self.assertEqual(verify["per_step"], [
+                    {"label": label, "lines": count} for label, count in (
+                        ("open", 1), ("open-ready wait", int(missing != "open-ready wait")),
+                        ("initial snap", int(skipped != ("see",))), (js_label, int(js_writes)),
+                        (f"{js_label} wait 1", int(skipped != wait)), (f"{js_label} view", int(skipped != ("see",))),
+                        (click_label, int(skipped != click)), (f"{click_label} view", int(skipped != ("see",))),
+                    )
+                ])
+                self.assertEqual(arm.script_lines, sum(step["lines"] for step in verify["per_step"]))
+                timing_lines = 2 * (gonogo.WARMUPS + gonogo.SAMPLES)
+                self.assertEqual(verify["measure_lines"], timing_lines)
+                self.assertEqual(verify["missed_total"], timing_lines)
+                self.assertEqual(verify["missed"][0], {
+                    "step": "measure_views", "line": arm.script_lines + 1,
+                    "tab": "t1", "version": 1, "change": "stale",
+                })
+
     def test_daemon_status_requires_requested_engine_and_running_daemon(self):
         with patch.object(gonogo, "command", return_value=('{"data":{"running":true,"pid":9}}', "", 1, 0)):
-            self.assertEqual(gonogo.daemon_status("bin", {}, "legacy", "arm"), ("unreported", 9))
+            self.assertEqual(gonogo.daemon_status("bin", {}, "legacy", "arm", baseline=True), ("unreported", 9))
+            for requested in ("legacy", "mirror"):
+                with self.assertRaisesRegex(ValueError, "daemon status did not report data.engine"):
+                    gonogo.daemon_status("bin", {}, requested, "arm")
+        with patch.object(gonogo, "command",
+                          return_value=('{"data":{"running":true,"pid":9,"engine":"legacy"}}', "", 1, 0)):
+            self.assertEqual(gonogo.daemon_status("bin", {}, "legacy", "arm"), ("legacy", 9))
             with self.assertRaisesRegex(ValueError, "mirror engine not available on this binary"):
                 gonogo.daemon_status("bin", {}, "mirror", "arm")
+        with patch.object(gonogo, "command",
+                          return_value=('{"data":{"running":true,"pid":9,"engine":"mirror"}}', "", 1, 0)):
+            self.assertEqual(gonogo.daemon_status("bin", {}, "mirror", "arm"), ("mirror", 9))
+            with self.assertRaisesRegex(ValueError, "requested legacy but daemon reports mirror"):
+                gonogo.daemon_status("bin", {}, "legacy", "arm")
         with patch.object(gonogo, "command", return_value=('{"data":{"running":false}}', "", 1, 0)):
             with self.assertRaisesRegex(ValueError, "expected a running tabref daemon"):
                 gonogo.daemon_status("bin", {}, "legacy", "arm")
