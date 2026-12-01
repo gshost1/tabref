@@ -9,7 +9,8 @@
     "items": [],
     "key": null,
     "label": null,
-    "stable": null
+    "stable": null,
+    "rows_below": null
   },
   "dialogs": {
     "id": 200,
@@ -17,7 +18,8 @@
     "items": [],
     "key": null,
     "label": null,
-    "stable": null
+    "stable": null,
+    "rows_below": null
   },
   "ref_order": [],
   "frames": {

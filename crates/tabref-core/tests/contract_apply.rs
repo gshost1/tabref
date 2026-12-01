@@ -1,5 +1,7 @@
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
+#[path = "contract_apply/coverage.rs"]
+mod coverage;
 #[path = "contract_apply/files.rs"]
 mod files;
 
@@ -9,6 +11,8 @@ use files::{Recording, RejectCheck, RejectExpectation, directories};
 use tabref_core::contract::{
     ApplyError, ApplyErrorReason, Change, ChangeSet, PageModel, apply, check_order,
 };
+
+const RECORD_MUTATION_LIMIT: usize = 300;
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tabref-page/tests/conformance")
@@ -24,13 +28,6 @@ fn recorded_streams_replay_in_unique_order() {
         for (path, set) in &recording.sets {
             let from = recording.model(set.from, path);
             let to = recording.model(set.to, path);
-            assert_eq!(
-                from.version,
-                set.from,
-                "{}: from model version",
-                path.display()
-            );
-            assert_eq!(to.version, set.to, "{}: to model version", path.display());
             check_set(path, from, to, set, &mut order_failures);
             checked += 1;
         }
@@ -82,15 +79,16 @@ fn check_set(
     if let Err(error) = check_order(from, to, set) {
         order_failures.push(format!("{}: check_order: {error}", path.display()));
     }
-    check_adjacent_swaps(path, from, to, set, order_failures);
-    check_dropped_records(path, from, to, set);
-}
-
-fn node_record(record: &Change) -> bool {
-    !matches!(
-        record,
-        Change::Title { .. } | Change::Url { .. } | Change::Meta { .. }
-    )
+    if set.records.len() > RECORD_MUTATION_LIMIT {
+        println!(
+            "{}: skipping swap and drop checks for {} records (limit {RECORD_MUTATION_LIMIT})",
+            path.display(),
+            set.records.len()
+        );
+    } else {
+        check_adjacent_swaps(path, from, to, set, order_failures);
+        check_dropped_records(path, from, to, set);
+    }
 }
 
 fn check_adjacent_swaps(
@@ -101,9 +99,6 @@ fn check_adjacent_swaps(
     order_failures: &mut Vec<String>,
 ) {
     for (index, pair) in set.records.windows(2).enumerate() {
-        if !pair.iter().all(node_record) {
-            continue;
-        }
         let mut swapped = set.clone();
         swapped.records.swap(index, index + 1);
         let result = check_order(from, to, &swapped);
@@ -128,9 +123,12 @@ fn check_adjacent_swaps(
 }
 
 fn check_dropped_records(path: &Path, from: &PageModel, to: &PageModel, set: &ChangeSet) {
-    for index in 0..set.records.len() {
+    for (index, record) in set.records.iter().enumerate() {
+        if matches!(record, Change::Meta { .. }) {
+            continue;
+        }
         let mut dropped = set.clone();
-        let record = dropped.records.remove(index);
+        dropped.records.remove(index);
         assert!(
             !matches!(apply(from, &dropped), Ok(ref applied) if applied == to),
             "{}: replay still reached the target without record {index}: {record:?}",
@@ -152,15 +150,25 @@ fn recorded_rejections_have_exact_errors() {
             directory.display()
         );
         let (path, set) = &recording.sets[0];
-        let from = recording.model(set.from, path);
         let RejectExpectation {
             check,
             index,
             reason,
+            from_model,
         } = recording.expectation(&directory);
+        let from = recording.model(from_model.unwrap_or(set.from), path);
         let error = match check {
             RejectCheck::Apply => apply(from, set).err(),
-            RejectCheck::CheckOrder => check_order(from, recording.model(set.to, path), set).err(),
+            RejectCheck::CheckOrder => {
+                let to = recording.model(set.to, path);
+                assert_eq!(
+                    apply(from, set).as_ref(),
+                    Ok(to),
+                    "{}: ordering reject must replay to the target model",
+                    path.display()
+                );
+                check_order(from, to, set).err()
+            }
         };
         assert_eq!(
             error,

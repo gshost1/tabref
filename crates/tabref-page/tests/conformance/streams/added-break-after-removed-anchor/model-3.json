@@ -1,0 +1,43 @@
+{
+  "tab": "tab-shop",
+  "version": 3,
+  "url": "https://example.test/tickets",
+  "title": "Tickets",
+  "body": {
+    "id": 100,
+    "kind": "generic",
+    "items": [
+      {
+        "text": {
+          "id": 40,
+          "text": "Tickets"
+        }
+      }
+    ],
+    "key": null,
+    "label": null,
+    "stable": null,
+    "rows_below": null
+  },
+  "dialogs": {
+    "id": 200,
+    "kind": "dialogs",
+    "items": [],
+    "key": null,
+    "label": null,
+    "stable": null,
+    "rows_below": null
+  },
+  "ref_order": [],
+  "frames": {
+    "stats": {
+      "shown": 0,
+      "tiny": 0,
+      "cross_origin": 0,
+      "empty": 0,
+      "unread": 0
+    },
+    "skipped": []
+  },
+  "truncated": null
+}

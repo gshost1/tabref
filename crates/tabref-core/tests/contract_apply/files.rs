@@ -19,6 +19,8 @@ pub struct RejectExpectation {
     pub check: RejectCheck,
     pub index: Option<usize>,
     pub reason: ApplyErrorReason,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_model: Option<u64>,
 }
 
 #[derive(Default)]
@@ -40,7 +42,14 @@ impl Recording {
             );
             match fixture_name(&path, rejection) {
                 Fixture::Model(version) => {
-                    let existing = recording.models.insert(version, read(&path));
+                    let model: PageModel = read(&path);
+                    assert_eq!(
+                        model.version,
+                        version,
+                        "{}: version disagrees with file name",
+                        path.display()
+                    );
+                    let existing = recording.models.insert(version, model);
                     assert!(
                         existing.is_none(),
                         "{}: duplicate model version {version}",
