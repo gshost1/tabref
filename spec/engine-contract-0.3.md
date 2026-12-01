@@ -154,7 +154,11 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 - **LegacyEngine** returns `Gone` from `changes_since` and, in action outcomes, `overflow: true` with
   empty records plus `legacy: Some(LegacyReport)` (§5) [E-F8].
 - Per-caller cursors are the surface's (daemon side), keyed by (caller, tab).
-  `WireRequest.caller: Option<String>` = `TABREF_CALLER` if set, else client session id + tty. A
+  `WireRequest.caller: Option<String>` = `TABREF_CALLER` if set, else the client's controlling tty, else one
+  default caller per tabref session (never a process or session id: agent harnesses start each command in a
+  new process session, which made every command a first look). Parallel agents sharing one tabref session set
+  `TABREF_CALLER`. Caller state is stored per caller and bounded (cursors for at most 16 tabs per caller, at
+  most 32 callers, least recently used evicted), so a command reads and writes only its own caller's state. A
   cursor moves to `to` only when that view or delta went out in a successful reply [N7].
 - Output rules agreed with agent-data-gen: a delta never replaces the view; first look at a document
   = full view; a reply = receipt + delta with the full view one command away; a pinnable notes line
