@@ -11,6 +11,8 @@ use tabref_page::LegacyEngine;
 use crate::common::{Chrome, connect_to, deadline, launch, live, open_tab, serve};
 
 static MIRROR_UNAVAILABLE: Once = Once::new();
+pub(super) const MIRROR_NOTICE: &str = "mirror engine not available";
+pub(super) const SILENCE_CHILD: &str = "TABREF_CONFORMANCE_SILENCE_CHILD";
 
 struct Session {
     connection: CdpConnection,
@@ -31,7 +33,7 @@ fn engine_under_test(
 ) -> Option<Page<'_>> {
     match std::env::var("TABREF_ENGINE").as_deref() {
         Ok("mirror") => {
-            MIRROR_UNAVAILABLE.call_once(|| eprintln!("mirror engine not available"));
+            MIRROR_UNAVAILABLE.call_once(|| eprintln!("{MIRROR_NOTICE}"));
             None
         }
         Ok("legacy") | Err(std::env::VarError::NotPresent) => {
@@ -94,6 +96,9 @@ pub(super) fn run_with_issuer<T>(
 ) {
     if !live() {
         return;
+    }
+    if std::env::var_os(SILENCE_CHILD).is_some() {
+        std::panic::set_hook(Box::new(|_| {}));
     }
     let mut session = None;
     let setup = || {

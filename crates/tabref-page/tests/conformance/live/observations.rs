@@ -1,11 +1,11 @@
+use std::process::{Command, Output};
+
 use tabref_core::contract::{Event, SECRET_QUERY_KEYS};
 
 use super::{
-    harness::{config, items, run, run_at},
+    harness::{MIRROR_NOTICE, SILENCE_CHILD, config, items, run_at},
     server,
 };
-
-const SILENCE_CHILD: &str = "TABREF_CONFORMANCE_SILENCE_CHILD";
 
 #[test]
 fn c18_action_events_exclude_the_predispatch_console_line() {
@@ -124,41 +124,106 @@ fn c26_engine_does_not_write_stdout_or_stderr() {
     if !crate::common::live() {
         return;
     }
-    if std::env::var_os(SILENCE_CHILD).is_some() {
-        run(&[("/", "<button>Quiet click</button>")], config(), |page| {
-            page.look();
-            page.click("Quiet click");
-            page.engine.events_since(&page.tab, 0).unwrap();
-        });
-        return;
-    }
-    let name = "observations::c26_engine_does_not_write_stdout_or_stderr";
-    let child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", name, "--nocapture", "--color", "never"])
-        .env(SILENCE_CHILD, "1")
+    let executable = std::env::current_exe().unwrap();
+    let listing = Command::new(&executable)
+        .args(["--list", "--format", "terse"])
         .output()
         .unwrap();
-    let stdout = String::from_utf8(child.stdout).unwrap();
-    let stderr = String::from_utf8(child.stderr).unwrap();
-    assert!(child.status.success(), "{stdout}\n{stderr}");
     assert!(
-        stderr.is_empty() || stderr == "mirror engine not available\n",
-        "{stderr}"
+        listing.status.success() && listing.stderr.is_empty(),
+        "{listing:?}"
     );
-    let lines: Vec<_> = stdout.lines().filter(|line| !line.is_empty()).collect();
-    assert_eq!(lines.len(), 3, "{stdout}");
-    assert_eq!(lines[0], "running 1 test");
-    assert_eq!(lines[1], format!("test {name} ... ok"));
-    let duration = lines[2]
-        .strip_prefix("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; ")
-        .unwrap();
-    let (filtered, elapsed) = duration.split_once(" filtered out; finished in ").unwrap();
-    assert!(filtered.parse::<u32>().is_ok());
-    assert!(
-        elapsed
-            .strip_suffix('s')
-            .is_some_and(|s| s.parse::<f64>().is_ok())
+    let listing = std::str::from_utf8(&listing.stdout).unwrap();
+    let rows: Vec<_> = listing
+        .lines()
+        .map(|line| line.strip_suffix(": test").unwrap())
+        .collect();
+    let self_name = concat!(
+        module_path!(),
+        "::c26_engine_does_not_write_stdout_or_stderr"
     );
+    let self_name = self_name.split_once("::").unwrap().1;
+    assert!(rows.len() > 1 && rows.contains(&self_name), "{listing}");
+    let mirror_skip = std::env::var("TABREF_ENGINE").as_deref() == Ok("mirror");
+    let failures: Vec<_> = rows
+        .iter()
+        .filter(|&&row| row != self_name)
+        .filter_map(|row| {
+            let child = Command::new(&executable)
+                .args(["--exact", row, "--nocapture", "--color", "never"])
+                .env(SILENCE_CHILD, "1")
+                .output()
+                .unwrap();
+            (!only_libtest_output(row, rows.len() - 1, &child, mirror_skip)).then(|| {
+                format!(
+                    "{row} ({}):\nstdout: {:?}\nstderr: {:?}",
+                    child.status,
+                    String::from_utf8_lossy(&child.stdout),
+                    String::from_utf8_lossy(&child.stderr)
+                )
+            })
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn only_libtest_output(row: &str, filtered: usize, child: &Output, mirror_skip: bool) -> bool {
+    let valid_stderr = child.stderr.is_empty()
+        || (mirror_skip && child.stderr == format!("{MIRROR_NOTICE}\n").as_bytes());
+    if !valid_stderr {
+        return false;
+    }
+    let Ok(stdout) = std::str::from_utf8(&child.stdout) else {
+        return false;
+    };
+    libtest_stdout(row, filtered, child.status.code(), stdout)
+}
+
+fn libtest_stdout(row: &str, filtered: usize, code: Option<i32>, stdout: &str) -> bool {
+    let Some((prefix, elapsed)) = stdout.split_once("; finished in ") else {
+        return false;
+    };
+    let Some(elapsed) = elapsed.strip_suffix("s\n\n") else {
+        return false;
+    };
+    if elapsed.parse::<f64>().is_err() {
+        return false;
+    }
+    let start = format!("\nrunning 1 test\ntest {row} ... ");
+    let end = format!("; 0 measured; {filtered} filtered out");
+    match code {
+        Some(0) => {
+            prefix == format!("{start}ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored{end}")
+                || prefix
+                    == format!(
+                        "{start}ignored, fault points land with E3b\n\ntest result: ok. 0 passed; 0 failed; 1 ignored{end}"
+                    )
+        }
+        Some(101) => {
+            prefix
+                == format!(
+                    "{start}FAILED\n\nfailures:\n\nfailures:\n    {row}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored{end}"
+                )
+        }
+        _ => false,
+    }
+}
+
+#[test]
+fn silence_check_distinguishes_failed_rows_from_extra_stdout() {
+    if !crate::common::live() {
+        return;
+    }
+    let stdout = "\nrunning 1 test\ntest rows::c01 ... FAILED\n\nfailures:\n\nfailures:\n    rows::c01\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.01s\n\n";
+    assert!(libtest_stdout("rows::c01", 3, Some(101), stdout));
+    for noise in ["extra output\n", "\n"] {
+        assert!(!libtest_stdout(
+            "rows::c01",
+            3,
+            Some(101),
+            &format!("{noise}{stdout}")
+        ));
+    }
 }
 
 #[test]
