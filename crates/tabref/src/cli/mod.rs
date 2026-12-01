@@ -48,6 +48,15 @@ pub(crate) struct Globals {
     /// Print the JSON envelope {version, ok, command, data|error}
     #[arg(long, global = true)]
     pub(crate) json: bool,
+    /// Output format
+    #[arg(
+        long,
+        global = true,
+        value_name = "FORMAT",
+        default_value = "0.2",
+        allow_hyphen_values = true
+    )]
+    pub(crate) format: OutputFormat,
     /// Deadline for the whole command, in milliseconds (default 10000, and
     /// 120000 for a `do` batch)
     #[arg(long, global = true, value_name = "MS")]
@@ -61,6 +70,23 @@ pub(crate) struct Globals {
     /// answered in the browser
     #[arg(long, global = true, value_name = "ANSWER", value_parser = dialog_choice)]
     pub(crate) dialog: Option<DialogChoice>,
+}
+
+#[derive(Debug, Clone, Copy, Default, clap::ValueEnum)]
+pub(crate) enum OutputFormat {
+    #[default]
+    #[value(name = "0.2")]
+    V02,
+}
+
+pub(crate) fn is_format_error(error: &clap::Error) -> bool {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+
+    error.kind() == ErrorKind::InvalidValue
+        && matches!(
+            error.get(ContextKind::InvalidArg),
+            Some(ContextValue::String(arg)) if arg == "--format <FORMAT>"
+        )
 }
 
 impl std::ops::Deref for ParsedCli {

@@ -58,8 +58,8 @@ pub(crate) mod wait_flags;
 use tabref_cdp::LaunchOptions;
 use tabref_core::AppError;
 
-use crate::cli::Cli;
 use crate::cli::command::Command;
+use crate::cli::{Cli, OutputFormat};
 use crate::output::outcome::Outcome;
 use crate::session::Session;
 use crate::session::session_options::SessionOptions;
@@ -166,6 +166,7 @@ pub(crate) fn session_options(cli: &Cli) -> SessionOptions {
     };
     SessionOptions {
         cdp: cli.cdp.clone(),
+        format: cli.format,
         tab: cli.tab.clone(),
         timeout_ms: cli.timeout_ms(),
         launch,
@@ -176,6 +177,12 @@ pub(crate) fn session_options(cli: &Cli) -> SessionOptions {
 
 /// Runs `command` against `session`, in-process or inside the daemon.
 pub(crate) fn dispatch(session: &mut Session, command: &Command) -> Result<Outcome, AppError> {
+    match session.format() {
+        OutputFormat::V02 => dispatch_v02(session, command),
+    }
+}
+
+fn dispatch_v02(session: &mut Session, command: &Command) -> Result<Outcome, AppError> {
     match command {
         Command::Open {
             url,
