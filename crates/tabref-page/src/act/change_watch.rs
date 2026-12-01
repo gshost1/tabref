@@ -21,6 +21,7 @@ use super::text_diff::{diff_page, text_lines};
 use super::text_reorder::{Cells, cells_of};
 use super::text_replaced_rows::replaced_rows;
 use super::watch_scripts::{COUNT_WATCH, READ_WATCH, SCAN, START_WATCH};
+use crate::secret_value::hide_bullet_runs;
 use crate::{CdpConnection, PageSession};
 
 const TEXT_LIMIT: usize = 200_000;
@@ -186,9 +187,24 @@ fn run(
     if reply.get("exceptionDetails").is_some() {
         return Ok(Value::Null);
     }
-    Ok(reply
+    let mut read = reply
         .pointer_mut("/result/value")
-        .map_or(Value::Null, Value::take))
+        .map_or(Value::Null, Value::take);
+    hide_bullets_in(&mut read);
+    Ok(read)
+}
+
+/// Every string of a watch reply with its runs of bullets, which the
+/// browser renders one per character of masked text, as the fixed
+/// [`crate::HIDDEN_VALUE`], so a change report never compares or prints the
+/// length of a secret.
+pub(crate) fn hide_bullets_in(value: &mut Value) {
+    match value {
+        Value::String(text) if text.contains('\u{2022}') => *text = hide_bullet_runs(text),
+        Value::Array(items) => items.iter_mut().for_each(hide_bullets_in),
+        Value::Object(fields) => fields.values_mut().for_each(hide_bullets_in),
+        _ => {}
+    }
 }
 
 fn text_field(reply: &Value, key: &str) -> String {
@@ -201,7 +217,24 @@ fn text_field(reply: &Value, key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{TextChange, compare_blocks, json, text_blocks};
+    use super::{TextChange, compare_blocks, hide_bullets_in, json, text_blocks};
+
+    #[test]
+    fn masked_text_of_any_length_reads_the_same_and_prints_the_fixed_mask() {
+        let mut before = json!({"blocks": [[0, "PIN •••••••• ok"]]});
+        let mut after = json!({"blocks": [[0, "PIN •• ok"]]});
+        hide_bullets_in(&mut before);
+        hide_bullets_in(&mut after);
+        let (changes, _) = compare_blocks(&text_blocks(&before), text_blocks(&after));
+        assert!(changes.is_empty(), "{changes:?}");
+        let mut longer =
+            json!({"blocks": [[0, "Code ••••••••••••••••••••••••••"]], "tables": [["•••"]]});
+        hide_bullets_in(&mut longer);
+        assert_eq!(
+            longer,
+            json!({"blocks": [[0, "Code ••••••••"]], "tables": [["••••••••"]]})
+        );
+    }
 
     #[test]
     fn a_frame_over_budget_on_either_side_is_unchecked_and_other_changes_survive() {

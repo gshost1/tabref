@@ -36,4 +36,4 @@ Pages: loop the `Next` or `2` link's address, page number as `{n}`:
 `for n in 2 3 4`, `open "<address with {n}>"`, `find TEXT`, `end`; no address: `click "Next"` in the loop.
 Lazy list: `scroll down --until "TEXT"` or `scroll down --to-end`; if it says more may load, run it again.
 Steps: any action but `upload`, `open URL`, `expect text|gone|url X`,
-`expect T is visible|enabled|hidden|gone|value=X`, `read [T]`, `find TEXT`, `js "EXPR"`, `snap`.
+`expect "T" is visible|enabled|hidden|gone|value=X`, `read [T]`, `find TEXT`, `js "EXPR"`, `snap`.

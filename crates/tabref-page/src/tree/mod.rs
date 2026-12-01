@@ -3,6 +3,7 @@ pub(crate) mod ax_nodes;
 pub(crate) mod ax_property;
 pub(crate) mod ax_text;
 pub(crate) mod ax_value;
+pub(crate) mod capture_loaders;
 pub(crate) mod cdp_ax_node;
 pub(crate) mod child_target;
 pub(crate) mod child_targets;
@@ -31,6 +32,7 @@ pub(crate) mod node_states;
 pub(crate) mod owner_box;
 pub(crate) mod owner_boxes;
 pub(crate) mod pending_read;
+pub(crate) mod secret_fields;
 pub(crate) mod skipped_frame;
 pub(crate) mod snapshot;
 #[cfg(test)]

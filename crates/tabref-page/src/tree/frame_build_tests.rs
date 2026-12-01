@@ -145,3 +145,44 @@ fn a_wrapper_that_only_takes_focus_is_still_transparent() {
     let roots = build(raw, &HashMap::new());
     assert_eq!(roots[0].children[0].node.role, "link");
 }
+
+#[test]
+fn the_value_of_a_password_input_is_hidden_at_a_fixed_length() {
+    let dom = DomFacts {
+        secret: std::collections::HashSet::from([10]),
+        ..DomFacts::default()
+    };
+    let context = FrameContext {
+        target_id: "T1",
+        frame_id: "F1",
+        loader_id: "L1",
+        dom: &dom,
+    };
+    let roots = build_frame(nodes(sample()), &context);
+    let field = &roots[0].children[2];
+    assert_eq!(
+        field.node.identity.value.as_deref(),
+        Some(crate::HIDDEN_VALUE)
+    );
+}
+
+#[test]
+fn bullets_in_a_value_or_a_name_are_hidden_without_dom_facts() {
+    let raw = json!([
+        { "nodeId": "1", "role": role("RootWebArea"), "name": text("Page"), "childIds": ["2", "3"], "backendDOMNodeId": 1 },
+        { "nodeId": "2", "role": role("textbox"), "name": text("PIN"),
+          "value": { "type": "string", "value": "••••••••••" }, "backendDOMNodeId": 2 },
+        { "nodeId": "3", "role": role("button"), "name": text("Key ••• ends"), "backendDOMNodeId": 3 },
+    ]);
+    let roots = build(raw, &HashMap::new());
+    let field = &roots[0].children[0];
+    assert_eq!(
+        field.node.identity.value.as_deref(),
+        Some(crate::HIDDEN_VALUE)
+    );
+    let button = &roots[0].children[1];
+    assert_eq!(
+        button.node.identity.name.as_deref(),
+        Some(format!("Key {} ends", crate::HIDDEN_VALUE).as_str())
+    );
+}

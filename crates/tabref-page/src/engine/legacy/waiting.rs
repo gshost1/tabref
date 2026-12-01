@@ -182,7 +182,14 @@ mod tests {
             ElementState::Gone,
             ElementState::Value("ready".into()),
         ] {
-            let transport = resolved(proven(ScriptedTransport::new()))
+            let mut transport = resolved(proven(ScriptedTransport::new()));
+            if matches!(state, ElementState::Value(_)) {
+                transport = transport.expect(
+                    "Runtime.callFunctionOn",
+                    json!({"result":{"value":{"secret":{"inputType":"text"}}}}),
+                );
+            }
+            let transport = transport
                 .expect(
                     "Runtime.callFunctionOn",
                     json!({"result":{"value":{"held":false,"now":"visible"}}}),

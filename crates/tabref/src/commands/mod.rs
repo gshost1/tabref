@@ -47,6 +47,7 @@ pub(crate) mod select;
 pub(crate) mod skill;
 pub(crate) mod snap;
 pub(crate) mod step_done;
+pub(crate) mod step_echo;
 pub(crate) mod step_words;
 pub(crate) mod tab;
 pub(crate) mod tabs;
@@ -64,6 +65,7 @@ use crate::cli::command::Command;
 use crate::cli::{Cli, OutputFormat};
 use crate::output::outcome::Outcome;
 use crate::session::Session;
+use crate::session::password_memory;
 use crate::session::session_options::SessionOptions;
 use crate::view::view_request::ViewRequest;
 
@@ -95,7 +97,9 @@ pub(crate) fn run(cli: &Cli) -> Result<Outcome, AppError> {
 /// another tab marked so, and a result says when no dialog used the answer.
 pub(crate) fn dispatch_cli(session: &mut Session, cli: &Cli) -> Result<Outcome, AppError> {
     let started_headless_profile = session.take_headless_profile_launch();
+    password_memory::load(session.store());
     let outcome = dispatch(session, &cli.command);
+    password_memory::save(session.store());
     let outcome = downloads::after_command(session, outcome);
     let unused = session.connection().take_dialog_choice();
     let left = dialog_report::navigation_dialogs(session, None);
