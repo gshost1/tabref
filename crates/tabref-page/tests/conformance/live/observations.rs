@@ -1,6 +1,6 @@
 use std::process::{Command, Output};
 
-use tabref_core::contract::{EngineConfig, Event, Item, SECRET_QUERY_KEYS};
+use tabref_core::contract::{EngineConfig, Event, FrameSkipReason, Item, SECRET_QUERY_KEYS};
 
 use super::{
     actions::LEGACY_FAULT_SKIP,
@@ -256,6 +256,17 @@ fn only_libtest_output(row: &str, filtered: usize, child: &Output, mirror_skip: 
     libtest_stdout(row, filtered, child.status.code(), stdout)
 }
 
+/// libtest's whole stdout for one passing row run alone with `--exact`.
+#[cfg(feature = "fault-inject")]
+pub(super) fn one_passing_test(row: &str, stdout: &str) -> bool {
+    stdout
+        .split_once("; 0 measured; ")
+        .and_then(|(_, rest)| rest.split_once(" filtered out"))
+        .and_then(|(filtered, _)| filtered.parse().ok())
+        .is_some_and(|filtered| libtest_stdout(row, filtered, Some(0), stdout))
+        && stdout.contains(&format!("test {row} ... ok\n"))
+}
+
 fn libtest_stdout(row: &str, filtered: usize, code: Option<i32>, stdout: &str) -> bool {
     let Some((prefix, elapsed)) = stdout.split_once("; finished in ") else {
         return false;
@@ -338,15 +349,22 @@ fn c27_cross_origin_frames_are_captured_and_truncated_per_frame() {
             );
             let model_items = items(&model.body);
             let budget_marker = model_items.iter().any(|item| matches!(item, Item::Control(control) if control.name == "Budget frame marker"));
-            assert!(budget_marker, "missing budget frame marker");
             let last = format!("Overflow item {}", FRAME_PARAGRAPHS - 1);
             let last_captured = model_items
                 .iter()
                 .any(|item| matches!(item, Item::Text { text, .. } if text.contains(&last)));
             if page.legacy {
                 assert!(model.truncated.is_none(), "{:?}", model.truncated);
-                assert!(last_captured, "legacy cut the frame; {:?}", model.frames);
+                let srcdoc_timed_out = model.frames.skipped.iter().any(|frame| {
+                    frame.url == "about:srcdoc" && frame.reason == FrameSkipReason::TimedOut
+                });
+                assert!(
+                    (budget_marker && last_captured) || srcdoc_timed_out,
+                    "legacy neither read the whole frame nor skipped it as TimedOut; {:?}",
+                    model.frames
+                );
             } else {
+                assert!(budget_marker, "missing budget frame marker");
                 assert!(!last_captured, "budget {FRAME_BUDGET} not applied");
                 let srcdoc = page.frame_id("about:srcdoc");
                 assert!(

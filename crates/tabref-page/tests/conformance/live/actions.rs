@@ -18,29 +18,37 @@ pub(super) fn upload_file() -> PathBuf {
 pub(super) const LEGACY_FAULT_SKIP: &str = "SKIPPED: legacy has no fault points, §10.4";
 
 /// §10.4: Fault rows apply to MirrorEngine only; legacy says so on stderr.
+/// The child's stderr is passed through so c26 sees what the engine wrote.
 #[cfg(feature = "fault-inject")]
 fn fault_after_dispatch(name: &str, fault: &str) {
+    use std::io::Write;
     if std::env::var_os("TABREF_CONFORMANCE_FAULT_CHILD").is_none() {
         if !crate::common::live() {
             return;
         }
-        if std::env::var("TABREF_ENGINE").as_deref() != Ok("mirror") {
-            use std::io::Write;
-            let line = format!("{name}: {LEGACY_FAULT_SKIP}\n");
-            std::io::stderr().write_all(line.as_bytes()).unwrap();
-            return;
+        if std::env::var_os(super::harness::SILENCE_CHILD).is_some() {
+            std::panic::set_hook(Box::new(|_| {}));
+        }
+        match std::env::var("TABREF_ENGINE").as_deref() {
+            Ok("mirror") => {}
+            Ok("legacy") | Err(std::env::VarError::NotPresent) => {
+                let line = format!("{name}: {LEGACY_FAULT_SKIP}\n");
+                std::io::stderr().write_all(line.as_bytes()).unwrap();
+                return;
+            }
+            other => panic!("expected TABREF_ENGINE=legacy or mirror, got {other:?}"),
         }
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", name, "--nocapture"])
+            .args(["--exact", name, "--nocapture", "--color", "never"])
             .env("TABREF_CONFORMANCE_FAULT_CHILD", "1")
             .env("TABREF_FAULT", fault)
             .output()
             .unwrap();
+        std::io::stderr().write_all(&output.stderr).unwrap();
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(
-            output.status.success() && stdout.contains("test result: ok. 1 passed;"),
-            "fault child: {stdout}{}",
-            String::from_utf8_lossy(&output.stderr)
+            output.status.success() && super::observations::one_passing_test(name, &stdout),
+            "fault child: {stdout}"
         );
         return;
     }
