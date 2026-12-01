@@ -102,7 +102,6 @@ impl LegacyEngine<'_> {
                 Some(page) => page,
                 None => self.attach(tab, deadline).map_err(refusal)?,
             };
-            self.enable_action_downloads(deadline).map_err(refusal)?;
             let focus_background = if !self.launched_by_tabref
                 && let (Some(_), Some(target)) = (&chosen, &target)
             {
@@ -110,6 +109,7 @@ impl LegacyEngine<'_> {
             } else {
                 false
             };
+            self.enable_action_downloads(deadline).map_err(refusal)?;
             let watched =
                 WatchedAction::start(self.connection, &page, deadline).map_err(refusal)?;
             self.connection
