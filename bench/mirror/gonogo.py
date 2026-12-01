@@ -46,12 +46,28 @@ MUTATE = """(() => {
 })()"""
 
 
-def action(step, expect=None):
-    return ("do", step), expect
+def action(step, expect=None, *waits):
+    return ("do", step), expect, waits
 
 
-def js(expression, expect=None):
-    return ("js", expression), expect
+def js(expression, expect=None, *waits):
+    return ("js", expression), expect, waits
+
+
+def wait_text(text):
+    return ("do", f"wait text {json.dumps(text)}")
+
+
+def wait_composer(text):
+    return ("js", """(async () => {
+      const until = performance.now() + 5000;
+      while (performance.now() < until) {
+        const body = document.querySelector('iframe[title="Reply composer"]')?.contentDocument?.body;
+        if (body?.innerText.includes(%s)) return true;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      throw new Error('Composer did not settle');
+    })()""" % json.dumps(text))
 
 
 STATUS_DIALOG = (
@@ -68,18 +84,19 @@ PAGES = {
         action('fill "Filter shipments" "delivered"', "0 shipments"),
     )),
     "desk": ("/desk/", (
-        js("document.querySelector('main table a').click()", "Respond"),
+        js("document.querySelector('main table a').click()", "Public reply",
+           wait_text("Respond"), wait_composer("Public reply")),
         action('fill "Message" "Please review the mirror gate."'),
         action('select "Status" "Solved"'),
-        action('click "Submit"', "Update sent. Status: Solved."),
+        action('click "Submit"', "Update sent. Status: Solved.", wait_composer("Update sent. Status: Solved.")),
         js(STATUS_DIALOG, "Ticket status confirmation"),
         action('click "Dismiss status dialog"'),
     )),
     "cms": ("/cms/", (
-        js("document.querySelector('main table a').click()", "Edit post:"),
+        js("document.querySelector('main table a').click()", "Save post", wait_text("Save post")),
         action('fill "Title" "Mirror gate post"'),
         action('fill "Slug" "mirror-gate-post"'),
-        action('click "Save post"', "Post saved."),
+        action('click "Save post"', "Post saved.", wait_text("Post saved.")),
     )),
     "ticker": ("/__mirror_ticker", (
         action('click "Start ticker"\nwait text "Ticker tick 3"', "Ticker tick 3"),
@@ -88,6 +105,7 @@ PAGES = {
         action('click "Release long poll"\nwait text "Poll completed"', "Poll completed"),
     )),
 }
+OPEN_READY = {"ops/shipments": "140 shipments", "desk": "64 tickets", "cms": "18 posts", "ticker": "Ticker idle"}
 
 
 @contextlib.contextmanager
@@ -315,9 +333,12 @@ def run_arm(binary, root, origin, page, name, engine, *, verify=False, records=N
 
         view("open", run("open", "--launch", "--profile", str(temp / "profile"), origin + route), 0)
         actual_engine, pid = daemon_status(binary, env, engine, f"{page} {name}")
+        run(*wait_text(OPEN_READY[page]))
         view("initial snap", run(snap), 1)
-        for index, (args, expect) in enumerate(steps, 2):
+        for index, (args, expect, waits) in enumerate(steps, 2):
             run(*args)
+            for wait in waits:
+                run(*wait)
             snapshot = run(snap)
             label = f"{index - 1}: {shlex.join(args)}"
             if (name == "legacy" or baseline) and expect is not None and expect not in snapshot:
