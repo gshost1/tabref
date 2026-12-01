@@ -221,6 +221,31 @@ fn json_keeps_the_contract_model_and_annotates_printed_controls_only() {
 }
 
 #[test]
+fn oversized_line_counts_page_characters_without_splitting_escapes() {
+    let replay = load(&directory().join("paragraph-page-character-cap.json"));
+    let mut book = replay.book();
+    let mut model = replay.model.unwrap();
+    let text = format!("{}[[[[", "a".repeat(11_996));
+    if let tabref_core::contract::Item::Text { text: body, .. } = &mut model.body.items[0] {
+        *body = text;
+    } else {
+        panic!("expected a paragraph");
+    }
+    let rendered = render_view(
+        &model,
+        None,
+        &ViewOptions {
+            full: true,
+            ..ViewOptions::default()
+        },
+        &mut book,
+    );
+    let line = rendered.text.lines().nth(1).unwrap();
+    assert_eq!(line, format!("{}\\[\\[…", "a".repeat(11_996)));
+    assert!(rendered.text.contains("cut: 1 line;"));
+}
+
+#[test]
 fn find_json_annotates_controls_and_expanders_only_in_the_printed_rows() {
     let replay = load(&directory().join("find-over-limit.json"));
     let mut book = replay.book();

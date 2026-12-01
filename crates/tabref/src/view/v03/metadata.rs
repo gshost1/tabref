@@ -1,14 +1,15 @@
 use tabref_core::contract::{Frames, PageModel, Truncation, redact_url};
 
-use super::{body::quantity, tokens::quote};
+use super::{body::quantity, tokens::quote_label};
 
 pub(super) const FIND_HINT: &str = "tabref see --find <text>";
 
 pub(super) fn header(model: &PageModel) -> String {
-    let title = if model.title.is_empty() {
+    let title = quote_label(&model.title).text;
+    let title = if title == "\"\"" {
         "(untitled)".to_owned()
     } else {
-        quote(&model.title)
+        title
     };
     format!("page {title} {}", redact_url(&model.url))
         .trim_end()

@@ -1,6 +1,7 @@
 use tabref_core::contract::{Block, BlockKind, Item};
 
 use super::body::{Layout, inline_parts, label_line, quantity};
+use super::escaped::Escaped;
 use super::lines::{Line, Part, Unloaded, WindowCut, WindowKind};
 use super::tokens::quote_label;
 
@@ -23,10 +24,7 @@ impl<'a> Layout<'a> {
             return;
         }
         let count_label = quantity(count, "item");
-        let title = match block_label(block) {
-            Some(label) => format!("list {} {count_label}:", quote_label(label)),
-            None => format!("{count_label}:"),
-        };
+        let title = container_title("list", block_label(block), &count_label);
         self.lines.push(label_line(block, title, depth));
         let range = self.bounds(count);
         let mut pending = 0;
@@ -68,7 +66,7 @@ impl<'a> Layout<'a> {
             } else {
                 self.lines.push(Line {
                     depth,
-                    prefix: "-".to_owned(),
+                    prefix: "-".to_owned().into(),
                     ids: vec![item.id],
                     ..Line::default()
                 });
@@ -100,10 +98,7 @@ impl<'a> Layout<'a> {
             .count();
         let count = rows.len() - headers;
         let count_label = quantity(count, "row");
-        let title = match block_label(block) {
-            Some(label) => format!("table {} {count_label}:", quote_label(label)),
-            None => format!("table {count_label}:"),
-        };
+        let title = container_title("table", block_label(block), &count_label);
         let mut label = label_line(block, title, depth);
         if headers > 0 {
             label.ids.push(rows[0].id);
@@ -161,7 +156,9 @@ impl<'a> Layout<'a> {
     fn push_row(&mut self, row: &'a Block, depth: usize, position: Option<usize>) {
         self.lines.push(Line {
             depth,
-            prefix: position.map_or_else(String::new, |position| format!("#{position}")),
+            prefix: position
+                .map_or_else(String::new, |position| format!("#{position}"))
+                .into(),
             ids: vec![row.id],
             parts: cells(row),
             keep: self.opts.rows.is_some_and(|rows| {
@@ -202,11 +199,26 @@ impl<'a> Layout<'a> {
         let hint = format!("tabref see --rows {first}-");
         self.lines.push(Line {
             depth,
-            prefix: format!("… {text} ({total} in all): {hint}"),
+            prefix: format!("… {text} ({total} in all): {hint}").into(),
             window: Some(WindowCut { kind, count, hint }),
             ..Line::default()
         });
     }
+}
+
+fn container_title(kind: &str, label: Option<&str>, count: &str) -> Escaped {
+    let mut title = Escaped::default();
+    if let Some(label) = label {
+        title.push_str(kind);
+        title.push_str(" ");
+        title.append(&quote_label(label));
+        title.push_str(" ");
+    } else if kind == "table" {
+        title.push_str("table ");
+    }
+    title.push_str(count);
+    title.push_str(":");
+    title
 }
 
 fn block_label(block: &Block) -> Option<&str> {
