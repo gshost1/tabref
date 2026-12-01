@@ -1,0 +1,71 @@
+$ tabref open --launch http://127.0.0.1:PORT/action-reuse.html --profile TMP/profile
+stdout:
+page "Action reuse" http://127.0.0.1:PORT/action-reuse.html · refs eN = eN
+# Action reuse
+[e1 button Go] [e2 button Go now] [e3 button Noop] [e4 button Duplicate] [e5 button Duplicate]
+ready
+table 4400 rows:
+  0 | Item 0 | Available | 0
+  1 | Item 1 | Available | 1
+  2 | Item 2 | Available | 2
+  3 | Item 3 | Available | 3
+  4 | Item 4 | Available | 4
+  5 | Item 5 | Available | 5
+  6 | Item 6 | Available | 6
+  7 | Item 7 | Available | 7
+  8 | Item 8 | Available | 8
+  9 | Item 9 | Available | 9
+  10 | Item 10 | Available | 10
+  11 | Item 11 | Available | 11
+  12 | Item 12 | Available | 12
+  13 | Item 13 | Available | 13
+  14 | Item 14 | Available | 14
+  15 | Item 15 | Available | 15
+  16 | Item 16 | Available | 16
+  17 | Item 17 | Available | 0
+  18 | Item 18 | Available | 1
+  19 | Item 19 | Available | 2
+  … 4380 more rows (4400 in all): tabref snap --rows 21-
+-- 25 lines, 797 chars; cut: 4380 rows; more: tabref snap --rows 21- | tabref find <text>
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref click Go
+stdout:
+clicked "Go"
+- ready
+- 0 Item 0 Available 0
+- 1 Item 1 Available 1
+- 2 Item 2 Available 2
+- 3 Item 3 Available 3
+- 4 Item 4 Available 4
+- 5 Item 5 Available 5
+- 6 Item 6 Available 6
+- 7 Item 7 Available 7
+- 8 Item 8 Available 8
+- 9 Item 9 Available 9
+- 10 Item 10 Available 10
+- 11 Item 11 Available 11
+- 12 Item 12 Available 12
+- 13 Item 13 Available 13
+- 14 Item 14 Available 14
+- 15 Item 15 Available 15
+- 16 Item 16 Available 16
+- 17 Item 17 Available 0
+- 18 Item 18 Available 1
+- 19 Item 19 Available 2
+- 20 Item 20 Available 3
+- 21 Item 21 Available 4
+- 22 Item 22 Available 5
+- 23 Item 23 Available 6
++8777 more: tabref snap
+new e17606 button "Undo"
+stderr:
+exit: 0
+
+$ tabref --json click Noop
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[],"changes":[],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"point":{"x":135.65625,"y":90.375},"target":"\"Noop\"","title":"Action reuse","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/action-reuse.html"}}
+stderr:
+exit: 0

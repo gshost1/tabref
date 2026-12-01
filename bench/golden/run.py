@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+import os
+import re
+import shlex
+import signal
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SCRIPT = HERE / "script-0.2.txt"
+REF_USE = re.compile(r"\{ref:([^{}]+)\}")
+REF = r"(?:@s[A-Za-z0-9]+:)?e[0-9]+"
+PATH_USE = re.compile(r"(?<![\w-])(URL|TMP|FIXTURES)(?=/|$)")
+
+
+def sections():
+    name = None
+    commands = []
+    seen = set()
+    excluded = False
+    for number, line in enumerate(SCRIPT.read_text(encoding="utf-8").splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("##"):
+            continue
+        if line.startswith("# "):
+            if name is not None and not excluded:
+                yield name, commands
+            name = line[2:]
+            if not re.fullmatch(r"[a-z0-9-]+", name) or name in seen:
+                raise ValueError(f"{SCRIPT}:{number}: invalid or duplicate section {name!r}")
+            seen.add(name)
+            commands = []
+            excluded = False
+        elif line.startswith("#! excluded: ") and name is not None and not commands:
+            excluded = True
+        elif name is None:
+            raise ValueError(f"{SCRIPT}:{number}: command outside a section")
+        else:
+            commands.append((number, shlex.split(line)))
+    if name is not None and not excluded:
+        yield name, commands
+
+
+def resolve_ref(label, previous):
+    pattern = rf"\[({REF}) {re.escape(label)}(?=\]| \()"
+    for stdout in reversed(previous):
+        matches = set(re.findall(pattern, stdout.decode("utf-8")))
+        if len(matches) == 1:
+            return matches.pop()
+        if matches:
+            raise ValueError(f"ambiguous ref: {label}")
+    raise ValueError(f"ref not found: {label}")
+
+
+def normalize(data, port, root):
+    data = re.sub(rb"@s[A-Za-z0-9]+:", b"", data)
+    data = re.sub(rb"(?<![0-9])" + port + rb"(?![0-9])", b"PORT", data)
+    data = data.replace(os.fsencode(root), b"TMP")
+    return re.sub(rb"\b[0-9]+ms\b", b"Nms", data)
+
+
+def invoke(binary, args, env):
+    return subprocess.run(
+        [binary, *args], env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=45
+    )
+
+
+def cleanup(binary, extra, env):
+    for args in (["close", "--browser"], ["daemon", "stop"]):
+        try:
+            invoke(binary, [*extra, *args], env)
+        except subprocess.TimeoutExpired:
+            print(f"cleanup timed out: tabref {shlex.join(args)}", file=sys.stderr)
+
+
+def run_section(binary, extra, commands, port):
+    if not commands:
+        raise ValueError("empty section")
+    previous = []
+    output = bytearray()
+    with tempfile.TemporaryDirectory(prefix="tabref-golden-") as temp:
+        root = Path(temp).resolve()
+        env = os.environ.copy()
+        for name in ("TABREF_CDP", "TABREF_NO_DAEMON", "TABREF_REFS"):
+            env.pop(name, None)
+        env.update(TABREF_HOME=str(root / "state"), TMPDIR=str(root), HOME=str(root))
+        paths = {"URL": f"http://127.0.0.1:{port.decode()}", "TMP": str(root)}
+        paths["FIXTURES"] = str(root / "fixtures")
+        (root / "fixtures").symlink_to(HERE / "fixtures", target_is_directory=True)
+        try:
+            for number, args in commands:
+                try:
+                    args = [REF_USE.sub(lambda m: resolve_ref(m[1], previous), arg) for arg in args]
+                    args = [PATH_USE.sub(lambda m: paths[m[1]], arg) for arg in args]
+                    if "--launch" in args:
+                        args.extend(["--profile", str(root / "profile")])
+                    result = invoke(binary, [*extra, *args], env)
+                except (ValueError, subprocess.TimeoutExpired) as error:
+                    raise ValueError(f"{SCRIPT}:{number}: {error}") from error
+                if "--launch" in args and result.returncode:
+                    raise ValueError(f"{SCRIPT}:{number}: browser launch failed\n"
+                                     + (result.stdout + result.stderr).decode("utf-8"))
+                previous.append(result.stdout)
+                if output:
+                    output.extend(b"\n")
+                output.extend(f"$ tabref {shlex.join(args)}\n".encode())
+                for label, content in (("stdout", result.stdout), ("stderr", result.stderr)):
+                    output.extend(f"{label}:\n".encode())
+                    output.extend(content)
+                    if content and not content.endswith(b"\n"):
+                        output.extend(b"\n")
+                output.extend(f"exit: {result.returncode}\n".encode())
+        finally:
+            cleanup(binary, extra, env)
+        return normalize(output, port, root)
+
+
+def terminate(_signal_number, _frame):
+    raise SystemExit(143)
+
+
+def main():
+    signal.signal(signal.SIGTERM, terminate)
+    binary, output = map(lambda arg: Path(arg).resolve(), sys.argv[1:])
+    extra = shlex.split(os.environ.get("GOLDEN_EXTRA_ARGS", ""))
+    output.mkdir(parents=True, exist_ok=True)
+    with subprocess.Popen([sys.executable, "-I", HERE / "serve.py"], stdout=subprocess.PIPE) as server:
+        try:
+            port = server.stdout.readline().strip()
+            if not port.isdigit():
+                raise ValueError("fixture server did not report a port")
+            for name, commands in sections():
+                transcript = run_section(binary, extra, commands, port)
+                (output / f"{name}.txt").write_bytes(transcript)
+        finally:
+            if server.poll() is None:
+                server.terminate()
+            try:
+                server.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                server.kill()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError) as error:
+        sys.exit(str(error))

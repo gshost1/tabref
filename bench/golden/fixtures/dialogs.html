@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Browser dialogs</title>
+<style>button { width: 100px; height: 28px }</style>
+<h1>Browser dialogs</h1>
+<button onclick="result.textContent = confirm('Keep this order?') ? 'Kept' : 'Discarded'">Confirm</button>
+<button onclick="alert('Review this order'); result.textContent = 'Reviewed'">Alert</button>
+<button onclick="result.textContent = 'Name: ' + prompt('What name?')">Prompt</button>
+<p id="result">Ready</p>

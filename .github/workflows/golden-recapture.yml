@@ -1,0 +1,31 @@
+name: Golden recapture
+
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recapture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TABREF_CHROME_ARGS: "--no-sandbox"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - name: Recapture v0.2.1
+        run: bash scripts/golden-capture.sh
+
+      - name: Compare committed transcripts
+        run: |
+          git diff --exit-code crates/tabref/tests/golden/0.2.1/
+          test -z "$(git ls-files --others --exclude-standard crates/tabref/tests/golden/0.2.1/)"

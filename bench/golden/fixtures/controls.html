@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Order form</title>
+<style>
+  body { font: 16px sans-serif; min-height: 1800px }
+  label { display: block; height: 30px }
+  button { width: 120px; height: 28px }
+</style>
+<h1>Order form</h1>
+<form onsubmit="event.preventDefault()">
+  <label>Name <input id="name"></label>
+  <label>Email <input type="email"></label>
+  <label>Password <input type="password"></label>
+  <label>Quantity <input type="number" value="1"></label>
+  <label>Arrival <input type="date" value="2024-01-02"></label>
+  <label>Notes <textarea></textarea></label>
+  <label>Color <select><option>Blue</option><option>Green</option></select></label>
+  <label><input type="checkbox"> Gift wrap</label>
+  <label><input type="radio" name="shipping" checked> Standard</label>
+  <label><input type="radio" name="shipping"> Express</label>
+  <label>Attachment <input type="file" onchange="statusLine.textContent = this.files[0].name"></label>
+  <label>Level <input type="range" value="30"></label>
+  <label>Theme <input type="color" value="#112233"></label>
+  <div contenteditable="true" role="textbox" aria-label="Comment">A note</div>
+  <button onclick="statusLine.textContent = 'Saved'" onmouseenter="hoverLine.textContent = 'Pointer over save'">Save</button>
+  <button disabled>Locked</button>
+</form>
+<p id="statusLine">Ready</p>
+<p id="hoverLine">Pointer away</p>
+<a href="unchanged.html">More information</a>
+<details><summary>Terms</summary><p>Sample terms.</p></details>
+<div style="margin-top: 800px">End of form</div>
+<script>
+  const nameInput = document.getElementById("name");
+  nameInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") statusLine.textContent = "Entered name";
+  });
+</script>

@@ -1,0 +1,203 @@
+$ tabref --cdp http://127.0.0.1:PORT snap
+stdout:
+stderr:
+error PERM_DENIED (cdp_connection_rejected): The browser refused the DevTools connection on port PORT (HTTP 403)
+hint: Allow the remote-debugging connection in the browser, or enable remote debugging at chrome://inspect/#remote-debugging, then retry
+exit: 1
+
+$ tabref --json --cdp http://127.0.0.1:PORT snap
+stdout:
+{"version":"1.0","ok":false,"command":"snap","error":{"code":"PERM_DENIED","message":"The browser refused the DevTools connection on port PORT (HTTP 403)","suggestion":"Allow the remote-debugging connection in the browser, or enable remote debugging at chrome://inspect/#remote-debugging, then retry","details":{"http_status":403,"kind":"cdp_connection_rejected","port":PORT},"disposition":{"delivery":"not_delivered","retry":"safe"}}}
+stderr:
+exit: 1
+
+$ tabref --timeout 0 --cdp http://127.0.0.1:PORT snap
+stdout:
+stderr:
+error TIMEOUT (cdp_timeout): The DevTools connection did not finish 'http' before the deadline
+hint: The page may be busy; retry with a longer --timeout
+exit: 1
+
+$ tabref --json --timeout 0 --cdp http://127.0.0.1:PORT snap
+stdout:
+{"version":"1.0","ok":false,"command":"snap","error":{"code":"TIMEOUT","message":"The DevTools connection did not finish 'http' before the deadline","suggestion":"The page may be busy; retry with a longer --timeout","details":{"kind":"cdp_timeout","operation":"http"},"disposition":{"delivery":"unknown","retry":"unknown"}}}
+stderr:
+exit: 1
+
+$ tabref open --launch http://127.0.0.1:PORT/controls.html --profile TMP/profile
+stdout:
+page "Order form" http://127.0.0.1:PORT/controls.html · refs eN = eN
+# Order form
+form:
+  [e1 textbox Name]
+  [e2 textbox Email (type=email)]
+  [e3 textbox Password (type=password)]
+  [e4 incrementor Quantity = "1" (type=number)]
+  [e7 datefield Arrival = "2024-01-02" (type=date)]
+  [e12 textbox Notes]
+  [e13 select Color = "Blue" options: Blue | Green]
+  [e16 checkbox Gift wrap]
+  [e17 radio Standard (checked)]
+  [e18 radio Express]
+  [e19 button Attachment (type=file)]
+  [e20 slider Level = "30" (type=range)]
+  [e21 colorwell Theme = "#112233" (type=color)]
+  [e22 textbox Comment = "A note"] [e23 button Save] [e24 button Locked (disabled)]
+Ready
+Pointer away
+[e25 More information -> /unchanged.html]
+[e26 disclosure Terms (collapsed)]
+End of form
+-- 21 lines, 689 chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref click Missing
+stdout:
+stderr:
+error ELEMENT_NOT_FOUND (locate_not_found): no element matches "Missing"; nothing similar here, run 'tabref snap' to see the page
+exit: 1
+
+$ tabref --json click Missing
+stdout:
+{"version":"1.0","ok":false,"command":"click","error":{"code":"ELEMENT_NOT_FOUND","message":"no element matches \"Missing\"; nothing similar here, run 'tabref snap' to see the page","details":{"closest":[],"kind":"locate_not_found"},"disposition":{"delivery":"not_delivered","retry":"safe"}}}
+stderr:
+exit: 1
+
+$ tabref click Locked
+stdout:
+stderr:
+error ACTION_FAILED (element_disabled): button "Locked" is disabled; wait for the page to enable it, or fill what it needs
+exit: 1
+
+$ tabref js 'throw "Fixture refusal"'
+stdout:
+stderr:
+error ACTION_FAILED (js_exception): The expression threw an exception
+detail: Uncaught
+exit: 1
+
+$ tabref --json js 'throw "Fixture refusal"'
+stdout:
+{"version":"1.0","ok":false,"command":"js","error":{"code":"ACTION_FAILED","message":"The expression threw an exception","platform_detail":"Uncaught","details":{"kind":"js_exception"},"disposition":{"delivery":"delivered_unverified","retry":"unsafe"}}}
+stderr:
+exit: 1
+
+$ tabref type Quantity 2
+stdout:
+stderr:
+error ACTION_NOT_SUPPORTED (cdp_whole_value_input): type adds text to a text field; use fill for a number/date input (this is a number input)
+exit: 1
+
+$ tabref --json type Quantity 2
+stdout:
+{"version":"1.0","ok":false,"command":"type","error":{"code":"ACTION_NOT_SUPPORTED","message":"type adds text to a text field; use fill for a number/date input (this is a number input)","details":{"backend_node_id":5,"input_type":"number","kind":"cdp_whole_value_input"},"disposition":{"delivery":"not_delivered","retry":"safe"}}}
+stderr:
+exit: 1
+
+$ tabref snap --rows invalid
+stdout:
+stderr:
+error INVALID_ARGS: 'invalid' is not a row range
+hint: Write --rows 21-40, --rows 21- or --rows 5
+exit: 1
+
+$ tabref --json snap --rows invalid
+stdout:
+{"version":"1.0","ok":false,"command":"snap","error":{"code":"INVALID_ARGS","message":"'invalid' is not a row range","suggestion":"Write --rows 21-40, --rows 21- or --rows 5","disposition":{"delivery":"not_delivered","retry":"safe"}}}
+stderr:
+exit: 1
+
+$ tabref click e1
+stdout:
+stderr:
+error SNAPSHOT_NOT_FOUND (snapshot_not_found): Snapshot 's0000000' not found
+hint: Run 'tabref snap' and use a ref it prints
+exit: 1
+
+$ tabref --json click e1
+stdout:
+{"version":"1.0","ok":false,"command":"click","error":{"code":"SNAPSHOT_NOT_FOUND","message":"Snapshot 's0000000' not found","suggestion":"Run 'tabref snap' and use a ref it prints","recovery":{"strategy":"refresh_snapshot_then_retry_original","retryable":true,"requires_fresh_snapshot":true},"details":{"kind":"snapshot_not_found","snapshot_id":"s0000000"},"disposition":{"delivery":"not_delivered","retry":"safe"}}}
+stderr:
+exit: 1
+
+$ tabref click e99999
+stdout:
+stderr:
+error STALE_REF: e99999 is not in its snapshot
+hint: Run 'tabref snap' for fresh refs, then retry with the new ref
+exit: 1
+
+$ tabref --json click e99999
+stdout:
+{"version":"1.0","ok":false,"command":"click","error":{"code":"STALE_REF","message":"e99999 is not in its snapshot","suggestion":"Run 'tabref snap' for fresh refs, then retry with the new ref","recovery":{"strategy":"refresh_snapshot_then_retry_original","retryable":true,"requires_fresh_snapshot":true},"disposition":{"delivery":"not_delivered","retry":"safe"}}}
+stderr:
+exit: 1
+
+$ tabref tab 999
+stdout:
+stderr:
+error WINDOW_NOT_FOUND (tab_not_found): No tab '999' among 1 open tab(s)
+hint: Run 'tabref tabs' to list the open tabs
+exit: 1
+
+$ tabref --json tab 999
+stdout:
+{"version":"1.0","ok":false,"command":"tab","error":{"code":"WINDOW_NOT_FOUND","message":"No tab '999' among 1 open tab(s)","suggestion":"Run 'tabref tabs' to list the open tabs","details":{"kind":"tab_not_found"},"disposition":{"delivery":"not_delivered","retry":"safe"}}}
+stderr:
+exit: 1
+
+$ tabref screenshot --out /proc/tabref-golden.png
+stdout:
+stderr:
+error INTERNAL (io): I/O error: No such file or directory (os error 2)
+exit: 1
+
+$ tabref --json screenshot --out /proc/tabref-golden.png
+stdout:
+{"version":"1.0","ok":false,"command":"screenshot","error":{"code":"INTERNAL","message":"I/O error: No such file or directory (os error 2)","details":{"io_kind":"NotFound","kind":"io"},"disposition":{"delivery":"unknown","retry":"unknown"}}}
+stderr:
+exit: 1
+
+$ tabref open http://127.0.0.1:PORT/table.html
+stdout:
+page "Inventory" http://127.0.0.1:PORT/table.html · refs eN = eN
+# Inventory
+table 45 rows: ID | Name | Price | Action
+  1001 | Item 1 | $1.00 | [e35 button Edit]
+  1002 | Item 2 | $2.00 | [e40 button Edit]
+  1003 | Item 3 | $3.00 | [e45 button Edit]
+  1004 | Item 4 | $4.00 | [e50 button Edit]
+  1005 | Item 5 | $5.00 | [e55 button Edit]
+  1006 | Item 6 | $6.00 | [e60 button Edit]
+  1007 | Item 7 | $7.00 | [e65 button Edit]
+  1008 | Item 8 | $8.00 | [e70 button Edit]
+  1009 | Item 9 | $9.00 | [e75 button Edit]
+  1010 | Item 10 | $10.00 | [e80 button Edit]
+  1011 | Item 11 | $11.00 | [e85 button Edit]
+  1012 | Item 12 | $12.00 | [e90 button Edit]
+  1013 | Item 13 | $13.00 | [e95 button Edit]
+  1014 | Item 14 | $14.00 | [e100 button Edit]
+  1015 | Item 15 | $15.00 | [e105 button Edit]
+  1016 | Item 16 | $16.00 | [e110 button Edit]
+  1017 | Item 17 | $17.00 | [e115 button Edit]
+  1018 | Item 18 | $18.00 | [e120 button Edit]
+  1019 | Item 19 | $19.00 | [e125 button Edit]
+  1020 | Item 20 | $20.00 | [e130 button Edit]
+  … 25 more rows (45 in all): tabref snap --rows 21-
+-- 23 lines, 1.0k chars; cut: 25 rows; more: tabref snap --rows 21- | tabref find <text>
+stderr:
+exit: 0
+
+$ tabref click Edit
+stdout:
+stderr:
+error AMBIGUOUS_TARGET (locate_ambiguous): 45 elements match "Edit": button "Edit"; button "Edit"; button "Edit"; add nth N or in "<text near it>"
+exit: 1
+
+$ tabref --json click Edit
+stdout:
+{"version":"1.0","ok":false,"command":"click","error":{"code":"AMBIGUOUS_TARGET","message":"45 elements match \"Edit\": button \"Edit\"; button \"Edit\"; button \"Edit\"; add nth N or in \"<text near it>\"","details":{"count":45,"kind":"locate_ambiguous","matches":["button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\"","button \"Edit\""]},"disposition":{"delivery":"not_delivered","retry":"safe"}}}
+stderr:
+exit: 1

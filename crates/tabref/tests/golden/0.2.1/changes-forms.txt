@@ -1,0 +1,118 @@
+$ tabref open --launch http://127.0.0.1:PORT/change_report_native_fields.html --profile TMP/profile
+stdout:
+page "Fields" http://127.0.0.1:PORT/change_report_native_fields.html · refs eN = eN
+[e1 select Status = "Open" options: Open | Pending | Resolved | Closed | Archived] [e7 select Priority = "Normal" options: Normal | High | Urgent] [e11 button Save ticket]
+-- 1 lines, 172 chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref select Status Pending
+stdout:
+selected "Status" "Open" -> "Pending"
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_native_fields.html
+stdout:
+page "Fields" http://127.0.0.1:PORT/change_report_native_fields.html · refs eN = eN
+[e12 select Status = "Open" options: Open | Pending | Resolved | Closed | Archived] [e18 select Priority = "Normal" options: Normal | High | Urgent] [e22 button Save ticket]
+-- 1 lines, 174 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json select Status Pending
+stdout:
+{"version":"1.0","ok":true,"command":"select","data":{"action":"select","change_counts":[],"changes":[],"dialogs":[],"distinct_changes_omitted":0,"label":"Pending","navigated":false,"previous":"Open","target":"\"Status\"","title":"Fields","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_native_fields.html","value":"Pending","verified":true}}
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_native_frame.html
+stdout:
+page "Ticket editor" http://127.0.0.1:PORT/change_report_native_frame.html · refs eN = eN
+[e23 button Reload editor]
+Editor ready
+frame 127.0.0.1:PORT: [e24 select Status = "Open" options: Open | Pending | Resolved | Closed | Archived] [e30 select Priority = "Normal" options: Normal | High | Urgent] [e34 button Save ticket]
+-- 3 lines, 237 chars, all shown
+stderr:
+exit: 0
+
+$ tabref click 'Reload editor'
+stdout:
+clicked "Reload editor"
+Editor re{ady -> loaded}
+new e35 combobox "Status" value="Open" [haspopup]
+new e41 combobox "Priority" value="Normal" [haspopup]
+new e45 button "Save ticket"
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_native_frame.html
+stdout:
+page "Ticket editor" http://127.0.0.1:PORT/change_report_native_frame.html · refs eN = eN
+[e46 button Reload editor]
+Editor ready
+frame 127.0.0.1:PORT: [e47 select Status = "Open" options: Open | Pending | Resolved | Closed | Archived] [e53 select Priority = "Normal" options: Normal | High | Urgent] [e57 button Save ticket]
+-- 3 lines, 237 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json click 'Reload editor'
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"Editor re{ady -> loaded}"}],"changes":["Editor re{ady -> loaded}"],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":["e58 combobox \"Status\" value=\"Open\" [haspopup]","e64 combobox \"Priority\" value=\"Normal\" [haspopup]","e68 button \"Save ticket\""],"point":{"x":55.640625,"y":18.5},"target":"\"Reload editor\"","title":"Ticket editor","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_native_frame.html"}}
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_form_fields.html
+stdout:
+page "Ticket form" http://127.0.0.1:PORT/change_report_form_fields.html · refs eN = eN
+form: [e69 select Status = "Open" options: Open | Pending | Resolved] [e73 select Priority = "Normal" options: Normal | High] [e76 button Save ticket]
+-- 1 lines, 151 chars, all shown
+stderr:
+exit: 0
+
+$ tabref select Priority High
+stdout:
+selected "Priority" "Normal" -> "High"
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_form_frame.html
+stdout:
+page "Frame form host" http://127.0.0.1:PORT/change_report_form_frame.html · refs eN = eN
+frame 127.0.0.1:PORT:
+  form: [e77 select Status = "Open" options: Open | Pending | Resolved] [e81 select Priority = "Normal" options: Normal | High] [e84 button Save ticket]
+-- 2 lines, 176 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json select Priority High
+stdout:
+{"version":"1.0","ok":true,"command":"select","data":{"action":"select","change_counts":[],"changes":[],"dialogs":[],"distinct_changes_omitted":0,"label":"High","navigated":false,"previous":"Normal","target":"\"Priority\"","title":"Frame form host","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_form_frame.html","value":"High","verified":true}}
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_form_error.html
+stdout:
+page "Ticket form" http://127.0.0.1:PORT/change_report_form_error.html · refs eN = eN
+Ticket could not be saved: enter an owner.
+form: [e85 select Status = "Open" options: Open | Pending | Resolved] [e89 select Priority = "Normal" options: Normal | High] [e92 button Save ticket]
+-- 2 lines, 194 chars, all shown
+stderr:
+exit: 0
+
+$ tabref click 'Save ticket'
+stdout:
+clicked "Save ticket"
+page "Ticket form" http://127.0.0.1:PORT/form-error?status=Open&priority=Normal · refs eN = eN
+Ticket could not be saved: enter an owner.
+form: [e93 select Status = "Open" options: Open | Pending | Resolved] [e97 select Priority = "Normal" options: Normal | High] [e100 button Save ticket]
+-- 2 lines, 195 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json do 'open http://127.0.0.1:PORT/change_report_form_error.html; click "Save ticket"; read'
+stdout:
+{"version":"1.0","ok":true,"command":"do","data":{"count":3,"steps":[{"data":{"action":"open","title":"Ticket form","url":"http://127.0.0.1:PORT/change_report_form_error.html"},"step":"open http://127.0.0.1:PORT/change_report_form_error.html","text":"ok open /change_report_form_error.html \"Ticket form\""},{"data":{"action":"click","count":1,"navigated":true,"point":{"x":295.6171875,"y":60.5},"target":"\"Save ticket\"","unchecked_text_blocks":0,"unread_frames":0},"step":"click \"Save ticket\"","text":"ok click \"Save ticket\" -> /form-error?status=Open&priority=Normal \"Ticket form\""},{"data":{"action":"read","text":"Ticket could not be saved: enter an owner.\n\nStatus\nOpen\nPending\nResolved\n Priority\nNormal\nHigh\n Save ticket","truncated":false},"step":"read","text":"ok read\nTicket could not be saved: enter an owner.\n\nStatus\nOpen\nPending\nResolved\n Priority\nNormal\nHigh\n Save ticket"}]}}
+stderr:
+exit: 0

@@ -1,0 +1,240 @@
+## A section starts with "# name"; each following line is one command's shell-quoted args.
+## URL is the loopback fixture origin, TMP is section scratch space, and FIXTURES contains the upload files.
+## "{ref:button Save}" resolves the matching printed control in the most recent output that contains it.
+## Each section has a fresh browser and TABREF_HOME. Lines starting with ## are comments.
+## Delete a section's "#! excluded: FIELD" line to include it in the goldens.
+
+# views-definitions
+open --launch URL/view/definitions.html
+snap
+read
+--json do 'open URL/view/definitions.html; read'
+--json read
+
+# views-hidden-modal
+open --launch URL/view/hidden.html
+find econ.
+open URL/view/modal.html
+snap --root "{ref:button Sign in}"
+--json find --role button 'Sign in'
+
+# table-cuts
+open --launch URL/table.html
+snap --rows 21-24
+snap --to 5
+--json read --rows 21-24
+--json read --to 5
+
+# form-receipts
+open --launch URL/controls.html
+fill Name Ada
+type Name ' Lovelace'
+select Color Green
+check 'Gift wrap'
+press Enter Name
+hover "{ref:button Save}"
+click "{ref:button Save}"
+scroll down --px 500
+upload Attachment FIXTURES/report.csv
+open URL/controls.html
+--json fill Name Ada
+--json type Name ' Lovelace'
+--json select Color Green
+--json check 'Gift wrap'
+--json press Enter Name
+--json hover "{ref:button Save}"
+--json click "{ref:button Save}"
+--json scroll down --px 500
+--json upload Attachment FIXTURES/report.csv
+
+# refusals
+--cdp URL snap
+--json --cdp URL snap
+--timeout 0 --cdp URL snap
+--json --timeout 0 --cdp URL snap
+open --launch URL/controls.html
+click Missing
+--json click Missing
+click Locked
+js 'throw "Fixture refusal"'
+--json js 'throw "Fixture refusal"'
+type Quantity 2
+--json type Quantity 2
+snap --rows invalid
+--json snap --rows invalid
+click @s0000000:e1
+--json click @s0000000:e1
+click e99999
+--json click e99999
+tab 999
+--json tab 999
+screenshot --out /proc/tabref-golden.png
+--json screenshot --out /proc/tabref-golden.png
+open URL/table.html
+click Edit
+--json click Edit
+
+# waits
+open --launch URL/unchanged.html
+do 'wait text Ready; wait gone Missing; wait url unchanged.html; wait idle'
+--json do 'wait text Ready; wait gone Missing; wait url unchanged.html; wait idle'
+
+# tab-navigation
+open --launch URL/unchanged.html
+open --new-tab URL/empty.html
+tab 0
+--json do 'open --new-tab URL/empty.html; read'
+tab 0
+
+# dialogs
+open --launch URL/dialogs.html
+--dialog dismiss click Confirm
+--json read
+click Alert
+--json read
+--dialog accept=Ada click Prompt
+--json read
+
+# downloads
+open --launch --download-dir TMP/downloads URL/download.html
+click Export
+
+# empty-and-unchanged
+open --launch URL/empty.html
+read
+--json do 'open URL/empty.html; read'
+--json read
+open URL/unchanged.html
+click Noop
+snap
+--json click Noop
+--json read
+
+# changes-controls
+open --launch URL/change_report_meaningful.html
+click 'Reveal controls'
+open URL/change_report_meaningful.html
+--json click 'Reveal controls'
+open URL/change_report_custom_combo.html
+click 'combobox "Category"'
+open URL/change_report_custom_combo.html
+--json click 'combobox "Category"'
+open URL/change_report_owned_combo.html
+click 'Search categories'
+open URL/change_report_owned_combo.html
+--json click 'Search categories'
+
+# changes-forms
+open --launch URL/change_report_native_fields.html
+select Status Pending
+open URL/change_report_native_fields.html
+--json select Status Pending
+open URL/change_report_native_frame.html
+click 'Reload editor'
+open URL/change_report_native_frame.html
+--json click 'Reload editor'
+open URL/change_report_form_fields.html
+select Priority High
+open URL/change_report_form_frame.html
+--json select Priority High
+open URL/change_report_form_error.html
+click 'Save ticket'
+--json do 'open URL/change_report_form_error.html; click "Save ticket"; read'
+
+# changes-rows-and-cards
+open --launch URL/change_report_filtered_cells.html
+select Depot Recent
+open URL/change_report_filtered_cells.html
+--json select Depot Recent
+open URL/change_report_load_more.html
+click 'Load more rows'
+open URL/change_report_load_more.html
+--json click 'Load more rows'
+open URL/change_report_board_redraw.html
+click '"Card actions" nth 2'
+click 'Move to Done'
+open URL/change_report_board_redraw.html
+--json click '"Card actions" nth 2'
+--json click 'Move to Done'
+open URL/change_report_review_controls.html
+click 'Reveal cards'
+open URL/change_report_review_controls.html
+--json click 'Reveal cards'
+
+# action-reuse
+open --launch URL/action-reuse.html
+click Go
+--json click Noop
+
+# tabs-and-close
+#! excluded: text id=XXXXXXXX; JSON data.tabs[].id, data.closed, data.current.id
+open --launch URL/unchanged.html
+open --new-tab URL/empty.html
+tabs
+--json tabs
+close
+open --new-tab URL/empty.html
+--json close
+
+# close-browser
+#! excluded: text pid N; JSON data.pid, data.stopped_daemon
+open --launch URL/unchanged.html
+close --browser
+open --launch URL/unchanged.html
+--json close --browser
+
+# waits-direct
+#! excluded: text "ok after N ms"; JSON data.elapsed_ms
+open --launch URL/unchanged.html
+wait --text Ready
+wait --gone Missing
+wait --url unchanged.html
+wait --idle
+--json wait --text Ready
+--json wait --gone Missing
+--json wait --url unchanged.html
+--json wait --idle
+
+# wait-timeout
+#! excluded: text and JSON error.message "waited N ms"
+open --launch URL/unchanged.html
+--timeout 200 wait --text Missing
+--json --timeout 200 wait --text Missing
+
+# download-json
+#! excluded: JSON data.downloads[].elapsed_ms
+open --launch --download-dir TMP/downloads URL/download.html
+--json click Export
+
+# views-json-with-snapshot-ids
+#! excluded: JSON data.snapshot_id
+open --launch URL/view/definitions.html
+--json open URL/view/definitions.html
+--json snap
+open URL/view/hidden.html
+--json find econ.
+--json open URL/view/modal.html
+--json snap --root "{ref:button Sign in}"
+--json open URL/table.html
+--json snap --rows 21-24
+--json snap --to 5
+--json open URL/empty.html
+--json open --new-tab URL/unchanged.html
+--json tab 0
+
+# change-navigation-json
+#! excluded: JSON data.page.snapshot_id
+open --launch URL/change_report_form_error.html
+--json click 'Save ticket'
+
+# dialogs-json
+#! excluded: JSON data.dialogs[].tab
+open --launch URL/dialogs.html
+--json --dialog dismiss click Confirm
+--json click Alert
+--json --dialog accept=Ada click Prompt
+
+# disabled-refusal-json
+#! excluded: JSON error.details.waited_ms
+open --launch URL/controls.html
+--json click Locked
