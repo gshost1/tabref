@@ -1,5 +1,6 @@
 use std::fmt;
 
+use serde::{Deserialize, Deserializer, Serialize, de::value::StringDeserializer};
 use serde_json::{Value, json};
 
 use super::delivery_semantics::DeliverySemantics;
@@ -10,14 +11,25 @@ use super::error_code::ErrorCode;
 /// browser's own words, `details.kind` a stable machine tag such as
 /// `cdp_click_intercepted`, and `disposition` whether the action reached the
 /// page, which decides whether a retry is safe.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppError {
+    #[serde(deserialize_with = "deserialize_wire_code")]
     pub code: ErrorCode,
     pub message: String,
     pub suggestion: Option<String>,
     pub platform_detail: Option<String>,
     pub details: Option<Value>,
     pub disposition: DeliverySemantics,
+}
+
+fn deserialize_wire_code<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<ErrorCode, D::Error> {
+    let code = String::deserialize(deserializer)?;
+    Ok(
+        ErrorCode::deserialize(StringDeserializer::<D::Error>::new(code))
+            .unwrap_or(ErrorCode::Internal),
+    )
 }
 
 impl AppError {
