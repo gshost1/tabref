@@ -120,7 +120,12 @@ fn act_options(verb: &str, last: bool) -> ActOptions {
     }
 }
 
-fn render_late(text: &mut String, data: &mut serde_json::Value, before: &str, late: LegacyLate) {
+pub(super) fn render_late(
+    text: &mut String,
+    data: &mut serde_json::Value,
+    before: &str,
+    late: LegacyLate,
+) {
     match late {
         LegacyLate::Followed { url, title } => {
             let summary_end = text.find('\n').unwrap_or(text.len());
