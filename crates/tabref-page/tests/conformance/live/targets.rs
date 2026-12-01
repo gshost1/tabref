@@ -4,7 +4,7 @@ use std::time::Duration;
 use tabref_core::contract::{Action, Deadline, Locator, NodeId, RefusalCode, ScrollTo, Target};
 
 use super::actions::{HTML, no_input, refuse, upload_file};
-use super::harness::{config, named, run, run_with_issuer};
+use super::harness::{config, named, run, run_foreground, run_with_issuer};
 use crate::common::deadline;
 
 fn click() -> Action {
@@ -273,7 +273,7 @@ fn target_kind_disallowed_matrix_sends_no_input_or_mutation() {
 
 #[test]
 fn target_block_exact_label_and_scroll_directions() {
-    run(&[("/", HTML)], config(), |page| {
+    run_foreground(&[("/", HTML)], config(), |page| {
         page.look();
         let tab = page.tab.clone();
         let scroll = Action::Scroll(ScrollTo::By { dx: 0.0, dy: 45.0 });
@@ -302,19 +302,55 @@ fn target_block_exact_label_and_scroll_directions() {
         assert_eq!(missing, (Some(RefusalCode::LocateNotFound), 0));
         assert_eq!(ambiguous, (Some(RefusalCode::LocateAmbiguous), 2));
         let mut failures = Vec::new();
-        for (axis, dx, dy, marker) in [
-            ("scrollLeft", 160.0, 0.0, "Horizontal marker"),
-            ("scrollTop", 0.0, 160.0, "Vertical marker"),
+        for (axis, extent, client, dx, dy, marker, side, cross_side, offset) in [
+            (
+                "scrollLeft",
+                "scrollWidth",
+                "clientWidth",
+                1.0,
+                0.0,
+                "Horizontal marker",
+                "left",
+                "top",
+                270,
+            ),
+            (
+                "scrollTop",
+                "scrollHeight",
+                "clientHeight",
+                0.0,
+                1.0,
+                "Vertical marker",
+                "top",
+                "left",
+                220,
+            ),
         ] {
-            let position = format!("document.querySelector('#scrollbox').{axis}");
-            page.eval(&format!("window.directionMarker = [...document.querySelectorAll('#scrollbox p')].find(p => p.textContent === '{marker}'); window.originMarker = document.querySelector('#scrollbox p'); document.querySelector('#scrollbox').onscroll = () => {{ const value = {position}; directionMarker.hidden = value < 160; originMarker.hidden = value > 160; }};"));
-            page.eval("document.querySelector('#scrollbox').scrollTo(0, 0)");
+            page.eval(&format!("window.panel = document.querySelector('#scrollbox'); window.directionMarker = [...panel.querySelectorAll('p')].find(p => p.textContent === '{marker}'); window.originMarker = panel.querySelector('p'); directionMarker.style.{side} = '{offset}px'; directionMarker.style.{cross_side} = '4px'; originMarker.style.{side} = '180px'; originMarker.style.{cross_side} = '4px'; panel.scrollTo(0, 0);"));
+            page.eval("window.inPanel = node => { const b = panel.getBoundingClientRect(); const m = node.getBoundingClientRect(); const left = b.left + panel.clientLeft, top = b.top + panel.clientTop; return m.left >= left && m.right <= left + panel.clientWidth && m.top >= top && m.bottom <= top + panel.clientHeight; }; panel.onscroll = () => { for (const marker of [directionMarker, originMarker]) marker.style.visibility = inPanel(marker) ? 'visible' : 'hidden'; };");
+            let position = format!("panel.{axis}");
+            let end = page
+                .eval(&format!("panel.{extent} - panel.{client}"))
+                .as_f64()
+                .unwrap();
             for until in [true, false] {
                 for sign in [1.0, -1.0] {
                     let start = if sign > 0.0 { 0 } else { 1000 };
-                    page.eval(&format!("{position} = {start}; directionMarker.hidden = {sign} > 0; originMarker.hidden = {sign} < 0;"));
+                    page.eval(&format!("{position} = {start}; panel.onscroll();"));
                     let before = page.eval(&position).as_f64().unwrap();
-                    let (dx, dy) = (dx * sign, dy * sign);
+                    let marker_node = if sign > 0.0 {
+                        "directionMarker"
+                    } else {
+                        "originMarker"
+                    };
+                    let visible = format!(
+                        "inPanel({marker_node}) && getComputedStyle({marker_node}).visibility === 'visible'"
+                    );
+                    if until {
+                        assert_eq!(page.eval(&visible), false, "{axis} at {before}");
+                    }
+                    let step = if until { 10.0 } else { 160.0 };
+                    let (dx, dy) = (dx * sign * step, dy * sign * step);
                     let action = if until {
                         ScrollTo::Until {
                             text: if sign > 0.0 { marker } else { "Origin marker" }.into(),
@@ -328,6 +364,9 @@ fn target_block_exact_label_and_scroll_directions() {
                     let after = page.eval(&position).as_f64().unwrap();
                     if (after - before) * sign <= 0.0 {
                         failures.push(format!("{axis}, {action:?}: {before} -> {after}"));
+                    }
+                    if until && (page.eval(&visible) != true || !(0.0 < after && after < end)) {
+                        failures.push(format!("{axis}, {action:?}: expected the marker visible before the end, got {after} with limits [0, {end}]"));
                     }
                 }
             }

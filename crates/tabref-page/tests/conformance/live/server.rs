@@ -143,9 +143,6 @@ fn websocket_accept(key: &str) -> String {
 
 #[test]
 fn websocket_fixture_uses_rfc_example_accept_key() {
-    if !crate::common::live() {
-        return;
-    }
     assert_eq!(
         websocket_accept("dGhlIHNhbXBsZSBub25jZQ=="),
         "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="

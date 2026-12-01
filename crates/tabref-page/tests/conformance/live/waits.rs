@@ -52,8 +52,8 @@ fn c23_each_wait_resolves_and_times_out() {
             ),
             (
                 WaitFor::Download,
-                "onRun = () => { const frame = document.createElement('iframe'); frame.hidden = true; frame.src = '/download'; document.body.append(frame); };",
                 "",
+                "const frame = document.createElement('iframe'); frame.hidden = true; frame.src = '/download'; document.body.append(frame);",
                 150,
             ),
         ] {
@@ -69,9 +69,6 @@ fn c23_each_wait_resolves_and_times_out() {
                 ));
             }
             page.eval(&format!("window.statusNode = document.querySelector('#status'); {preparation}; setTimeout(() => {{ {trigger}; }}, 80); true"));
-            if condition == WaitFor::Download {
-                let _ = page.click("Run");
-            }
             let success = page.engine.wait(
                 &page.tab,
                 condition.clone(),

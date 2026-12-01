@@ -1,22 +1,26 @@
-use std::sync::Once;
+use std::sync::{Mutex, Once};
 
 use serde_json::Value;
-use tabref_cdp::{CdpConnection, activate_target};
+use tabref_cdp::{
+    BrowserEndpoint, CdpConnection, activate_target, attach_to_target, connect, list_frames,
+};
 use tabref_core::contract::{
     ActOptions, Action, ActionOutcome, Block, Engine, EngineConfig, Item, Locator, PageModel,
-    SettleConfig, Since, TabId, Target,
+    Since, TabId, Target,
 };
 use tabref_page::LegacyEngine;
 
 use crate::common::{Chrome, connect_to, deadline, launch, live, open_tab, serve};
 
 static MIRROR_UNAVAILABLE: Once = Once::new();
-pub(super) const MIRROR_NOTICE: &str = "mirror engine not available";
+pub(super) const MIRROR_NOTICE: &str = "MIRROR NOT TESTED: mirror engine not available";
 pub(super) const SILENCE_CHILD: &str = "TABREF_CONFORMANCE_SILENCE_CHILD";
+pub(super) static TIMING_ROWS: Mutex<()> = Mutex::new(());
 
 struct Session {
     connection: CdpConnection,
     tab: TabId,
+    endpoint: BrowserEndpoint,
     _chrome: Chrome,
 }
 
@@ -24,6 +28,7 @@ pub(super) struct Page<'a> {
     pub engine: Box<dyn Engine + 'a>,
     pub tab: TabId,
     pub legacy: bool,
+    endpoint: BrowserEndpoint,
 }
 
 enum TabSetup {
@@ -44,7 +49,10 @@ fn engine_under_test(
         }
         Ok("legacy") | Err(std::env::VarError::NotPresent) => {
             let Session {
-                connection, tab, ..
+                connection,
+                tab,
+                endpoint,
+                ..
             } = session.get_or_insert_with(setup);
             let mut engine = LegacyEngine::new(connection, config, None);
             engine.set_current_tab(tab.clone());
@@ -52,6 +60,7 @@ fn engine_under_test(
                 engine: Box::new(engine),
                 tab: tab.clone(),
                 legacy: true,
+                endpoint: endpoint.clone(),
             })
         }
         other => panic!("expected TABREF_ENGINE=legacy or mirror, got {other:?}"),
@@ -59,13 +68,25 @@ fn engine_under_test(
 }
 
 pub(super) fn config() -> EngineConfig {
-    EngineConfig {
-        record_cap: 5,
-        settle: SettleConfig {
-            hard_cap_ms: 1_000,
-            ..SettleConfig::default()
-        },
-        ..EngineConfig::default()
+    EngineConfig::default()
+}
+
+#[test]
+#[ignore = "until E3 wires MirrorEngine; P6 removes this ignore"]
+fn mirror_engine_is_wired() {
+    if live() && std::env::var("TABREF_ENGINE").as_deref() == Ok("mirror") {
+        let mut session = None;
+        let engine = engine_under_test(
+            &mut session,
+            || {
+                open_session(
+                    format!("http://127.0.0.1:{}/", serve(&[("/", "<p>Mirror</p>")])),
+                    TabSetup::Background,
+                )
+            },
+            config(),
+        );
+        assert!(engine.is_some(), "{MIRROR_NOTICE}");
     }
 }
 
@@ -141,28 +162,7 @@ fn run_session<T>(
         std::panic::set_hook(Box::new(|_| {}));
     }
     let mut session = None;
-    let setup = || {
-        let url = url();
-        let chrome = launch();
-        let mut connection = connect_to(&chrome);
-        if matches!(setup_tab, TabSetup::Download) {
-            tabref_page::enable_downloads(
-                &mut connection,
-                Some(&chrome.browser.profile_dir),
-                deadline(),
-            )
-            .unwrap();
-        }
-        let tab = open_tab(&mut connection, &url).target_id;
-        if matches!(setup_tab, TabSetup::Foreground) {
-            activate_target(&mut connection, &tab, deadline()).unwrap();
-        }
-        Session {
-            connection,
-            tab,
-            _chrome: chrome,
-        }
-    };
+    let setup = || open_session(url(), setup_tab);
     let Some(mut issuer) = engine_under_test(&mut session, setup, config.clone()) else {
         return;
     };
@@ -180,7 +180,42 @@ fn run_session<T>(
     test(&mut page, Some(issued));
 }
 
+fn open_session(url: String, setup: TabSetup) -> Session {
+    let chrome = launch();
+    let endpoint = chrome.browser.endpoint().unwrap();
+    let mut connection = connect_to(&chrome);
+    if matches!(setup, TabSetup::Download) {
+        tabref_page::enable_downloads(
+            &mut connection,
+            Some(&chrome.browser.profile_dir),
+            deadline(),
+        )
+        .unwrap();
+    }
+    let tab = open_tab(&mut connection, &url).target_id;
+    if matches!(setup, TabSetup::Foreground) {
+        activate_target(&mut connection, &tab, deadline()).unwrap();
+    }
+    Session {
+        connection,
+        tab,
+        endpoint,
+        _chrome: chrome,
+    }
+}
 impl Page<'_> {
+    pub fn frame_id(&self, url: &str) -> String {
+        let limit = deadline();
+        let mut connection = connect(&self.endpoint, limit).unwrap();
+        let page = attach_to_target(&mut connection, &self.tab, limit).unwrap();
+        list_frames(&mut connection, &page, limit)
+            .unwrap()
+            .into_iter()
+            .find(|frame| frame.url == url)
+            .unwrap_or_else(|| panic!("missing frame for {url}"))
+            .frame_id
+    }
+
     pub fn act(&mut self, target: Target, action: Action) -> ActionOutcome {
         self.engine
             .act(&self.tab, target, action, ActOptions::default(), deadline())

@@ -1,6 +1,6 @@
-use tabref_core::contract::{Change, ChangeSet, PageModel, Since, apply, check_order};
+use tabref_core::contract::{Change, ChangeSet, Item, PageModel, Since, apply, check_order};
 
-use super::harness::{Page, config, run};
+use super::harness::{Page, config, items, run};
 use crate::common::deadline;
 
 const EDITS: &str = include_str!("edits.html");
@@ -32,18 +32,48 @@ fn replay(page: &mut Page<'_>, before: &PageModel, after: &PageModel) -> Option<
 #[test]
 fn c04_text_attributes_options_clickability_and_labels_replay() {
     run(&[("/", EDITS)], config(), |page| {
-        for edit in [
+        page.eval(
+            "hit.setAttribute('role', 'textbox'); hit.setAttribute('aria-label', 'Custom control')",
+        );
+        for (index, edit) in [
             "text.firstChild.data = 'Edited text'",
             "nameControl.setAttribute('aria-label', 'New name')",
             "options.innerHTML = '<option>Refilled</option>'",
-            "hit.addEventListener('click', () => {})",
+            "hit.setAttribute('onclick', 'void 0')",
             "region.setAttribute('aria-label', 'Renamed section')",
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let before = page.look();
             page.eval(edit);
             let after = page.look();
             if let Some(set) = replay(page, &before, &after) {
-                assert!(!set.records.is_empty(), "{edit}: {set:?}");
+                let item = items(&before.body)
+                    .into_iter()
+                    .find(|item| match (index, item) {
+                        (0, Item::Text { text, .. }) => text == "Original text",
+                        (1, Item::Control(control)) => control.name == "Original name",
+                        (2, Item::Control(control)) => control.name == "Options",
+                        (3, Item::Control(control)) => {
+                            control.name == "Custom control" && !control.clickable
+                        }
+                        (4, Item::Block(block)) => {
+                            block.label.as_deref() == Some("Original section")
+                        }
+                        _ => false,
+                    })
+                    .unwrap_or_else(|| panic!("missing original model item for {edit}"));
+                let expected = item.id();
+                assert!(set.records.iter().any(|record| match (index, record) {
+                    (0, Change::Text { id, new, .. }) => *id == expected && new == "Edited text",
+                    (1, Change::Replaced { id, item: Item::Control(control) }) => *id == expected && control.name == "New name",
+                    (2, Change::Replaced { id, item: Item::Control(control) }) => *id == expected && control.options.iter().any(|option| option.label == "Refilled"),
+                    (3, Change::Replaced { id, item: Item::Control(control) }) => *id == expected && control.clickable,
+                    (3, Change::States { id, .. }) => *id == expected && items(&after.body).iter().any(|item| matches!(item, Item::Control(control) if control.id == expected && control.clickable)),
+                    (4, Change::BlockMeta { id, label, .. }) => *id == expected && label.as_deref() == Some("Renamed section"),
+                    _ => false,
+                }), "{edit}: expected a record for {expected:?}; {set:?}");
             }
         }
     });
@@ -123,9 +153,14 @@ fn c07_noop_mutation_keeps_version() {
     });
 }
 
+/// §4: An in-history range over the record cap overflows without returning records.
+/// Legacy still returns Gone from changes_since (§4).
 #[test]
 fn c08_more_than_record_cap_overflows() {
-    let config = config();
+    let config = tabref_core::contract::EngineConfig {
+        record_cap: 5,
+        ..config()
+    };
     let cap = config.record_cap;
     run(&[("/", EDITS)], config, |page| {
         let before = page.look();
@@ -136,23 +171,33 @@ fn c08_more_than_record_cap_overflows() {
         let after = page.look();
         if let Some(set) = records(page, before.version) {
             assert!(set.overflow && !set.navigated, "{set:?}");
+            assert!(set.records.is_empty(), "{set:?}");
             assert_eq!(set.to, after.version);
         }
     });
 }
 
+/// §4: History retention is bounded by versions, not the number of records.
 #[test]
 fn c09_old_history_is_gone_and_prior_document_is_navigated() {
-    let config = config();
-    let cap = config.history_versions;
+    let config = tabref_core::contract::EngineConfig {
+        history_versions: 4,
+        ..config()
+    };
+    let history = config.history_versions;
     run(&[("/", EDITS), ("/next", DOCUMENT)], config, |page| {
-        let first = page.look();
-        for i in 0..=cap {
+        page.look();
+        for i in 0..=history {
             page.eval(&format!("text.firstChild.data = 'Edit {i}'"));
             page.look();
         }
-        assert_eq!(page.since(first.version), Since::Gone);
         let before = page.look();
+        let boundary = before.version - history as u64;
+        assert_eq!(page.since(boundary - 1), Since::Gone);
+        if let Some(set) = records(page, boundary) {
+            assert!(!set.overflow && !set.navigated, "{set:?}");
+            assert_eq!(set.to, before.version);
+        }
         let next = format!("{}/next", before.url.trim_end_matches('/'));
         page.engine.open(&next, false, deadline()).unwrap();
         let after = page.look();

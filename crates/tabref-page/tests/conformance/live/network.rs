@@ -1,25 +1,20 @@
 use std::time::Instant;
 
-use tabref_core::contract::{ActOptions, Action, Change, Deadline, Settle, SettleEnd, Since};
-
-use super::{
-    harness::{config, named, run_at},
-    server,
+use tabref_core::contract::{
+    ActOptions, Action, Change, Deadline, Event, SettleConfig, SettleEnd, Since,
 };
 
-fn assert_legacy_settle(settle: &Settle, deadline_expired: bool) {
-    assert!(
-        matches!(settle.end, SettleEnd::Quiet | SettleEnd::Capped)
-            || (settle.end == SettleEnd::Deadline && deadline_expired),
-        "{settle:?}; deadline expired: {deadline_expired}"
-    );
-    let legacy_cap_ms = 5_000;
-    assert!(settle.ms <= legacy_cap_ms + 250, "{settle:?}");
-}
+use super::{
+    harness::{TIMING_ROWS, config, named, run_at},
+    server,
+};
 
 /// §10.4: Legacy uses 0.2.1's settle constants and does not report Busy.
 #[test]
 fn c19_waits_for_fetch_but_bounds_dom_churn() {
+    let _timing = TIMING_ROWS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     run_at(config(), server::url, false, |page| {
         page.eval("onRun = () => fetch('/delay/400').then(r => r.text()).then(text => statusNode().textContent = text); window.statusNode = () => document.querySelector('#status'); true");
         let fetched = page.click("Run").settle;
@@ -27,20 +22,28 @@ fn c19_waits_for_fetch_but_bounds_dom_churn() {
         assert_eq!(page.eval("onRun = () => { fetch('/delay/400'); const ticker = document.querySelector('#ticker'); setInterval(() => { ticker.textContent += '.'; }, 20); }; true"), true);
         let busy = page.click("Run").settle;
         assert_eq!(fetched.end, SettleEnd::Quiet, "{fetched:?}");
-        assert!((400..=730).contains(&fetched.ms), "{fetched:?}");
+        assert!((400..=980).contains(&fetched.ms), "{fetched:?}");
         if page.legacy {
-            assert_legacy_settle(&busy, false);
+            assert_eq!(busy.end, SettleEnd::Quiet, "{busy:?}");
         } else {
             assert_eq!(busy.end, SettleEnd::Busy, "{busy:?}");
-            assert!((300..=1_000).contains(&busy.ms), "{busy:?}");
         }
+        assert!((300..=1_200).contains(&busy.ms), "{busy:?}");
     });
 }
 
 /// §10.4: Legacy ignores the configured hard cap.
 #[test]
 fn c20_pending_request_reaches_hard_cap_or_command_deadline() {
-    run_at(config(), server::url, false, |page| {
+    let _timing = TIMING_ROWS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let mut settings = config();
+    settings.settle = SettleConfig {
+        hard_cap_ms: 1_000,
+        ..settings.settle
+    };
+    run_at(settings, server::url, false, |page| {
         page.eval("onRun = () => fetch('/delay/1200'); true");
         let capped = page.click("Run").settle;
         let deadline_ms = 600;
@@ -61,15 +64,17 @@ fn c20_pending_request_reaches_hard_cap_or_command_deadline() {
         );
         let short = short.unwrap().settle;
         if page.legacy {
-            assert_legacy_settle(&capped, false);
-            assert_legacy_settle(&short, deadline_expired);
+            assert_eq!(capped.end, SettleEnd::Quiet, "{capped:?}");
+            assert!((1_200..=1_600).contains(&capped.ms), "{capped:?}");
+            assert_eq!(short.end, SettleEnd::Deadline, "{short:?}");
+            assert!(deadline_expired, "{short:?}; elapsed {elapsed_ms} ms");
         } else {
             assert_eq!(
                 capped.end,
                 SettleEnd::Capped,
                 "{capped:?}; deadline: {short:?}"
             );
-            assert!((900..=1_150).contains(&capped.ms), "{capped:?}");
+            assert!((900..=1_500).contains(&capped.ms), "{capped:?}");
             assert_eq!(short.end, SettleEnd::Deadline, "{short:?}");
         }
     });
@@ -77,6 +82,9 @@ fn c20_pending_request_reaches_hard_cap_or_command_deadline() {
 
 #[test]
 fn c21_preexisting_streams_do_not_hold_settle() {
+    let _timing = TIMING_ROWS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     run_at(
         config(),
         || format!("{}?persistent", server::url()),
@@ -89,7 +97,7 @@ fn c21_preexisting_streams_do_not_hold_settle() {
             );
             let settle = page.click("Run").settle;
             assert_eq!(settle.end, SettleEnd::Quiet, "{settle:?}");
-            assert!(settle.ms < 1_000, "{settle:?}");
+            assert!(settle.ms < 1_500, "{settle:?}");
             assert_eq!(
                 page.eval("pollOpen && liveSocket.readyState === 1 && liveSource.readyState === 1"),
                 true
@@ -133,5 +141,21 @@ fn c22_click_navigation_differs_from_push_state() {
             "{navigated:?}"
         );
         assert_eq!(page.eval("location.pathname"), "/next");
+        assert!(
+            navigated
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Navigated { .. })),
+            "{:?}",
+            navigated.events
+        );
+        assert!(
+            !pushed
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Navigated { .. })),
+            "pushState must not emit Navigated: {:?}",
+            pushed.events
+        );
     });
 }

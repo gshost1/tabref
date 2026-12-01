@@ -17,8 +17,8 @@ pub(super) fn upload_file() -> PathBuf {
 
 #[cfg(feature = "fault-inject")]
 fn fault_after_dispatch(name: &str, fault: &str) {
-    run(&[("/", HTML)], config(), |page| {
-        if std::env::var_os("TABREF_CONFORMANCE_FAULT_CHILD").is_none() {
+    if std::env::var_os("TABREF_CONFORMANCE_FAULT_CHILD").is_none() {
+        if crate::common::live() {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", name, "--ignored", "--nocapture"])
                 .env("TABREF_CONFORMANCE_FAULT_CHILD", "1")
@@ -31,8 +31,10 @@ fn fault_after_dispatch(name: &str, fault: &str) {
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             );
-            return;
         }
+        return;
+    }
+    run(&[("/", HTML)], config(), |page| {
         let outcome = page
             .engine
             .act(
@@ -74,6 +76,8 @@ fault_test!(c14_navigate_after_dispatch_is_uncertain, "navigate");
 fault_test!(c14_drop_socket_after_dispatch_is_uncertain, "drop_socket");
 
 /// §10.4: Legacy Select dispatches synthetic input and change events.
+/// §10.4: Legacy Scroll uses page script and emits no wheel input.
+/// A trusted focus event cannot distinguish script focus from input focus.
 #[test]
 fn c15_every_action_uses_trusted_input() {
     run_foreground(&[("/", HTML)], config(), |page| {
@@ -104,7 +108,7 @@ fn c15_every_action_uses_trusted_input() {
             (
                 Target::Page,
                 Action::Scroll(ScrollTo::By { dx: 0.0, dy: 120.0 }),
-                "scroll",
+                "wheel",
             ),
             (
                 Target::Css("#upload".into()),
@@ -127,6 +131,8 @@ fn c15_every_action_uses_trusted_input() {
             let observed = events.as_array().unwrap();
             let expected_events = if page.legacy && matches!(action, Action::Select { .. }) {
                 observed.as_slice() == [json!(["input", false]), json!(["change", false])]
+            } else if page.legacy && matches!(action, Action::Scroll(_)) {
+                observed.as_slice() == [json!(["scroll", true])]
             } else {
                 observed.contains(&json!([event, true]))
                     && observed.iter().all(|event| event[1] == true)
@@ -171,11 +177,17 @@ fn receipt(page: &mut Page<'_>, name: &str, navigated: bool) {
         "{name}: events {:?}",
         outcome.events
     );
-    if !page.legacy && !navigated {
-        let after = page.look();
-        assert_eq!(apply(&before, &set).as_ref(), Ok(&after));
-    } else if page.legacy {
+    if page.legacy {
+        assert!(set.overflow && set.records.is_empty(), "{set:?}");
+        assert!(outcome.legacy.is_some());
         page.legacy_gone(before.version);
+    } else {
+        assert!(!set.overflow, "{set:?}");
+        assert!(outcome.legacy.is_none());
+        if !navigated {
+            let after = page.look();
+            assert_eq!(apply(&before, &set).as_ref(), Ok(&after));
+        }
     }
 }
 
@@ -234,11 +246,18 @@ fn c17_exact_readback_set_and_written_values() {
         let focus = page.act(named("Field"), Action::Focus);
         assert_eq!(focus.readback, Some(Readback::Focus { focused: true }));
         assert_eq!(page.eval("document.activeElement.id"), "field");
+        let before = page.eval("scrollY").as_f64().unwrap();
         let scroll = page.act(
             Target::Page,
             Action::Scroll(ScrollTo::By { dx: 0.0, dy: 120.0 }),
         );
-        assert!(matches!(scroll.readback, Some(Readback::Scroll { .. })));
+        let delta = page.eval("scrollY").as_f64().unwrap() - before;
+        assert_eq!(delta, 120.0);
+        assert!(
+            matches!(scroll.readback, Some(Readback::Scroll { moved_px, at_end: false, .. }) if f64::from(moved_px) == delta),
+            "{:?}; scrollY delta: {delta}",
+            scroll.readback
+        );
         for (target, action) in [
             (named("Operate"), Action::Click { count: 1 }),
             (named("Check"), Action::SetChecked(true)),

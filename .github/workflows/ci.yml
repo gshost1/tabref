@@ -115,7 +115,7 @@ jobs:
           else
             for suite in "${suites[@]}"; do
               name=${suite##*/}
-              cargo test --locked -p tabref-page --test "${name%.rs}"
+              cargo test --locked -p tabref-page --features fault-inject --test "${name%.rs}"
             done
           fi
 

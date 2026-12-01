@@ -151,13 +151,11 @@ fn c25_request_urls_redact_every_secret_query_key() {
                     navigated = true;
                 }
             }
-            if !navigated {
-                assert!(outcome.events.is_empty(), "{:?}", outcome.events);
-            }
+            assert!(navigated, "expected Navigated; got {:?}", outcome.events);
             return;
         }
         page.eval(&format!(
-            "onRun = () => fetch('/redact?{query}&public=kept#fragment'); true"
+            "onRun = () => fetch('/redact?{query}&public=kept'); true"
         ));
         let outcome = page.click("Run");
         let observed = outcome.events.iter().find_map(|event| match event {
@@ -167,6 +165,18 @@ fn c25_request_urls_redact_every_secret_query_key() {
         assert!(
             observed.is_some_and(|url| url.ends_with(&expected)),
             "expected a redacted request URL; observed {observed:?}"
+        );
+        page.eval(&format!(
+            "onRun = () => {{ location.href = '/redact?{query}&public=kept#fragment'; }}; true"
+        ));
+        let navigated = page.click("Run");
+        assert!(
+            navigated
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Navigated { url } if url.ends_with(&expected))),
+            "expected a redacted navigation URL without a fragment; got {:?}",
+            navigated.events
         );
     });
 }
@@ -250,6 +260,10 @@ fn libtest_stdout(row: &str, filtered: usize, code: Option<i32>, stdout: &str) -
                     == format!(
                         "{start}ignored, fault points land with E3b\n\ntest result: ok. 0 passed; 0 failed; 1 ignored{end}"
                     )
+                || prefix
+                    == format!(
+                        "{start}ignored, until E3 wires MirrorEngine; P6 removes this ignore\n\ntest result: ok. 0 passed; 0 failed; 1 ignored{end}"
+                    )
         }
         Some(101) => {
             prefix
@@ -263,9 +277,6 @@ fn libtest_stdout(row: &str, filtered: usize, code: Option<i32>, stdout: &str) -
 
 #[test]
 fn silence_check_distinguishes_failed_rows_from_extra_stdout() {
-    if !crate::common::live() {
-        return;
-    }
     let stdout = "\nrunning 1 test\ntest rows::c01 ... FAILED\n\nfailures:\n\nfailures:\n    rows::c01\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.01s\n\n";
     assert!(libtest_stdout("rows::c01", 3, Some(101), stdout));
     for noise in ["extra output\n", "\n"] {
@@ -300,26 +311,42 @@ fn c27_cross_origin_frames_are_captured_and_truncated_per_frame() {
         |page| {
             let model = page.look();
             let frame_captured = items(&model.body).iter().any(|item| matches!(item, tabref_core::contract::Item::Text { text, .. } if text.contains("Cross origin marker")));
-            page.eval("new Promise(resolve => { const frame = document.createElement('iframe'); frame.width = 900; frame.height = 550; frame.onload = () => resolve(true); frame.srcdoc = '<button>Budget frame marker</button>' + '<p>Overflow item</p>'.repeat(22000) + '<p>Budget frame end marker</p>'; document.body.append(frame); })");
+            page.eval("new Promise(resolve => { const frame = document.createElement('iframe'); frame.width = 900; frame.height = 550; frame.onload = () => resolve(true); frame.srcdoc = '<button>Budget frame marker</button>' + '<p>Overflow item</p>'.repeat(22000); document.body.append(frame); })");
             let model = page.look();
-            let truncated = model
-                .truncated
-                .as_ref()
-                .is_some_and(|truncation| !truncation.frames.is_empty());
-            let budget_frame_ok = if page.legacy {
-                truncated
-                    || model.frames.skipped.iter().any(|frame| frame.url == "about:srcdoc" && frame.reason == FrameSkipReason::TimedOut)
-                    || items(&model.body).iter().any(|item| matches!(item, Item::Text { text, .. } if text.contains("Budget frame end marker")))
-            } else {
-                truncated
-            };
             assert!(
-                frame_captured && budget_frame_ok,
-                "cross-origin marker captured: {frame_captured}; frame stats: {:?}; expected per-frame truncation, got {:?}",
-                model.frames,
-                model.truncated
+                frame_captured,
+                "missing cross-origin marker; {:?}",
+                model.frames
             );
-            assert!(items(&model.body).iter().any(|item| matches!(item, tabref_core::contract::Item::Text { text, .. } if text.contains("Outer marker"))));
+            let model_items = items(&model.body);
+            let budget_marker = model_items.iter().any(|item| matches!(item, Item::Control(control) if control.name == "Budget frame marker"));
+            if page.legacy {
+                assert!(model.truncated.is_none(), "{:?}", model.truncated);
+                assert!(
+                    model
+                        .frames
+                        .skipped
+                        .iter()
+                        .any(|frame| frame.url == "about:srcdoc"
+                            && frame.reason == FrameSkipReason::TimedOut),
+                    "expected srcdoc TimedOut; {:?}",
+                    model.frames
+                );
+            } else {
+                assert!(budget_marker, "missing budget frame marker");
+                let srcdoc = page.frame_id("about:srcdoc");
+                assert!(
+                    model.truncated.as_ref().is_some_and(|truncation| truncation
+                        .frames
+                        .iter()
+                        .any(|frame| frame.frame == srcdoc || frame.frame == "about:srcdoc")),
+                    "expected truncation for srcdoc {srcdoc}; {:?}",
+                    model.truncated
+                );
+            }
+            assert!(model_items.iter().any(
+                |item| matches!(item, Item::Text { text, .. } if text.contains("Outer marker"))
+            ));
         },
     );
 }
