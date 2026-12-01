@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
+use tabref_cdp::{PageSession, current_loader};
 use tabref_core::{
     AppError, Deadline,
     contract::{Action, Engine, NodeId, PageModel, Refusal, RefusalCode, ScrollTo, TabId, Target},
@@ -12,7 +13,10 @@ use super::super::legacy::{
     refusal_details::{BlockDetails, set_block_candidates},
     scroll::labeled_blocks,
 };
-use super::super::{LegacyEngine, shared::refusals::refusal};
+use super::super::{
+    LegacyEngine,
+    shared::refusals::{refusal, with_fresh_marker},
+};
 use super::MirrorEngine;
 
 fn mirror_refusal(error: Refusal) -> Refusal {
@@ -23,6 +27,81 @@ fn mirror_refusal(error: Refusal) -> Refusal {
 }
 
 impl MirrorEngine {
+    pub(super) fn token(
+        &mut self,
+        tab: &TabId,
+        id: NodeId,
+        deadline: Deadline,
+    ) -> Result<(PageSession, ElementToken), AppError> {
+        self.ids.check_id(tab, id).map_err(|code| {
+            let error =
+                AppError::stale_ref("{ref}").with_details(serde_json::json!({"kind": code}));
+            if code == RefusalCode::CdpNodeGone {
+                with_fresh_marker(error)
+            } else {
+                error
+            }
+        })?;
+        let frame = self
+            .tabs
+            .get_mut(tab)
+            .and_then(|tab| {
+                tab.frames.values_mut().find_map(|frame| {
+                    let source = (
+                        frame.projection.native_backend(id),
+                        frame.projection.origin(id),
+                    );
+                    (source.0.is_some() || source.1.is_some()).then_some((source, frame))
+                })
+            })
+            .ok_or_else(super::super::shared::refusals::target_kind)?;
+        self.connection
+            .with_tab(tab, |conn, page, mirror, _| {
+                let ((native, dom), frame) = frame;
+                let target = if page.session_id == frame.world.session_id {
+                    page.clone()
+                } else {
+                    let listed = tabref_cdp::list_frames(
+                        conn,
+                        &PageSession {
+                            target_id: frame.world.frame_id.clone(),
+                            session_id: frame.world.session_id.clone(),
+                        },
+                        deadline,
+                    )?;
+                    PageSession {
+                        target_id: listed.first().map_or_else(
+                            || frame.world.frame_id.clone(),
+                            |root| root.frame_id.clone(),
+                        ),
+                        session_id: frame.world.session_id.clone(),
+                    }
+                };
+                let loader_id = current_loader(conn, &target, &frame.world.frame_id, deadline)?
+                    .ok_or_else(|| with_fresh_marker(AppError::stale_ref("{ref}")))?;
+                let backend_node_id = match dom {
+                    Some(dom) => frame
+                        .ax
+                        .backend((conn, mirror, &frame.world), dom, deadline)?,
+                    None => native,
+                }
+                .ok_or_else(|| {
+                    with_fresh_marker(
+                        AppError::stale_ref("{ref}")
+                            .with_details(serde_json::json!({"kind":"cdp_node_gone"})),
+                    )
+                })?;
+                let token = ElementToken {
+                    target_id: target.target_id.clone(),
+                    frame_id: frame.world.frame_id.clone(),
+                    loader_id,
+                    backend_node_id,
+                };
+                Ok((target, token))
+            })
+            .ok_or_else(|| with_fresh_marker(AppError::stale_ref("{ref}")))?
+    }
+
     #[allow(clippy::result_large_err)]
     pub(super) fn action_resolver(
         &mut self,
@@ -130,6 +209,9 @@ impl MirrorEngine {
             .get(tab)
             .and_then(|state| state.frames.get(&token.frame_id))
             .ok_or_else(|| AppError::stale_ref("{ref}"))?;
+        if let Some(id) = frame.projection.native_id(token.backend_node_id) {
+            return Ok(id);
+        }
         let dom = self
             .connection
             .with_tab(tab, |conn, _, mirror, _| {
@@ -147,6 +229,9 @@ impl MirrorEngine {
 
     pub(super) fn cached_control_id(&self, tab: &TabId, token: &ElementToken) -> Option<NodeId> {
         let frame = self.tabs.get(tab)?.frames.get(&token.frame_id)?;
+        if let Some(id) = frame.projection.native_id(token.backend_node_id) {
+            return Some(id);
+        }
         let dom = frame.ax.dom_for_backend(token.backend_node_id)?;
         frame.projection.control_id(dom)
     }

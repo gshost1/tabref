@@ -1,11 +1,8 @@
-use tabref_cdp::{PageSession, current_loader};
 use tabref_core::{AppError, contract::*};
-
-use crate::ElementToken;
 
 use super::super::{
     LegacyEngine,
-    shared::refusals::{refusal, uncertain, with_fresh_marker},
+    shared::refusals::{refusal, uncertain},
 };
 use super::MirrorEngine;
 
@@ -21,74 +18,6 @@ impl MirrorEngine {
             legacy.set_current_tab(tab.clone());
         }
         legacy
-    }
-
-    pub(super) fn token(
-        &mut self,
-        tab: &TabId,
-        id: NodeId,
-        deadline: Deadline,
-    ) -> Result<(PageSession, ElementToken), AppError> {
-        self.ids.check_id(tab, id).map_err(|code| {
-            let error =
-                AppError::stale_ref("{ref}").with_details(serde_json::json!({"kind": code}));
-            if code == RefusalCode::CdpNodeGone {
-                with_fresh_marker(error)
-            } else {
-                error
-            }
-        })?;
-        let frame = self
-            .tabs
-            .get_mut(tab)
-            .and_then(|tab| {
-                tab.frames
-                    .values_mut()
-                    .find_map(|frame| Some((frame.projection.origin(id)?, frame)))
-            })
-            .ok_or_else(super::super::shared::refusals::target_kind)?;
-        self.connection
-            .with_tab(tab, |conn, page, mirror, _| {
-                let (dom, frame) = frame;
-                let target = if page.session_id == frame.world.session_id {
-                    page.clone()
-                } else {
-                    let listed = tabref_cdp::list_frames(
-                        conn,
-                        &PageSession {
-                            target_id: frame.world.frame_id.clone(),
-                            session_id: frame.world.session_id.clone(),
-                        },
-                        deadline,
-                    )?;
-                    PageSession {
-                        target_id: listed.first().map_or_else(
-                            || frame.world.frame_id.clone(),
-                            |root| root.frame_id.clone(),
-                        ),
-                        session_id: frame.world.session_id.clone(),
-                    }
-                };
-                let loader_id = current_loader(conn, &target, &frame.world.frame_id, deadline)?
-                    .ok_or_else(|| with_fresh_marker(AppError::stale_ref("{ref}")))?;
-                let backend_node_id = frame
-                    .ax
-                    .backend((conn, mirror, &frame.world), dom, deadline)?
-                    .ok_or_else(|| {
-                        with_fresh_marker(
-                            AppError::stale_ref("{ref}")
-                                .with_details(serde_json::json!({"kind":"cdp_node_gone"})),
-                        )
-                    })?;
-                let token = ElementToken {
-                    target_id: target.target_id.clone(),
-                    frame_id: frame.world.frame_id.clone(),
-                    loader_id,
-                    backend_node_id,
-                };
-                Ok((target, token))
-            })
-            .ok_or_else(|| with_fresh_marker(AppError::stale_ref("{ref}")))?
     }
 }
 

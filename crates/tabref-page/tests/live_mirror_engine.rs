@@ -7,6 +7,8 @@ mod desk;
 mod element_kind;
 #[path = "live_mirror_engine/fixtures.rs"]
 mod fixtures;
+#[path = "live_mirror_engine/native_inputs.rs"]
+mod native_inputs;
 #[path = "live_mirror_engine/password.rs"]
 mod password;
 #[path = "live_mirror_engine/resolution.rs"]

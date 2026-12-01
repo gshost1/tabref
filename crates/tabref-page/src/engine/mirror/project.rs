@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use tabref_core::{
     AppError,
-    contract::{Block, BlockKind, Control, Item, NodeId, RefNode, TabId},
+    contract::{Block, BlockKind, Control, Item, NodeId, TabId},
 };
 
 use crate::mirror::{Facts, Node, NodeId as DomId, NodeKind};
@@ -17,6 +17,10 @@ use super::{
     replay::{FrameDom, Impact},
 };
 
+#[path = "project_refs.rs"]
+mod refs;
+pub(super) use refs::RefEntry;
+
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 enum Kind {
     Block,
@@ -29,6 +33,7 @@ enum Kind {
 pub(super) struct Projection {
     ids: HashMap<(DomId, Kind), NodeId>,
     origins: HashMap<NodeId, DomId>,
+    native_ids: HashMap<i64, NodeId>,
     fragments: HashMap<DomId, Fragment>,
 }
 
@@ -37,8 +42,6 @@ pub(super) struct Fragment {
     pub items: Vec<Item>,
     pub dialogs: Vec<Item>,
 }
-
-pub(super) type RefEntry = (DomId, Option<RefNode>);
 
 pub(super) struct Input<'a> {
     pub tab: &'a TabId,
@@ -89,58 +92,6 @@ impl Projection {
         ids: &mut MirrorModelStore,
     ) -> Result<Fragment, AppError> {
         self.children(input.dom.roots.iter().copied(), input, ids, 0)
-    }
-
-    pub fn refs(
-        &mut self,
-        input: &Input<'_>,
-        ids: &mut MirrorModelStore,
-    ) -> Result<Vec<RefEntry>, AppError> {
-        let known: HashSet<_> = input.ax.order.iter().copied().collect();
-        let retained = |id| {
-            input.ax.controls.contains_key(&id)
-                || input
-                    .dom
-                    .nodes
-                    .get(&id)
-                    .is_some_and(|node| matches!(node.tag.as_deref(), Some("iframe" | "frame")))
-        };
-        let mut added_after = HashMap::<_, Vec<_>>::new();
-        let mut stack: Vec<_> = input.dom.roots.iter().rev().copied().collect();
-        let mut preceding = None;
-        while let Some(id) = stack.pop() {
-            let Some(node) = input.dom.nodes.get(&id) else {
-                continue;
-            };
-            stack.extend(flat_children(node).into_iter().rev());
-            if retained(id) {
-                if known.contains(&id) {
-                    preceding = Some(id);
-                } else {
-                    added_after.entry(preceding).or_default().push(id);
-                }
-            }
-        }
-        let mut order = added_after.remove(&None).unwrap_or_default();
-        for id in input.ax.order.iter().copied().filter(|&id| retained(id)) {
-            order.push(id);
-            order.extend(added_after.remove(&Some(id)).into_iter().flatten());
-        }
-        order
-            .into_iter()
-            .map(|dom| {
-                let node = if let Some(ax) = input.ax.controls.get(&dom) {
-                    Some(RefNode {
-                        id: self.id(dom, Kind::Control, input, ids)?,
-                        role: ax.role.clone(),
-                        name: ax.name.clone().filter(|name| !name.is_empty()),
-                    })
-                } else {
-                    None
-                };
-                Ok((dom, node))
-            })
-            .collect()
     }
 
     pub fn origin(&self, id: NodeId) -> Option<DomId> {

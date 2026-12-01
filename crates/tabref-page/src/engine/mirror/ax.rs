@@ -16,11 +16,15 @@ use crate::tree::{
 
 use super::replay::{FrameDom, Impact};
 
+#[path = "native_ax.rs"]
+mod native;
+
 #[derive(Clone, Default)]
 pub(super) struct AxCache {
     pub controls: HashMap<NodeId, AxControl>,
     pub modal: bool,
     pub order: Vec<NodeId>,
+    pub native: HashMap<NodeId, Vec<(i64, AxControl)>>,
     backends: HashMap<NodeId, i64>,
 }
 
@@ -52,13 +56,7 @@ impl AxCache {
         dom: &FrameDom,
         deadline: Deadline,
     ) -> Result<Self, AppError> {
-        let id = conn.send_raw(
-            "Accessibility.getFullAXTree",
-            json!({"frameId": world.frame_id}),
-            Some(&world.session_id),
-            deadline,
-        )?;
-        let nodes = parse_nodes(conn.reply(id, deadline)?)?;
+        let nodes = full_tree(conn, world, deadline)?;
         let mut cache = Self::default();
         for node in preorder(&nodes) {
             let Some(backend) = node.backend_dom_node_id else {
@@ -89,6 +87,8 @@ impl AxCache {
                 cache.backends.insert(id, backend);
             }
         }
+        let hosts = cache.order.clone();
+        cache.refresh_native((conn, world, deadline), dom, &hosts, Some(&nodes))?;
         Ok(cache)
     }
 
@@ -109,6 +109,7 @@ impl AxCache {
         for id in &impact.removed {
             self.controls.remove(id);
             self.backends.remove(id);
+            self.native.remove(id);
         }
         self.order.retain(|id| !impact.removed.contains(id));
         AxWork {
@@ -178,7 +179,7 @@ impl AxCache {
             }
             work.pending.drain(..wave.len());
         }
-        Ok(())
+        self.refresh_native((conn, world, deadline), dom, &work.dirty, None)
     }
 
     pub fn backend(
@@ -269,6 +270,20 @@ impl AxWork {
     pub fn dirty(&self) -> &[NodeId] {
         &self.dirty
     }
+}
+
+fn full_tree(
+    conn: &mut CdpConnection,
+    world: &FrameWorld,
+    deadline: Deadline,
+) -> Result<Vec<CdpAxNode>, AppError> {
+    let id = conn.send_raw(
+        "Accessibility.getFullAXTree",
+        json!({"frameId": world.frame_id}),
+        Some(&world.session_id),
+        deadline,
+    )?;
+    parse_nodes(conn.reply(id, deadline)?)
 }
 
 fn preorder(nodes: &[CdpAxNode]) -> Vec<&CdpAxNode> {
