@@ -236,7 +236,10 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
   `events` = events stamped in [dispatch start, settle end]; a `Target::Id` this engine instance issued
   and then saw removed = `cdp_node_gone`; one it never issued (another instance, a restart) = `stale_ref`.
   Both are refusals before any input.
-- Real input stays CDP `Input.*`. The in-page script only observes; it never clicks.
+- Real input stays CDP `Input.*`. The in-page script only observes; it never clicks. One exception,
+  for both engines: `Select` sets the option in the page and fires one synthetic `input` and one
+  `change`, as 0.2 does. CDP has no trusted choose-option input, and stepping with arrow keys fires
+  `change` once per step (jump menus navigate to the wrong option; dependent selects refetch N times).
 - `tabref-page` gets a cargo feature `fault-inject` with points `after_dispatch:{close_tab, detach,
   navigate, drop_socket}` read from `TABREF_FAULT`, so the never-NotDelivered rule is testable.
 
@@ -358,7 +361,8 @@ outside your area: ask the orchestrator; do not make it.
    (§5); Select fires 0.2's synthetic input/change events (§5); settle keeps 0.2.1's constants, ignores
    `EngineConfig.settle`, and reports only what 0.2 knew (`Quiet`, or `Capped` at 0.2's cap; never
    `Busy`) (§7); console and request events are empty (§8); no per-frame node budget (§3); `Scroll` uses 0.2's
-   page-script scroll, not a trusted wheel event (§5). 0.2's "still rendering" maps to
+   page-script scroll, not a trusted wheel event (§5); there are no fault-inject points, so the
+   fault rows (C14) apply to MirrorEngine only and legacy rows say so explicitly. 0.2's "still rendering" maps to
    `near_empty: true`, never to `Busy`.
    4b. **Prototype go/no-go** (George, 2026-11-30), `bench/mirror/gonogo.py`, free, local, laptop
    [G-F13]: on 3 dev pages, (a) `see` right after a page change (legacy can't serve it from its
