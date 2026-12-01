@@ -370,8 +370,8 @@ def mirror(path):
 
     lines = ["## Mirror go/no-go", "", f"Process spawn floor: {fmt(data['spawn_floor_ms'], 3)} ms", ""]
     header = [
-        "| Page | Legacy median ms | Mirror median ms | Ratio | Tokens v0.2.1 | Tokens legacy | Tokens mirror | Misses | (a) | (b) | (c1) | (c2) |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|",
+        "| Page | a_changed legacy / mirror ms | Ratio | a_unchanged legacy / mirror ms | Ratio | Tokens v0.2.1 | Tokens legacy | Tokens mirror | Misses | a_changed | (b) | (c1) | (c2) |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|",
     ]
     for diagnostic in (False, True):
         rows = [row for row in data["rows"] if row["diagnostic"] == diagnostic]
@@ -382,10 +382,20 @@ def mirror(path):
         lines += header
         for row in rows:
             cells = [row["page"]]
-            cells += [fmt(row[key], 3) for key in ("legacy_median_ms", "mirror_median_ms", "ratio")]
+            for mode in ("a_changed", "a_unchanged"):
+                stats = row.get(mode)
+                if stats is None and mode == "a_unchanged" and "ratio" in row:
+                    cells += [f"{fmt(row['legacy_median_ms'], 3)} / {fmt(row['mirror_median_ms'], 3)}",
+                              fmt(row["ratio"], 3)]
+                elif stats is None:
+                    cells += ["—", "—"]
+                else:
+                    cells += [" / ".join(fmt(stats[name]["median_ms"], 3) for name in ("legacy", "mirror")),
+                              fmt(stats["ratio"], 3)]
             cells += [fmt(row[key], 2) for key in ("tokens_v0_2_1", "tokens_legacy", "tokens_mirror")]
             cells.append(str(len(row["misses"])))
-            cells += [row["verdict"][gate] for gate in ("a", "b", "c1", "c2")]
+            cells.append(row["verdict"].get("a_changed", "not measured"))
+            cells += [row["verdict"][gate] for gate in ("b", "c1", "c2")]
             lines.append("| " + " | ".join(cells) + " |")
     return lines
 

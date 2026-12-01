@@ -34,6 +34,16 @@ WARMUPS = 3
 SAMPLES = 15
 TAG_COMMIT = "3cb74a64fa9fcbd494cec3ce940738938fa08634"
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+MUTATE = """(() => {
+  let marker = document.getElementById('gonogo-sample');
+  if (!marker) {
+    marker = document.createElement('p');
+    marker.id = 'gonogo-sample';
+    (document.querySelector('main') || document.body).prepend(marker);
+  }
+  marker.textContent = marker.textContent === 'Sample A' ? 'Sample B' : 'Sample A';
+  return marker.textContent;
+})()"""
 
 
 def action(step, expect=None):
@@ -257,12 +267,12 @@ def save_records(record, destination):
 @dataclass
 class Arm:
     views: dict
-    median_ms: float | None
     tokens: float
     verification: int | None
 
 
-def run_arm(binary, root, origin, page, name, engine, *, measure=False, verify=False, records=None, baseline=False):
+@contextlib.contextmanager
+def run_arm(binary, root, origin, page, name, engine, *, verify=False, records=None, baseline=False):
     route, steps = PAGES[page]
     temp = root / f"{page.replace('/', '-')}-{name}"
     record = temp / "record" if records is not None else None
@@ -285,11 +295,6 @@ def run_arm(binary, root, origin, page, name, engine, *, measure=False, verify=F
 
         view("open", run("open", "--launch", "--profile", str(temp / "profile"), origin + route), 0)
         view("initial snap", run(snap), 1)
-        median = None
-        if measure:
-            for _ in range(WARMUPS):
-                command(binary, (snap,), env)
-            median = statistics.median(command(binary, (snap,), env)[2] for _ in range(SAMPLES))
         for index, (args, expect) in enumerate(steps, 2):
             run(*args)
             snapshot = run(snap)
@@ -298,21 +303,46 @@ def run_arm(binary, root, origin, page, name, engine, *, measure=False, verify=F
                 raise ValueError(f"{page} {label}: expected {expect!r} in snap\n{snapshot}")
             view(label, snapshot, index)
         verification = read_mirror_verify(outputs, record) if verify else None
-    return Arm(views, median, sum(len(out) + len(err) for out, err in outputs) / 4, verification)
+        yield Arm(views, sum(len(out) + len(err) for out, err in outputs) / 4, verification), env
 
 
-def row(page, legacy, mirror, baseline, verifier, smoke):
+def sample_stats(samples):
+    q1, _, q3 = statistics.quantiles(samples, method="inclusive")
+    return {"median_ms": statistics.median(samples), "iqr_ms": q3 - q1, "samples_ms": samples}
+
+
+def measure_views(binary, legacy_env, mirror_env):
+    timings = {}
+    for mode in ("a_unchanged", "a_changed"):
+        arms = (("legacy", legacy_env), ("mirror", mirror_env))
+        samples = {name: [] for name, _ in arms}
+        for index in range(WARMUPS + SAMPLES):
+            for name, env in (arms if index % 2 == 0 else reversed(arms)):
+                if mode == "a_changed":
+                    command(binary, ("js", MUTATE), env)
+                elapsed = command(binary, ("see",), env)[2]
+                if index >= WARMUPS:
+                    samples[name].append(elapsed)
+        stats = {name: sample_stats(values) for name, values in samples.items()}
+        stats["ratio"] = stats["legacy"]["median_ms"] / stats["mirror"]["median_ms"]
+        timings[mode] = stats
+    return timings
+
+
+def row(page, legacy, mirror, baseline, verifier, smoke, timings=None):
     diagnostic = page == "ticker"
     misses = view_misses(legacy.views, mirror.views)
-    ratio = legacy.median_ms / mirror.median_ms if legacy.median_ms is not None else None
+    timings = timings or {}
+    changed = timings.get("a_changed")
+    ratio = changed["ratio"] if changed else None
     return {
-        "page": page, "diagnostic": diagnostic, "legacy_median_ms": legacy.median_ms,
-        "mirror_median_ms": None if smoke else mirror.median_ms, "ratio": ratio,
+        "page": page, "diagnostic": diagnostic,
+        "a_changed": changed, "a_unchanged": timings.get("a_unchanged"),
         "tokens_v0_2_1": None if baseline is None else baseline.tokens,
         "tokens_legacy": legacy.tokens, "tokens_mirror": None if smoke else mirror.tokens,
         "misses": misses, "verify_misses": verifier,
         "verdict": {
-            "a": "not measured" if ratio is None else ("pass" if ratio >= 5 else "fail"),
+            "a_changed": "not measured" if ratio is None else ("pass" if ratio >= 5 else "fail"),
             "b": "not measured" if diagnostic or baseline is None else (
                 "pass" if mirror.tokens <= baseline.tokens else "fail"
             ),
@@ -346,21 +376,30 @@ def main():
         root = Path(temp)
         for page in pages:
             measure = not args.smoke and page != "ticker"
-            legacy = run_arm(binary, root, origin, page, "legacy", "legacy", measure=measure, records=records)
-            if measure:
-                target = legacy.median_ms / 5
-                note = "below" if target < floor else "at or above"
-                print(f"{page}: legacy snap median {legacy.median_ms:.3f} ms; "
-                      f"5x requires <= {target:.3f} ms ({note} spawn floor)", flush=True)
-            if args.smoke:
-                result = row(page, legacy, legacy, None, None, True)
-            else:
-                mirror = run_arm(binary, root, origin, page, "mirror", args.mirror_engine,
-                                 measure=measure, records=records)
-                old = run_arm(baseline, root, origin, page, "v0.2.1", "legacy", baseline=True)
-                verified = run_arm(binary, root, origin, page, "verify", args.mirror_engine,
-                                   verify=True, records=records)
-                result = row(page, legacy, mirror, old, verified.verification, False)
+            with contextlib.ExitStack() as stack:
+                def arm(name, engine, **kwargs):
+                    return stack.enter_context(run_arm(
+                        binary, root, origin, page, name, engine, records=records, **kwargs
+                    ))
+
+                legacy, legacy_env = arm("legacy", "legacy")
+                if args.smoke:
+                    result = row(page, legacy, legacy, None, None, True)
+                else:
+                    mirror, mirror_env = arm("mirror", args.mirror_engine)
+                    timings = measure_views(binary, legacy_env, mirror_env) if measure else None
+                    if timings:
+                        median = timings["a_changed"]["legacy"]["median_ms"]
+                        target = median / 5
+                        note = "below" if target < floor else "at or above"
+                        print(f"{page}: legacy changed snap median {median:.3f} ms; "
+                              f"5x requires <= {target:.3f} ms ({note} spawn floor)", flush=True)
+                    with run_arm(baseline, root, origin, page, "v0.2.1", "legacy", baseline=True) as (old, _):
+                        pass
+                    with run_arm(binary, root, origin, page, "verify", args.mirror_engine,
+                                 verify=True, records=records) as (verified, _):
+                        pass
+                    result = row(page, legacy, mirror, old, verified.verification, False, timings)
             rows.append(result)
             for miss in result["misses"]:
                 print(f"{page} {miss['step']}\n" + "\n".join(miss["diff"]), flush=True)

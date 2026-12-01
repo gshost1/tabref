@@ -26,15 +26,20 @@ class GoNoGoTest(unittest.TestCase):
         self.assertEqual(misses[0]["diff"][-2:], ["-Before", "+After"])
 
     def test_gate_thresholds_and_unmeasured_verifier(self):
-        legacy = gonogo.Arm({"open": "Same"}, 10, 12, None)
-        mirror = gonogo.Arm({"open": "Same"}, 2, 10, None)
-        baseline = gonogo.Arm({}, None, 10, None)
-        result = gonogo.row("desk", legacy, mirror, baseline, None, False)
-        self.assertEqual(result["verdict"], {"a": "pass", "b": "pass", "c1": "pass", "c2": "not measured"})
-        mirror.median_ms = 2.01
+        legacy = gonogo.Arm({"open": "Same"}, 12, None)
+        mirror = gonogo.Arm({"open": "Same"}, 10, None)
+        baseline = gonogo.Arm({}, 10, None)
+        timings = {"a_changed": {"ratio": 5}, "a_unchanged": {"ratio": 1}}
+        result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings)
+        self.assertEqual(result["verdict"], {"a_changed": "pass", "b": "pass", "c1": "pass", "c2": "not measured"})
+        timings["a_changed"]["ratio"] = 4.99
         mirror.tokens = 10.25
-        result = gonogo.row("desk", legacy, mirror, baseline, None, False)
-        self.assertEqual(result["verdict"], {"a": "fail", "b": "fail", "c1": "pass", "c2": "not measured"})
+        result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings)
+        self.assertEqual(result["verdict"], {"a_changed": "fail", "b": "fail", "c1": "pass", "c2": "not measured"})
+
+    def test_sample_stats(self):
+        samples = list(range(1, 16))
+        self.assertEqual(gonogo.sample_stats(samples), {"median_ms": 8, "iqr_ms": 7, "samples_ms": samples})
 
 
 if __name__ == "__main__":
