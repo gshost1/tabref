@@ -84,6 +84,29 @@ macro_rules! fault_test {
 }
 
 #[cfg(feature = "fault-inject")]
+#[test]
+fn fault_child_must_print_exactly_one_passing_row() {
+    use super::observations::one_passing_test;
+    let row = "actions::c14_detach_after_dispatch_is_uncertain";
+    let result = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 31 filtered out";
+    let pass = format!("\nrunning 1 test\ntest {row} ... ok\n\n{result}; finished in 0.58s\n\n");
+    assert!(one_passing_test(row, &pass));
+    let ignored = pass.replace("... ok", "... ignored").replace(
+        "1 passed; 0 failed; 0 ignored",
+        "0 passed; 0 failed; 1 ignored",
+    );
+    let broken_count = pass.replace("31 filtered out", "x filtered out");
+    for stdout in [
+        format!("noise\n{pass}"),
+        format!("{pass}noise\n"),
+        ignored,
+        broken_count,
+    ] {
+        assert!(!one_passing_test(row, &stdout), "{stdout:?}");
+    }
+}
+
+#[cfg(feature = "fault-inject")]
 fault_test!(c14_close_tab_after_dispatch_is_uncertain, "close_tab");
 #[cfg(feature = "fault-inject")]
 fault_test!(c14_detach_after_dispatch_is_uncertain, "detach");
