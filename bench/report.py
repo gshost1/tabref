@@ -385,8 +385,8 @@ def mirror(path):
     )
     lines = ["## Mirror go/no-go", "", provenance, f"Process spawn floor: {fmt(data['spawn_floor_ms'], 3)} ms", ""]
     header = [
-        "| Page | a_changed legacy / mirror ms | Ratio | a_unchanged legacy / mirror ms | Ratio | Tokens v0.2.1 | Tokens legacy | Tokens mirror | Misses | a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra (of missed) | Verify shadow gaps | Verify unchecked | Nodes after open / timed page | Engine check |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|---:|---:|---|",
+        "| Page | a_changed legacy / mirror ms | Ratio | a_unchanged legacy / mirror ms | Ratio | Tokens as designed v0.2.1 / legacy / mirror | Tokens look after every action v0.2.1 / legacy / mirror (diagnostic) | Misses | a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra (of missed) | Verify shadow gaps | Verify unchecked | Nodes after open / timed page | Engine check |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for diagnostic in (False, True):
         rows = [row for row in data["rows"] if row["diagnostic"] == diagnostic]
@@ -407,7 +407,19 @@ def mirror(path):
                 else:
                     cells += [" / ".join(fmt(stats[name]["median_ms"], 3) for name in ("legacy", "mirror")),
                               fmt(stats["ratio"], 3)]
-            cells += [fmt(row[key], 2) for key in ("tokens_v0_2_1", "tokens_legacy", "tokens_mirror")]
+            readings = row.get("tokens") or {
+                # Runs before the two readings counted a look after every action only.
+                "look_after_every_action": {"v0.2.1": row.get("tokens_v0_2_1"), "legacy": row.get("tokens_legacy"),
+                                            "mirror": row.get("tokens_mirror")},
+            }
+            for reading in ("as_designed", "look_after_every_action"):
+                values = readings.get(reading)
+                cell = "—" if values is None else " / ".join(
+                    fmt(values.get(name), 2) for name in ("v0.2.1", "legacy", "mirror"))
+                verdict = row["verdict"].get("b_look_after_every_action")
+                if reading == "look_after_every_action" and values is not None and verdict:
+                    cell += f" ({verdict})"
+                cells.append(cell)
             cells.append(str(len(row["misses"])))
             cells.append(row["verdict"].get("a_changed", "not measured"))
             cells += [row["verdict"][gate] for gate in ("b", "c1")]

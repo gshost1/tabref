@@ -44,13 +44,22 @@ class GoNoGoTest(unittest.TestCase):
         baseline = gonogo.Arm({}, 10)
         timings = {"a_changed": {"ratio": 5}, "a_unchanged": {"ratio": 1}}
         result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings)
-        self.assertEqual(result["verdict"], {"a_changed": "pass", "b": "pass", "c1": "pass", "c2": "not measured",
-                                             "engine": "pass"})
+        self.assertEqual(result["verdict"], {"a_changed": "pass", "b": "pass", "b_look_after_every_action": "pass",
+                                             "c1": "pass", "c2": "not measured", "engine": "pass"})
         timings["a_changed"]["ratio"] = 4.99
         mirror.tokens = 10.25
         result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings)
-        self.assertEqual(result["verdict"], {"a_changed": "fail", "b": "fail", "c1": "pass", "c2": "not measured",
-                                             "engine": "pass"})
+        self.assertEqual(result["verdict"], {"a_changed": "fail", "b": "fail", "b_look_after_every_action": "fail",
+                                             "c1": "pass", "c2": "not measured", "engine": "pass"})
+        mirror.designed_tokens = 7
+        result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings)
+        self.assertEqual((result["verdict"]["b"], result["verdict"]["b_look_after_every_action"]), ("pass", "fail"))
+        self.assertEqual(result["tokens"], {
+            "as_designed": {"legacy": 12, "mirror": 7, "v0.2.1": 10},
+            "look_after_every_action": {"legacy": 12, "mirror": 10.25, "v0.2.1": 10},
+        })
+        baseline.designed_tokens = 6
+        self.assertEqual(gonogo.row("desk", legacy, mirror, baseline, None, False, timings)["verdict"]["b"], "fail")
 
     def test_sample_stats(self):
         samples = list(range(1, 16))
@@ -80,15 +89,26 @@ class GoNoGoTest(unittest.TestCase):
         self.assertEqual(row["misses"], misses)
 
     def test_settle_tokens_excluded_from_script_tokens(self):
-        with (
-            patch.object(gonogo.HTTP, "open"),
-            patch.object(gonogo, "browser", return_value=nullcontext({})),
-            patch.object(gonogo, "daemon_status", return_value=("legacy", 9)),
-            patch.object(gonogo, "command", return_value=("1234", "5678", 1, 0)),
-            gonogo.run_arm("bin", Path("/"), "http://127.0.0.1", "desk", "mirror", "legacy") as (arm, _),
-        ):
-            self.assertEqual(arm.tokens, 28)
-            self.assertEqual(arm.settle_tokens, 8)
+        for baseline in (False, True):
+            with (
+                patch.object(gonogo.HTTP, "open"),
+                patch.object(gonogo, "browser", return_value=nullcontext({})),
+                patch.object(gonogo, "daemon_status", return_value=("legacy", 9)),
+                patch.object(gonogo, "command", return_value=(
+                    "1234 Public reply Update sent. Status: Solved. Ticket status confirmation", "5678", 1, 0,
+                )),
+                gonogo.run_arm("bin", Path("/"), "http://127.0.0.1", "desk", "mirror", "legacy",
+                               baseline=baseline) as (arm, _),
+            ):
+                per_call = len("1234 Public reply Update sent. Status: Solved. Ticket status confirmation5678") / 4
+                self.assertEqual(arm.tokens, 14 * per_call)
+                self.assertEqual(arm.settle_tokens, 4 * per_call)
+                if baseline:
+                    self.assertEqual((arm.tokens_as_designed, arm.designed_skips), (arm.tokens, ()))
+                else:
+                    # desk: the views after its four `do` steps are carried by the 0.3 action replies.
+                    self.assertEqual(arm.tokens_as_designed, 10 * per_call)
+                    self.assertEqual([label.split(":")[0] for label in arm.designed_skips], ["2", "3", "4", "6"])
 
     def test_runtime_path_over_budget_is_refused(self):
         with self.assertRaisesRegex(ValueError, "set a shorter TMPDIR"):
@@ -119,6 +139,19 @@ class GoNoGoTest(unittest.TestCase):
                 self.assertEqual(env["TABREF_MIRROR_VERIFY"], str(root / "mirror" / "verify.jsonl"))
             with gonogo.browser("bin", root / "legacy", "legacy", None, False, verify=False) as env:
                 self.assertNotIn("TABREF_MIRROR_VERIFY", env)
+                self.assertEqual(env["TABREF_CALLER"], gonogo.CALLER)
+
+    def test_candidate_arms_keep_one_caller_and_the_baseline_none(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"TABREF_CALLER": "inherited"}),
+            patch.object(gonogo, "command", return_value=('{"data":{"running":false}}', "", 1, 0)),
+        ):
+            root = Path(directory)
+            with gonogo.browser("bin", root / "mirror", "mirror", None, False) as env:
+                self.assertEqual(env["TABREF_CALLER"], "gonogo-agent")
+            with gonogo.browser("bin", root / "v0.2.1", "legacy", None, True) as env:
+                self.assertNotIn("TABREF_CALLER", env)
 
     def test_verifier_totals_and_c2(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -195,6 +228,25 @@ class GoNoGoTest(unittest.TestCase):
             )
             self.assertIn("Verify shadow gaps | Verify unchecked |", report)
             self.assertIn("| pass | 0 | 0 | 2 | 5 |", report)
+
+    def test_report_shows_both_token_readings(self):
+        legacy = gonogo.Arm({}, 12, designed_tokens=9)
+        mirror = gonogo.Arm({}, 11, designed_tokens=5)
+        baseline = gonogo.Arm({}, 10, format="0.2")
+        rows = [gonogo.row("desk", legacy, mirror, baseline, None, False)]
+        old = {**rows[0], "tokens_v0_2_1": 10, "tokens_legacy": 12, "tokens_mirror": 11}
+        del old["tokens"]
+        with tempfile.TemporaryDirectory() as directory:
+            for row, cells in ((rows[0], "| 10.00 / 9.00 / 5.00 | 10.00 / 12.00 / 11.00 (fail) |"),
+                               (old, "| — | 10.00 / 12.00 / 11.00 (fail) |")):
+                result_path = Path(directory) / "result.json"
+                result_path.write_text(json.dumps({"rows": [row], "spawn_floor_ms": None}), encoding="utf-8")
+                report = subprocess.check_output(
+                    [sys.executable, "-I", str(gonogo.BENCH / "report.py"), "mirror", str(result_path)], text=True,
+                )
+                self.assertIn("| Tokens as designed v0.2.1 / legacy / mirror | Tokens look after every action", report)
+                self.assertIn(cells, report)
+                self.assertIn("| pass | pass |", report)
 
     def test_verifier_rejects_malformed_lines(self):
         valid = '{"tab":"t1","version":1,"missed":[],"extra":[],"shadow_gaps":0}'
@@ -402,7 +454,7 @@ class GoNoGoTest(unittest.TestCase):
         result = gonogo.row("cms", legacy, mirror, mirror, None, False)
         self.assertEqual(result["verdict"]["engine"], "fail")
         self.assertEqual(result["engine_check"], legacy.engine_problems)
-        self.assertEqual(result["tokens_legacy"], 1)
+        self.assertEqual(result["tokens"]["look_after_every_action"]["legacy"], 1)
         timed = gonogo.Arm({}, 1, "mirror", engine_problems=["t"])
         result = gonogo.row("cms", mirror, mirror, mirror, None, False, timed=timed)
         self.assertEqual((result["verdict"]["engine"], result["engine_check"]), ("fail", ["t"]))

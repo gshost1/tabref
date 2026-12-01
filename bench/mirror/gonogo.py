@@ -39,6 +39,7 @@ SAMPLES = 15
 TAG_COMMIT = "3cb74a64fa9fcbd494cec3ce940738938fa08634"
 # Format 0.2 commands always run LegacyEngine; the candidate binary's arms use 0.3 so TABREF_ENGINE takes effect.
 FORMAT_ARGS = {"0.2": (), "0.3": ("--format", "0.3")}
+CALLER = "gonogo-agent"
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 MUTATE = """(() => {
   let marker = document.getElementById('gonogo-sample');
@@ -241,7 +242,7 @@ def command(binary, args, env=None, check=True):
 def browser(binary, temp, engine, record, baseline, *, verify=False):
     env = os.environ.copy()
     for name in ("TABREF_CDP", "TABREF_NO_DAEMON", "TABREF_REFS", "TABREF_MIRROR_VERIFY", "TABREF_ENGINE_RECORD",
-                 "TABREF_DAEMON", "TABREF_DAEMON_CDP", "TABREF_DAEMON_IDLE_MS"):
+                 "TABREF_DAEMON", "TABREF_DAEMON_CDP", "TABREF_DAEMON_IDLE_MS", "TABREF_CALLER"):
         env.pop(name, None)
     temp.mkdir()
     env.update(HOME=str(temp), TABREF_HOME=str(temp / "state"), TMPDIR=str(temp.parent),
@@ -256,6 +257,10 @@ def browser(binary, temp, engine, record, baseline, *, verify=False):
         env["TABREF_ENGINE_RECORD"] = str(record)
     if verify:
         env["TABREF_MIRROR_VERIFY"] = str(temp / "verify.jsonl")
+    if not baseline:
+        # command() starts each call in a new session, and 0.3 keys a caller's view on the session unless
+        # TABREF_CALLER is set: without it every 0.3 reply is a first look with a full view (contract §157).
+        env["TABREF_CALLER"] = CALLER
     try:
         yield env
     finally:
@@ -408,6 +413,14 @@ class Arm:
     format: str = "0.3"
     nodes: dict | None = None
     engine_problems: list = field(default_factory=list)
+    designed_tokens: float | None = None
+    designed_skips: tuple = ()
+
+    @property
+    def tokens_as_designed(self):
+        """Tokens when the agent uses the format as designed: 0.2 looks again after every action, 0.3 reads the
+        change in the action reply and looks only where the reply cannot carry it."""
+        return self.tokens if self.designed_tokens is None else self.designed_tokens
 
 
 def engine_problems(name, engine, verify_path, steps=()):
@@ -472,7 +485,8 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
     route, steps = PAGES[page]
     temp = root / f"{page.replace('/', '-')}-{name}"
     record = temp / "record" if records is not None else None
-    tokens = settle_tokens = 0
+    tokens = settle_tokens = designed_tokens = 0
+    designed_skips = []
     views = {}
     snap = "snap" if baseline else "see"
     form = "0.2" if baseline else "0.3"
@@ -484,8 +498,8 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
         verify_path = Path(env["TABREF_MIRROR_VERIFY"]) if "TABREF_MIRROR_VERIFY" in env else None
         verify_steps = []
 
-        def run(label, *args, settle=False):
-            nonlocal tokens, settle_tokens
+        def run(label, *args, settle=False, designed=True):
+            nonlocal tokens, settle_tokens, designed_tokens
             if verify_path is not None:
                 before = verify_line_count(verify_path)
             out, err, _, _ = command(binary, (*FORMAT_ARGS[form], *args), env)
@@ -498,6 +512,10 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
                 settle_tokens += cost
             else:
                 tokens += cost
+                if designed:
+                    designed_tokens += cost
+                else:
+                    designed_skips.append(label)
             return out
 
         def view(label, raw, index):
@@ -517,14 +535,16 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
                 time.sleep(pause)
             for wait_index, wait in enumerate(waits, 1):
                 run(f"{label} wait {wait_index}", *wait, settle=True)
-            snapshot = run(f"{label} view", snap)
+            # 0.3 carries a `do` step's change in its reply. A `js` reply carries no view, and a deliberately
+            # late change (pause) lands after the reply, so those steps still need a look.
+            snapshot = run(f"{label} view", snap, designed=baseline or args[0] != "do" or bool(pause))
             if (name == "legacy" or baseline) and expect is not None and expect not in snapshot:
                 raise ValueError(f"{page} {label}: expected {expect!r} in snap\n{snapshot}")
             view(label, snapshot, index)
         script_lines = verify_line_count(verify_path) if verify_path is not None else 0
         problems = engine_problems(f"{page} {name}", actual_engine, verify_path, verify_steps)
         arm = Arm(views, tokens, actual_engine, pid, settle_tokens, tuple(verify_steps), script_lines, form, nodes,
-                  problems)
+                  problems, designed_tokens, tuple(designed_skips))
         yield arm, env
         check_daemon(binary, env, engine, f"{page} {name}", arm, baseline=baseline)
 
@@ -571,6 +591,10 @@ def arms_line(result):
     return ", ".join(f"{name} {arm['engine']} engine in {arm['format']}" for name, arm in result["arms"].items())
 
 
+def tokens_line(reading):
+    return ", ".join(f"{name} {value:.2f}" for name, value in reading.items())
+
+
 def nodes_line(nodes):
     return f"{nodes['nodes']} nodes, {nodes['elements']} elements, {nodes['frames']} same-origin frames"
 
@@ -582,6 +606,14 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_mis
     timings = timings or {}
     changed = timings.get("a_changed")
     ratio = changed["ratio"] if changed else None
+    token_arms = {"legacy": legacy, "legacy_repeat" if smoke else "mirror": mirror,
+                  **({"v0.2.1": baseline} if baseline else {})}
+
+    def tokens_verdict(reading):
+        if diagnostic or baseline is None:
+            return "not measured"
+        return "pass" if reading(mirror) <= reading(baseline) else "fail"
+
     c2 = "not measured" if verifier is None else (
         "fail" if verifier.get("reason") or verifier["missed_total"] else "pass"
     )
@@ -596,8 +628,11 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_mis
         "nodes": legacy.nodes,
         "engine_check": [problem for arm in (legacy, mirror, timed) if arm for problem in arm.engine_problems],
         "a_changed": changed, "a_unchanged": timings.get("a_unchanged"),
-        "tokens_v0_2_1": None if baseline is None else baseline.tokens,
-        "tokens_legacy": legacy.tokens, "tokens_mirror": None if smoke else mirror.tokens,
+        "tokens": {
+            "as_designed": {name: arm.tokens_as_designed for name, arm in token_arms.items()},
+            "look_after_every_action": {name: arm.tokens for name, arm in token_arms.items()},
+        },
+        "as_designed_skipped_views": list(mirror.designed_skips),
         "settle_tokens": {
             "legacy": legacy.settle_tokens,
             "legacy_repeat" if smoke else "mirror": mirror.settle_tokens,
@@ -606,9 +641,8 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_mis
         "misses": misses, "verify": verifier,
         "verdict": {
             "a_changed": "not measured" if ratio is None else ("pass" if ratio >= 5 else "fail"),
-            "b": "not measured" if diagnostic or baseline is None else (
-                "pass" if mirror.tokens <= baseline.tokens else "fail"
-            ),
+            "b": tokens_verdict(lambda arm: arm.tokens_as_designed),
+            "b_look_after_every_action": tokens_verdict(lambda arm: arm.tokens),
             "c1": "fail" if misses else "pass",
             "c2": c2,
             "engine": "fail" if any(arm.engine_problems for arm in (legacy, mirror, timed) if arm) else "pass",
@@ -703,6 +737,10 @@ def main():
                     result = row(page, legacy, mirror, old, verifier, False, timings, timed_misses, timed)
             rows.append(result)
             print(f"{page}: arms {arms_line(result)}", flush=True)
+            readings = result["tokens"]
+            print(f"{page}: tokens as designed {tokens_line(readings['as_designed'])} (b {result['verdict']['b']}); "
+                  f"look after every action {tokens_line(readings['look_after_every_action'])} "
+                  f"(diagnostic {result['verdict']['b_look_after_every_action']})", flush=True)
             for problem in result["engine_check"]:
                 print(f"ENGINE CHECK FAILED {problem}", flush=True)
             for miss in result["misses"]:
