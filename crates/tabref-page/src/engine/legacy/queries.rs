@@ -9,7 +9,7 @@ use tabref_core::{AppError, ErrorCode};
 use super::id::hash;
 use super::model::model_control;
 use super::{LegacyEngine, default_deadline};
-use crate::{LoadWatch, PageInfo, SettleScope, settle_load};
+use crate::{LoadSettle, LoadWatch, PageInfo, SettleScope, settle_load};
 
 impl LegacyEngine<'_> {
     pub(super) fn search_page(
@@ -155,24 +155,58 @@ impl LegacyEngine<'_> {
             tab,
             url: info.url,
             title: info.title,
-            settle: Settle {
-                ms: millis(start.elapsed()),
-                end: if deadline.is_expired() {
-                    SettleEnd::Deadline
-                } else if !loaded {
-                    SettleEnd::Capped
-                } else if settled.is_some_and(|settled| settled.rendering) {
-                    SettleEnd::Busy
-                } else {
-                    SettleEnd::Quiet
-                },
-                near_empty: settled.is_some_and(|settled| settled.near_empty),
-            },
+            settle: open_settle(start.elapsed(), deadline.is_expired(), loaded, settled),
             events,
         })
     }
 }
 
+fn open_settle(
+    elapsed: Duration,
+    expired: bool,
+    loaded: bool,
+    settled: Option<LoadSettle>,
+) -> Settle {
+    Settle {
+        ms: millis(elapsed),
+        end: if expired {
+            SettleEnd::Deadline
+        } else if !loaded {
+            SettleEnd::Capped
+        } else {
+            SettleEnd::Quiet
+        },
+        near_empty: settled.is_some_and(|load| load.near_empty || load.still_rendering()),
+    }
+}
+
 pub(super) fn millis(duration: Duration) -> u32 {
     u32::try_from(duration.as_millis()).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn still_rendering_sets_near_empty_without_making_open_busy() {
+        let waited = Duration::from_millis(1_500);
+        let load = LoadSettle {
+            settled: false,
+            near_empty: true,
+            rendering: true,
+            navigated: false,
+            waited,
+        };
+        let settle = open_settle(waited, false, true, Some(load));
+        assert!(matches!(settle.end, SettleEnd::Quiet));
+        assert!(settle.near_empty);
+    }
+
+    #[test]
+    fn unfinished_navigation_at_the_load_cap_is_capped() {
+        let settle = open_settle(Duration::from_secs(1), false, false, None);
+        assert!(matches!(settle.end, SettleEnd::Capped));
+        assert!(!settle.near_empty);
+    }
 }
