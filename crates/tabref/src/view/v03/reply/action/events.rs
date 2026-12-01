@@ -17,13 +17,62 @@ pub(crate) struct DownloadDisplay {
     pub(crate) legacy_line: Option<String>,
 }
 
+enum EventLine {
+    Event(String, usize),
+    Overflow(&'static str, usize),
+}
+
+impl EventLine {
+    fn count(&self) -> usize {
+        match self {
+            Self::Event(_, count) | Self::Overflow(_, count) => *count,
+        }
+    }
+
+    fn render(self) -> String {
+        match self {
+            Self::Event(line, 1) => line,
+            Self::Event(line, count) => format!("{line} ×{count}"),
+            Self::Overflow(kind, count) => {
+                let noun = if count == 1 { "error" } else { "errors" };
+                format!("… {count} more {kind} {noun}")
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct ErrorCap {
+    seen: usize,
+    marker: Option<usize>,
+}
+
+impl ErrorCap {
+    fn show(&mut self, kind: &'static str, lines: &mut Vec<EventLine>) -> bool {
+        self.seen += 1;
+        if self.seen <= PAGE_ERROR_LINES {
+            return true;
+        }
+        if let Some(index) = self.marker {
+            if let EventLine::Overflow(_, count) = &mut lines[index] {
+                *count += 1;
+            }
+        } else {
+            self.marker = Some(lines.len());
+            lines.push(EventLine::Overflow(kind, 1));
+        }
+        false
+    }
+}
+
 pub(super) fn events(
     events: &[Event],
     downloads: &BTreeMap<String, DownloadDisplay>,
 ) -> Vec<String> {
-    let mut lines: Vec<(String, usize)> = Vec::new();
+    let mut lines = Vec::new();
     let mut dialogs = HashMap::<String, usize>::new();
-    let mut errors = [0, 0];
+    let mut page_errors = ErrorCap::default();
+    let mut console_errors = ErrorCap::default();
     for event in events {
         let line = match event {
             Event::Dialog {
@@ -47,10 +96,12 @@ pub(super) fn events(
                 };
                 let line = format!("dialog {kind} {} {answer}", quote_label(message));
                 if let Some(&index) = dialogs.get(&line) {
-                    lines[index].1 += 1;
+                    if let EventLine::Event(_, count) = &mut lines[index] {
+                        *count += 1;
+                    }
                 } else {
                     dialogs.insert(line.clone(), lines.len());
-                    lines.push((line, 1));
+                    lines.push(EventLine::Event(line, 1));
                 }
                 continue;
             }
@@ -80,8 +131,7 @@ pub(super) fn events(
                 }
             }
             Event::Exception { text, source } => {
-                errors[0] += 1;
-                if errors[0] > PAGE_ERROR_LINES {
+                if !page_errors.show("page", &mut lines) {
                     continue;
                 }
                 let source = source
@@ -94,8 +144,7 @@ pub(super) fn events(
                 )))
             }
             Event::Console { level, text } if level == "error" => {
-                errors[1] += 1;
-                if errors[1] > PAGE_ERROR_LINES {
+                if !console_errors.show("console", &mut lines) {
                     continue;
                 }
                 escape_brackets(&plain(&cut_chars(&format!("console error: {text}"), 160)))
@@ -105,34 +154,17 @@ pub(super) fn events(
             | Event::TabOpened { .. }
             | Event::Navigated { .. } => continue,
         };
-        lines.push((line, 1));
+        lines.push(EventLine::Event(line, 1));
     }
-    let more: usize = lines
-        .iter()
-        .skip(EVENT_LINES)
-        .map(|(_, count)| *count)
-        .sum();
+    let more: usize = lines.iter().skip(EVENT_LINES).map(EventLine::count).sum();
     let mut result: Vec<_> = lines
         .into_iter()
         .take(EVENT_LINES)
-        .map(|(line, count)| {
-            if count == 1 {
-                line
-            } else {
-                format!("{line} ×{count}")
-            }
-        })
+        .map(EventLine::render)
         .collect();
     if more != 0 {
         let noun = if more == 1 { "event" } else { "events" };
         result.push(format!("… {more} more {noun}"));
-    }
-    for (index, kind) in ["page", "console"].into_iter().enumerate() {
-        let extra = errors[index].saturating_sub(PAGE_ERROR_LINES);
-        if extra != 0 {
-            let noun = if extra == 1 { "error" } else { "errors" };
-            result.push(format!("… {extra} more {kind} {noun}"));
-        }
     }
     result
 }

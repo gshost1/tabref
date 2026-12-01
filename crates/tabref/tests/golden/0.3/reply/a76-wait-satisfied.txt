@@ -1,1 +1,1 @@
-ok wait
+ok wait --text "Saved"

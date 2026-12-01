@@ -52,8 +52,12 @@ impl Reply {
     }
 }
 
-pub(crate) fn render_wait_satisfied(notes: &[String]) -> Reply {
-    let receipt = "ok wait".to_owned();
+pub(crate) fn render_wait_satisfied(args: &str, notes: &[String]) -> Reply {
+    let receipt = if args.is_empty() {
+        "ok wait".to_owned()
+    } else {
+        format!("ok wait {}", plain(args))
+    };
     let mut lines = vec![receipt.clone()];
     lines.extend(notes_line(notes));
     Reply::text(lines, receipt, None)

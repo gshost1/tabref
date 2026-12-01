@@ -4,7 +4,5 @@ console error: Failed to load \[resource\]
 page error: Oops
 page error: four
 console error: five
-… 1 more event
-… 1 more page error
-… 2 more console errors
+… 4 more events
 no visible page change

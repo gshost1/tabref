@@ -79,7 +79,9 @@ enum Case {
         #[serde(default)]
         clear: bool,
     },
-    WaitSatisfied,
+    WaitSatisfied {
+        args: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -262,7 +264,7 @@ fn replay(replay: Replay, json_golden: &Path, differences: &mut String) -> Reply
                 ),
             }
         }
-        Case::WaitSatisfied => v03::reply::render_wait_satisfied(&session.notes),
+        Case::WaitSatisfied { args } => v03::reply::render_wait_satisfied(&args, &session.notes),
     }
 }
 
