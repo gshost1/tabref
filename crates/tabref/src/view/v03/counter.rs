@@ -59,7 +59,7 @@ pub(super) mod book {
     use std::fs::File;
     use std::io::{self, Read};
 
-    use serde::{Deserialize, Serialize, de::DeserializeOwned};
+    use serde::{Serialize, de::DeserializeOwned};
     use tabref_core::contract::NodeId;
     use tabref_core::{AppError, RefStore, write_atomic};
 
@@ -70,34 +70,41 @@ pub(super) mod book {
     const CAPACITY: usize = 5_000;
 
     pub(crate) type Entry = (NodeId, Option<String>);
-    type Entries = Vec<(u32, Entry)>;
+    type Entries = Vec<(i128, Entry)>;
 
-    #[derive(Default, Serialize, Deserialize)]
+    #[derive(Default, Serialize)]
     #[serde(transparent)]
     pub(crate) struct RefIndex(BTreeMap<String, Vec<u32>>);
 
     impl RefIndex {
         pub(crate) fn load(store: &RefStore) -> (Self, bool) {
-            let Ok(index) = read_book_state::<Self>(store, INDEX) else {
+            let Ok(index) = read_book_state::<BTreeMap<String, Vec<i128>>>(store, INDEX) else {
                 return (Self::default(), true);
             };
-            let Some(mut index) = index else {
+            let Some(index) = index else {
                 return (Self::default(), false);
             };
+            let mut output = BTreeMap::new();
             let mut seen = HashSet::new();
             let mut repaired = false;
             let next = next_number(store);
-            index.0.retain(|_, numbers| {
-                let len = numbers.len();
-                numbers.retain(|&n| valid_number(n) && n < next && seen.insert(n));
-                numbers.sort_unstable();
-                if numbers.len() > CAPACITY {
-                    numbers.drain(..numbers.len() - CAPACITY);
+            for (tab, numbers) in index {
+                let count = numbers.len();
+                let mut valid: Vec<_> = numbers
+                    .into_iter()
+                    .filter_map(|n| valid_number(n, next))
+                    .filter(|&n| seen.insert(n))
+                    .collect();
+                valid.sort_unstable();
+                if valid.len() > CAPACITY {
+                    valid.drain(..valid.len() - CAPACITY);
                 }
-                repaired |= numbers.is_empty() || len != numbers.len();
-                !numbers.is_empty()
-            });
-            (index, repaired)
+                repaired |= valid.is_empty() || count != valid.len();
+                if !valid.is_empty() {
+                    output.insert(tab, valid);
+                }
+            }
+            (Self(output), repaired)
         }
 
         pub(crate) fn owner(&self, number: u32) -> Option<String> {
@@ -126,8 +133,8 @@ pub(super) mod book {
         }
     }
 
-    pub(crate) fn valid_number(number: u32) -> bool {
-        (1..u32::MAX).contains(&number)
+    fn valid_number(number: i128, next: u32) -> Option<u32> {
+        u32::try_from(number).ok().filter(|&n| n > 0 && n < next)
     }
 
     #[derive(Default)]
@@ -153,18 +160,17 @@ pub(super) mod book {
             };
             let mut refs = Self::default();
             for (number, entry) in rows.unwrap_or_default() {
-                if !valid_number(number)
-                    || number >= next
-                    || refs.entries.contains_key(&number)
-                    || refs.by_node.contains_key(&entry.0)
+                if let Some(number) = valid_number(number, next)
+                    && !refs.entries.contains_key(&number)
+                    && !refs.by_node.contains_key(&entry.0)
                 {
+                    refs.by_node.insert(entry.0, number);
+                    refs.entries.insert(number, entry);
+                    refs.order.push(number);
+                } else {
                     refs.changed = true;
                     refs.added = true;
-                    continue;
                 }
-                refs.by_node.insert(entry.0, number);
-                refs.entries.insert(number, entry);
-                refs.order.push(number);
             }
             if refs.order.len() > CAPACITY {
                 refs.changed = true;

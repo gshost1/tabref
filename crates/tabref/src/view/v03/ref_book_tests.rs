@@ -313,14 +313,16 @@ fn malformed_entries_and_duplicate_numbers_past_the_cap_are_discarded() {
     let store = state.store();
     write_next_number(&store, 6_003).unwrap();
     let mut rows: Vec<_> = (1..=6_001)
-        .map(|n| (n, (NodeId(u64::from(n)), None::<String>)))
+        .map(|n| (i128::from(n), (NodeId(u64::from(n)), None::<String>)))
         .collect();
     rows.extend([
         (6_001, (NodeId(77_000), None)),
         (6_002, (NodeId(6_001), None)),
         (0, (NodeId(77_001), None)),
         (6_003, (NodeId(77_002), None)),
-        (u32::MAX, (NodeId(77_003), None)),
+        (i128::from(u32::MAX), (NodeId(77_003), None)),
+        (i128::from(u32::MAX) + 1, (NodeId(77_004), None)),
+        (-1, (NodeId(77_005), None)),
     ]);
     store
         .write_state(&tab_key("a"), &serde_json::to_string(&rows).unwrap())
@@ -346,7 +348,7 @@ fn dirty_index_is_sanitized_and_missing_books_are_pruned() {
     store
         .write_state(
             "refs-v03-index",
-            r#"{"a":[1,1,0,4294967295],"missing":[2,2]}"#,
+            r#"{"a":[1,1,0,-1,4294967295,4294967296],"missing":[2,2]}"#,
         )
         .unwrap();
     print(&mut RefBook::open(store.clone(), "b"), &[control(44)]);
