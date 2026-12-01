@@ -304,16 +304,17 @@ class Arm:
     tokens: float
     engine: str = "unreported"
     pid: int | None = None
+    settle_tokens: float = 0
 
 
 def daemon_status(binary, env, requested, arm):
     raw, _, _, _ = command(binary, ("--json", "daemon", "status"), env)
     data = json.loads(raw).get("data", {})
+    if data.get("running") is not True:
+        raise ValueError(f"{arm}: expected a running tabref daemon")
     engine = data.get("engine")
     if requested == "mirror" and engine != "mirror":
         raise ValueError(f"{arm}: mirror engine not available on this binary")
-    if data.get("running") is not True:
-        raise ValueError(f"{arm}: expected a running tabref daemon")
     if engine is not None and engine != requested:
         raise ValueError(f"{arm}: requested {requested} but daemon reports {engine}")
     return engine or "unreported", data.get("pid")
@@ -329,16 +330,21 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
     route, steps = PAGES[page]
     temp = root / f"{page.replace('/', '-')}-{name}"
     record = temp / "record" if records is not None else None
-    outputs = []
+    tokens = settle_tokens = 0
     views = {}
     snap = "snap" if baseline else "see"
 
     with HTTP.open(f"{origin}/__reset?seed={SEED}", timeout=5) as response:
         response.read()
     with browser(binary, temp, engine, record, baseline) as env:
-        def run(*args):
+        def run(*args, settle=False):
+            nonlocal tokens, settle_tokens
             out, err, _, _ = command(binary, args, env)
-            outputs.append((out, err))
+            cost = (len(out) + len(err)) / 4
+            if settle:
+                settle_tokens += cost
+            else:
+                tokens += cost
             return out
 
         def view(label, raw, index):
@@ -348,20 +354,20 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
 
         view("open", run("open", "--launch", "--profile", str(temp / "profile"), origin + route), 0)
         actual_engine, pid = daemon_status(binary, env, engine, f"{page} {name}")
-        run(*wait_text(OPEN_READY[page]))
+        run(*wait_text(OPEN_READY[page]), settle=True)
         view("initial snap", run(snap), 1)
         for index, (args, expect, waits, pause) in enumerate(steps, 2):
             run(*args)
             if pause:
                 time.sleep(pause)
             for wait in waits:
-                run(*wait)
+                run(*wait, settle=True)
             snapshot = run(snap)
             label = f"{index - 1}: {shlex.join(args)}"
             if (name == "legacy" or baseline) and expect is not None and expect not in snapshot:
                 raise ValueError(f"{page} {label}: expected {expect!r} in snap\n{snapshot}")
             view(label, snapshot, index)
-        arm = Arm(views, sum(len(out) + len(err) for out, err in outputs) / 4, actual_engine, pid)
+        arm = Arm(views, tokens, actual_engine, pid, settle_tokens)
         yield arm, env
         check_daemon(binary, env, engine, f"{page} {name}", arm)
 
@@ -380,25 +386,30 @@ def runtime_directory(root):
 
 def measure_views(binary, legacy_env, mirror_env):
     timings = {}
+    arms = (("legacy", legacy_env), ("mirror", mirror_env))
+    changed_views = {name: {} for name, _ in arms}
     for mode in ("a_unchanged", "a_changed"):
-        arms = (("legacy", legacy_env), ("mirror", mirror_env))
         samples = {name: [] for name, _ in arms}
         for index in range(WARMUPS + SAMPLES):
             for name, env in (arms if index % 2 == 0 else reversed(arms)):
                 if mode == "a_changed":
                     command(binary, ("js", MUTATE), env)
-                elapsed = command(binary, ("see",), env)[2]
+                out, _, elapsed, _ = command(binary, ("see",), env)
                 if index >= WARMUPS:
                     samples[name].append(elapsed)
+                    if mode == "a_changed":
+                        label = f"a_changed sample {index - WARMUPS + 1}"
+                        changed_views[name][label] = normalize(out)
         stats = {name: sample_stats(values) for name, values in samples.items()}
         stats["ratio"] = stats["legacy"]["median_ms"] / stats["mirror"]["median_ms"]
         timings[mode] = stats
-    return timings
+    return timings, view_misses(changed_views["legacy"], changed_views["mirror"])
 
 
-def row(page, legacy, mirror, baseline, verifier, smoke, timings=None):
+def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_misses=()):
     diagnostic = page == "ticker"
     misses = view_misses(legacy.views, mirror.views)
+    misses.extend(timed_misses)
     timings = timings or {}
     changed = timings.get("a_changed")
     ratio = changed["ratio"] if changed else None
@@ -412,6 +423,11 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None):
         "a_changed": changed, "a_unchanged": timings.get("a_unchanged"),
         "tokens_v0_2_1": None if baseline is None else baseline.tokens,
         "tokens_legacy": legacy.tokens, "tokens_mirror": None if smoke else mirror.tokens,
+        "settle_tokens": {
+            "legacy": legacy.settle_tokens,
+            "legacy_repeat" if smoke else "mirror": mirror.settle_tokens,
+            **({"v0.2.1": baseline.settle_tokens} if baseline else {}),
+        },
         "misses": misses, "verify_misses": verifier,
         "verdict": {
             "a_changed": "not measured" if ratio is None else ("pass" if ratio >= 5 else "fail"),
@@ -476,7 +492,7 @@ def main():
                     result = row(page, legacy, repeat, None, None, True)
                 else:
                     mirror, mirror_env = arm("mirror", args.mirror_engine)
-                    timings = measure_views(binary, legacy_env, mirror_env) if measure else None
+                    timings, timed_misses = measure_views(binary, legacy_env, mirror_env) if measure else (None, ())
                     if measure:
                         check_daemon(binary, legacy_env, "legacy", f"{page} legacy", legacy)
                         check_daemon(binary, mirror_env, args.mirror_engine, f"{page} mirror", mirror)
@@ -488,7 +504,7 @@ def main():
                               f"5x requires <= {target:.3f} ms ({note} spawn floor)", flush=True)
                     with run_arm(baseline, root, origin, page, "v0.2.1", "legacy", baseline=True) as (old, _):
                         pass
-                    result = row(page, legacy, mirror, old, read_mirror_verify(None, None), False, timings)
+                    result = row(page, legacy, mirror, old, read_mirror_verify(None, None), False, timings, timed_misses)
             rows.append(result)
             for miss in result["misses"]:
                 print(f"{page} {miss['step']}\n" + "\n".join(miss["diff"]), flush=True)

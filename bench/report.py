@@ -368,7 +368,21 @@ def mirror(path):
     def fmt(value, precision):
         return "—" if value is None else f"{value:.{precision}f}"
 
-    lines = ["## Mirror go/no-go", "", f"Process spawn floor: {fmt(data['spawn_floor_ms'], 3)} ms", ""]
+    engines = defaultdict(dict)
+    for row in data["rows"]:
+        for arm, details in row.get("arms", {}).items():
+            engines[arm].setdefault(details["engine"], []).append(row["page"])
+    arm_labels = []
+    for arm, reported in engines.items():
+        values = [engine if len(reported) == 1 else f"{engine} ({', '.join(pages)})"
+                  for engine, pages in reported.items()]
+        arm_labels.append(f"{arm}={', '.join(values)}")
+    legacy_mode = json.dumps(data.get("legacy_vs_legacy", data.get("mirror_engine") == "legacy"))
+    provenance = (
+        f"legacy_vs_legacy: {legacy_mode}; mirror_engine: {data.get('mirror_engine') or '—'}; "
+        f"arm engines: {', '.join(arm_labels) or '—'}; baseline_source: {data.get('baseline_source') or '—'}"
+    )
+    lines = ["## Mirror go/no-go", "", provenance, f"Process spawn floor: {fmt(data['spawn_floor_ms'], 3)} ms", ""]
     header = [
         "| Page | a_changed legacy / mirror ms | Ratio | a_unchanged legacy / mirror ms | Ratio | Tokens v0.2.1 | Tokens legacy | Tokens mirror | Misses | a_changed | (b) | (c1) | (c2) |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|",
