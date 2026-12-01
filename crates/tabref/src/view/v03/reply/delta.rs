@@ -7,6 +7,8 @@ use super::super::RefBook;
 use super::Cursor;
 
 mod records;
+#[cfg(test)]
+mod tests;
 mod view;
 
 use records::{RecordContext, index, opens_modal};

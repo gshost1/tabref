@@ -81,9 +81,8 @@ impl<'a> RecordContext<'a> {
         refs: &'a mut RefBook,
     ) -> Self {
         let model = &delta.look.model;
-        let before = delta
-            .before
-            .filter(|before| before.version == changes.from && before.tab == model.tab);
+        let same_tab_before = delta.before.filter(|before| before.tab == model.tab);
+        let before = same_tab_before.filter(|before| before.version == changes.from);
         let old = before.map(index).unwrap_or_default();
         let (folded_moves, skipped) = fold_pairs(&changes.records, &old);
         refs.select_tab(&model.tab);
@@ -105,7 +104,7 @@ impl<'a> RecordContext<'a> {
             moves: HashMap::new(),
             refs,
             order: positions(model),
-            old_order: before.map(positions).unwrap_or_default(),
+            old_order: same_tab_before.map(positions).unwrap_or_default(),
         };
         context.group_moves(&changes.records);
         context
