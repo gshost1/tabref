@@ -3,7 +3,7 @@ use tabref_page::{cut_chars, squash};
 
 use super::ViewOptions;
 use super::lines::{Line, Part, Title};
-use super::tokens::{escape_brackets, has_token, quote};
+use super::tokens::{escape_brackets, has_token, quote_label};
 
 const PROSE_MAX: usize = 700;
 const PRE_LINES: usize = 40;
@@ -59,7 +59,7 @@ impl<'a> Layout<'a> {
                     .filter(|label| !label.is_empty())
                     .map_or_else(
                         || format!("{kind}:"),
-                        |label| format!("{kind} {}:", quote(label)),
+                        |label| format!("{kind} {}:", quote_label(label)),
                     );
                 let line = label_line(block, title, depth);
                 self.lines.push(line);
@@ -97,8 +97,9 @@ impl<'a> Layout<'a> {
 
     fn group(&mut self, block: &'a Block, depth: usize) {
         let label = block.label.as_deref().filter(|label| !label.is_empty());
+        let from_page = label.is_some() && block.kind != BlockKind::Frame;
         let label = match (&block.kind, label) {
-            (BlockKind::Frame, Some(label)) => Some(format!("frame {}", quote(label))),
+            (BlockKind::Frame, Some(label)) => Some(format!("frame {}", quote_label(label))),
             (BlockKind::Frame, None) => Some("frame".to_owned()),
             (_, Some(label)) => Some(plain(label)),
             (BlockKind::Landmark(kind), None) => Some(plain(kind)),
@@ -115,6 +116,7 @@ impl<'a> Layout<'a> {
         let title = Title {
             id: block.id,
             text: format!("{label}:"),
+            from_page,
         };
         let before = self.lines.len();
         self.children(block, depth + 1);
@@ -127,8 +129,14 @@ impl<'a> Layout<'a> {
             line.depth = depth;
             line.title = Some(title);
         } else {
-            self.lines
-                .insert(before, label_line(block, title.text, depth));
+            self.lines.insert(
+                before,
+                Line {
+                    depth,
+                    title: Some(title),
+                    ..Line::default()
+                },
+            );
         }
     }
 
@@ -143,10 +151,7 @@ impl<'a> Layout<'a> {
                                 .filter(|line| !line.trim().is_empty())
                                 .map(|line| Line {
                                     depth,
-                                    parts: vec![Part::Text(
-                                        *id,
-                                        escape_line_start(escape_brackets(line)),
-                                    )],
+                                    parts: vec![Part::Text(*id, escape_brackets(line))],
                                     ..Line::default()
                                 }),
                         );
@@ -188,9 +193,6 @@ impl<'a> Layout<'a> {
                     if !self.opts.full && len > PROSE_MAX {
                         text = cut_chars(&text, PROSE_MAX);
                         line.paragraph_cut += 1;
-                    }
-                    if line.parts.is_empty() {
-                        text = escape_line_start(text);
                     }
                     line.parts.push(Part::Text(*id, text));
                 }
@@ -299,29 +301,4 @@ pub(super) fn plain(text: &str) -> String {
 pub(super) fn quantity(count: usize, noun: &str) -> String {
     let suffix = if count == 1 { "" } else { "s" };
     format!("{count} {noun}{suffix}")
-}
-
-fn escape_line_start(text: String) -> String {
-    if [
-        "#",
-        "--",
-        "dialog ",
-        "alert ",
-        "frame ",
-        "frames:",
-        "not read:",
-        "page ",
-        "table ",
-        "…",
-        "- ",
-        "> ",
-        "| ",
-    ]
-    .iter()
-    .any(|start| text.starts_with(start))
-    {
-        format!("\\{text}")
-    } else {
-        text
-    }
 }

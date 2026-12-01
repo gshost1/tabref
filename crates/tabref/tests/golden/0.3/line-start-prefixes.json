@@ -1,0 +1,162 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Line starts",
+    "body": {
+      "id": 16529215046068908229,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 16529215046068775861,
+            "kind": "table",
+            "items": [
+              {
+                "block": {
+                  "id": 16529215046068767588,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 16529215046068742769,
+                        "kind": "cell",
+                        "items": [{"text":{"id":16529215046068734496,"text":"- 3"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    },
+                    {
+                      "block": {
+                        "id": 16529215046068759315,
+                        "kind": "cell",
+                        "items": [{"text":{"id":16529215046068751042,"text":"x"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        },
+        {
+          "block": {
+            "id": 16529215046068792407,
+            "kind": "generic",
+            "items": [{"text":{"id":16529215046068784134,"text":"hi"}}],
+            "key": null,
+            "label": "# Notes",
+            "stable": {"key":"sk1:https://fixture.test/*:\"generic\":# Notes","ambiguous":false},
+            "rows_below": null
+          }
+        },
+        {
+          "block": {
+            "id": 16529215046068825499,
+            "kind": "generic",
+            "items": [{"text":{"id":16529215046068800680,"text":"a"}},{"break":{"id":16529215046068808953}},{"text":{"id":16529215046068817226,"text":"b"}}],
+            "key": null,
+            "label": "# Separate",
+            "stable": {"key":"sk1:https://fixture.test/*:\"generic\":# Separate","ambiguous":false},
+            "rows_below": null
+          }
+        },
+        {
+          "block": {
+            "id": 16529215046068850318,
+            "kind": "list",
+            "items": [
+              {
+                "block": {
+                  "id": 16529215046068842045,
+                  "kind": "list_item",
+                  "items": [{"text":{"id":16529215046068833772,"text":"# x"}}],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        },
+        {
+          "block": {
+            "id": 16529215046068866864,
+            "kind": {"landmark":"nav"},
+            "items": [{"text":{"id":16529215046068858591,"text":"# literal"}}],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        },
+        {
+          "block": {
+            "id": 16529215046068899956,
+            "kind": "generic",
+            "items": [
+              {
+                "block": {
+                  "id": 16529215046068891683,
+                  "kind": "list",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 16529215046068883410,
+                        "kind": "list_item",
+                        "items": [{"text":{"id":16529215046068875137,"text":"one"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              }
+            ],
+            "key": null,
+            "label": "list heading",
+            "stable": {"key":"sk1:https://fixture.test/*:\"generic\":list heading","ambiguous":false},
+            "rows_below": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {"id":16529215046068916502,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null,"rows_below":null},
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

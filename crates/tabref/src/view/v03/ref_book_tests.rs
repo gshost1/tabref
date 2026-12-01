@@ -58,7 +58,10 @@ fn store_shares_counter_with_legacy_across_tabs_and_reloads() {
     assert_eq!(reloaded.resolve("b", "e4"), Ok(first));
     assert_eq!(reloaded.resolve("b", "e1"), Err(RefError::RefOtherTab));
     assert_eq!(reloaded.resolve("a", "e3"), Err(RefError::StaleRef));
-    assert_eq!(reloaded.resolve("a", "e01"), Err(RefError::StaleRef));
+    for malformed in ["e1x", "e01", "e", "x5"] {
+        assert_eq!(reloaded.resolve("a", malformed), Err(RefError::Malformed));
+    }
+    assert_eq!(RefError::Malformed.to_string(), "ref_malformed");
     let mut numbers = reloaded.numbering();
     assert_eq!(numbers.number(first), Some(1));
     assert_eq!(numbers.number(NodeId(43)), Some(5));
