@@ -1,0 +1,60 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Cards",
+    "body": {
+      "id": 15529215046068533176,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 15529215046068525249,
+            "kind": "list",
+            "items": [
+              {"text":{"id":15529215046068493541,"text":"intro"}},
+              {
+                "block": {
+                  "id": 15529215046068501468,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 15529215046068485614,
+                        "kind": {"landmark":"region"},
+                        "items": [{"text":{"id":15529215046068477687,"text":"Apple"}}],
+                        "key": null,
+                        "label": "Card",
+                        "stable": {"key":"sk1:https://fixture.test/*:region:Card","ambiguous":false}
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {"id":15529215046068517322,"kind":"list_item","items":[{"text":{"id":15529215046068509395,"text":"Pear"}}],"key":null,"label":null,"stable":null}
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":15529215046068541103,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

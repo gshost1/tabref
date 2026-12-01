@@ -1,0 +1,45 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Frame",
+    "body": {
+      "id": 11529215046068810621,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 11529215046068802694,
+            "kind": "frame",
+            "items": [
+              {
+                "block": {
+                  "id": 11529215046068794767,
+                  "kind": "paragraph",
+                  "items": [{"text":{"id":11529215046068786840,"text":"Read one part."}}],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              }
+            ],
+            "key": null,
+            "label": "Remote title",
+            "stable": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":11529215046068818548,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

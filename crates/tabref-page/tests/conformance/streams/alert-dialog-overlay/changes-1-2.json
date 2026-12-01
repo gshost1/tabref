@@ -1,0 +1,47 @@
+{
+  "from": 1,
+  "to": 2,
+  "navigated": false,
+  "overflow": false,
+  "coverage": {
+    "unread_frames": 0,
+    "unchecked_blocks": 0
+  },
+  "churn": [],
+  "records": [
+    {
+      "block_meta": {
+        "id": 10,
+        "kind": "table",
+        "key": null,
+        "label": "Inventory",
+        "stable": null,
+        "rows_below": 2
+      }
+    },
+    {
+      "added": {
+        "parent": 200,
+        "after": null,
+        "item": {
+          "block": {
+            "id": 21,
+            "kind": "alert_dialog",
+            "items": [],
+            "key": null,
+            "label": "Inventory alert",
+            "stable": null,
+            "rows_below": null
+          }
+        }
+      }
+    },
+    {
+      "moved": {
+        "id": 20,
+        "parent": 21,
+        "after": null
+      }
+    }
+  ]
+}

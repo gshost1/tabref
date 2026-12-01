@@ -1,0 +1,7 @@
+page "Controls" https://fixture.test/page
+[e5 button Save]
+[e6 textbox Email = "ada@example.com" (required)]
+[e7 select Size = "M" options: S | M | L]
+[e8 checkbox Terms (checked)]
+[e9 button Economics (collapsed)]
+-- 5 lines, 173 chars, all shown

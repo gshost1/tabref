@@ -1,0 +1,10 @@
+page "Home \[Files\] now" https://fixture.test/page
+dialog "Privacy \[choices\]":
+  OK
+alert "Session \[expired\]":
+  Sign in
+list "My \[Files\]" 1 item:
+- One
+table "Our \[Prices\]" 1 row: Cost
+  $1
+-- 8 lines, 148 chars, all shown

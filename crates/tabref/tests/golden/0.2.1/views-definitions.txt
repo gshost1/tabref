@@ -1,0 +1,59 @@
+$ tabref open --launch http://127.0.0.1:PORT/view/definitions.html --profile TMP/profile
+stdout:
+page "gleam | Word Book" http://127.0.0.1:PORT/view/definitions.html · refs eN = eN
+header:
+  nav "Site": [e1 Home -> /] [e2 Browse -> /browse] [e3 About -> /about]
+main:
+  # Meaning of gleam in English
+  gleam noun
+  (1/2) [e4 button Save] A gleam of light is a small, bright light that shines briefly: · the [e5 gleam] of a lighthouse across the bay · a faint [e6 gleam] in the dark
+  Synonyms [e7 glint -> /w/glint] [e8 flash -> /w/flash]
+  (2/2) [e9 button Save] a brief sign of a quality or [e10 emotion], seen in someone's eyes: · There was a hint of mischief in her eyes.
+  [e11 disclosure More examples (collapsed)]
+footer: [e12 Terms -> /terms]
+-- 10 lines, 570 chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref snap
+stdout:
+page "gleam | Word Book" http://127.0.0.1:PORT/view/definitions.html · refs eN = eN
+header:
+  nav "Site": [e1 Home -> /] [e2 Browse -> /browse] [e3 About -> /about]
+main:
+  # Meaning of gleam in English
+  gleam noun
+  (1/2) [e4 button Save] A gleam of light is a small, bright light that shines briefly: · the [e5 gleam] of a lighthouse across the bay · a faint [e6 gleam] in the dark
+  Synonyms [e7 glint -> /w/glint] [e8 flash -> /w/flash]
+  (2/2) [e9 button Save] a brief sign of a quality or [e10 emotion], seen in someone's eyes: · There was a hint of mischief in her eyes.
+  [e11 disclosure More examples (collapsed)]
+footer: [e12 Terms -> /terms]
+-- 10 lines, 570 chars, all shown
+stderr:
+exit: 0
+
+$ tabref read
+stdout:
+page "gleam | Word Book" http://127.0.0.1:PORT/view/definitions.html
+# Meaning of gleam in English
+gleam noun
+(1/2) Save A gleam of light is a small, bright light that shines briefly: · the gleam of a lighthouse across the bay · a faint gleam in the dark
+Synonyms glint flash
+(2/2) Save a brief sign of a quality or emotion, seen in someone's eyes: · There was a hint of mischief in her eyes.
+[disclosure More examples (collapsed)]
+-- 6 lines, 363 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json do 'open http://127.0.0.1:PORT/view/definitions.html; read'
+stdout:
+{"version":"1.0","ok":true,"command":"do","data":{"count":2,"steps":[{"data":{"action":"open","title":"gleam | Word Book","url":"http://127.0.0.1:PORT/view/definitions.html"},"step":"open http://127.0.0.1:PORT/view/definitions.html","text":"ok open /view/definitions.html \"gleam | Word Book\""},{"data":{"action":"read","text":"Home Browse About\nMeaning of gleam in English\ngleamnoun\nSave A gleam of light is a small, bright light that shines briefly:\nthe gleam of a lighthouse across the bay\na faint gleam in the dark\nSynonyms glint flash\nSave a brief sign of a quality or emotion, seen in someone's eyes:\nThere was a hint of mischief in her eyes.\nMore examples\nTerms","truncated":false},"step":"read","text":"ok read\nHome Browse About\nMeaning of gleam in English\ngleamnoun\nSave A gleam of light is a small, bright light that shines briefly:\nthe gleam of a lighthouse across the bay\na faint gleam in the dark\nSynonyms glint flash\nSave a brief sign of a quality or emotion, seen in someone's eyes:\nThere was a hint of mischief in her eyes.\nMore examples\nTerms"}]}}
+stderr:
+exit: 0
+
+$ tabref --json read
+stdout:
+{"version":"1.0","ok":true,"command":"read","data":{"after_to":null,"chars_total":363,"complete":true,"first_cut_line":null,"frames_skipped":0,"lines":["# Meaning of gleam in English","gleam noun","(1/2) Save A gleam of light is a small, bright light that shines briefly: · the gleam of a lighthouse across the bay · a faint gleam in the dark","Synonyms glint flash","(2/2) Save a brief sign of a quality or emotion, seen in someone's eyes: · There was a hint of mischief in her eyes.","[disclosure More examples (collapsed)]"],"lines_shown":6,"lines_total":6,"ref_count":0,"skipped_frames":[],"snapshot_id":null,"title":"gleam | Word Book","unreadable_frames":0,"url":"http://127.0.0.1:PORT/view/definitions.html"}}
+stderr:
+exit: 0

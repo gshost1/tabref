@@ -1,0 +1,24 @@
+page "Sections" https://fixture.test/page
+30 items:
+- [e1 button Section 1]
+- [e2 button Section 2]
+- [e3 button Section 3]
+- [e4 button Section 4]
+- [e5 button Section 5]
+- [e6 button Section 6]
+- [e7 button Section 7]
+- [e8 button Section 8]
+- [e9 button Section 9]
+- [e10 button Section 10]
+- [e11 button Section 11]
+- [e12 button Section 12]
+- [e13 button Section 13]
+- [e14 button Section 14]
+- [e15 button Section 15]
+- [e16 button Section 16]
+- [e17 button Section 17]
+- [e18 button Section 18]
+- [e19 button Section 19]
+- [e20 button Section 20]
+… 10 more items (30 in all): tabref see --rows 21-
+-- 22 lines, 563 chars; cut: 10 items; more: tabref see --rows 21- | tabref see --find <text>

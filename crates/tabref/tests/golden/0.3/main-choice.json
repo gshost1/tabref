@@ -1,0 +1,97 @@
+{
+  "command": "see --text",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Main",
+    "body": {
+      "id": 11529215046068843068,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 11529215046068771725,
+            "kind": {"landmark":"main"},
+            "items": [
+              {
+                "block": {
+                  "id": 11529215046068763798,
+                  "kind": "paragraph",
+                  "items": [{"text":{"id":11529215046068755871,"text":"An ad."}}],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": {"key":"sk1:https://fixture.test/*:main:","ambiguous":false}
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068811360,
+            "kind": {"landmark":"main"},
+            "items": [
+              {
+                "block": {
+                  "id": 11529215046068787579,
+                  "kind": {"heading":2},
+                  "items": [{"text":{"id":11529215046068779652,"text":"Story"}}],
+                  "key": null,
+                  "label": null,
+                  "stable": {"key":"sk1:https://fixture.test/*:heading:Story","ambiguous":false}
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068803433,
+                  "kind": "paragraph",
+                  "items": [{"text":{"id":11529215046068795506,"text":"A longer report about the council decision."}}],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": {"key":"sk1:https://fixture.test/*:main:","ambiguous":false}
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068835141,
+            "kind": {"landmark":"footer"},
+            "items": [
+              {
+                "block": {
+                  "id": 11529215046068827214,
+                  "kind": "paragraph",
+                  "items": [{"text":{"id":11529215046068819287,"text":"Terms"}}],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": {"key":"sk1:https://fixture.test/*:footer:","ambiguous":false}
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":11529215046068850995,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

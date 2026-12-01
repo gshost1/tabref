@@ -1,0 +1,6 @@
+{
+  "command": "see --find",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "hits": [{"hits":1,"section":[],"line":"Read the instructions","control":null,"hidden":false,"expander":null}],
+  "options": {"text":"instructions","page_url":"https://fixture.test/page"}
+}

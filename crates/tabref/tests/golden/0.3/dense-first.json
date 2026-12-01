@@ -1,0 +1,70 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Dense",
+    "body": {
+      "id": 11529215046068494280,
+      "kind": "generic",
+      "items": [
+        {
+          "control": {
+            "id": 11529215046069462572,
+            "stable": {"key":"sk1:https://fixture.test/*:button:First","ambiguous":false},
+            "role": "button",
+            "name": "First",
+            "href": null,
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        },
+        {
+          "control": {
+            "id": 11529215046068478426,
+            "stable": {"key":"sk1:https://fixture.test/*:disclosure:More examples","ambiguous":false},
+            "role": "disclosure",
+            "name": "More examples",
+            "href": null,
+            "value": null,
+            "states": ["collapsed"],
+            "options": [],
+            "clickable": false,
+            "addressable": false
+          }
+        },
+        {
+          "control": {
+            "id": 11529215046068470499,
+            "stable": {"key":"sk1:https://fixture.test/*:button:Second","ambiguous":false},
+            "role": "button",
+            "name": "Second",
+            "href": null,
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":11529215046068502207,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [
+      {"id":11529215046069462572,"role":"button","name":"First"},
+      {"id":11529215046068470499,"role":"button","name":"Second"},
+      {"id":11529215046068486353,"role":"button","name":"Not in outline"}
+    ],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

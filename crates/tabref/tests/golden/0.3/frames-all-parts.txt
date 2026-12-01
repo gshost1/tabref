@@ -1,0 +1,4 @@
+page "Frame coverage" https://fixture.test/page
+Content
+frames: 10 not shown: 1 cross-origin (ads, widgets), 2 tiny or hidden, 3 empty, 4 not read in time
+-- 1 line, 8 chars, all shown

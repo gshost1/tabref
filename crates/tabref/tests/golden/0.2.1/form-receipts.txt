@@ -1,0 +1,166 @@
+$ tabref open --launch http://127.0.0.1:PORT/controls.html --profile TMP/profile
+stdout:
+page "Order form" http://127.0.0.1:PORT/controls.html · refs eN = eN
+# Order form
+form:
+  [e1 textbox Name]
+  [e2 textbox Email (type=email)]
+  [e3 textbox Password (type=password)]
+  [e4 incrementor Quantity = "1" (type=number)]
+  [e7 datefield Arrival = "2024-01-02" (type=date)]
+  [e12 textbox Notes]
+  [e13 select Color = "Blue" options: Blue | Green]
+  [e16 checkbox Gift wrap]
+  [e17 radio Standard (checked)]
+  [e18 radio Express]
+  [e19 button Attachment (type=file)]
+  [e20 slider Level = "30" (type=range)]
+  [e21 colorwell Theme = "#112233" (type=color)]
+  [e22 textbox Comment = "A note"] [e23 button Save] [e24 button Locked (disabled)]
+Ready
+Pointer away
+[e25 More information -> /unchanged.html]
+[e26 disclosure Terms (collapsed)]
+End of form
+-- 21 lines, 689 chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref fill Name Ada
+stdout:
+filled "Name" "" -> "Ada"
+stderr:
+exit: 0
+
+$ tabref type Name ' Lovelace'
+stdout:
+typed "Name" "Ada" -> "Ada Lovelace"
+stderr:
+exit: 0
+
+$ tabref select Color Green
+stdout:
+selected "Color" "Blue" -> "Green"
+stderr:
+exit: 0
+
+$ tabref check 'Gift wrap'
+stdout:
+checked "Gift wrap"
+stderr:
+exit: 0
+
+$ tabref press Enter Name
+stdout:
+pressed Enter in "Name"
+{Ready -> Saved}
+stderr:
+exit: 0
+
+$ tabref hover e23
+stdout:
+hovered e23 button "Save"
+Pointer {away -> over save}
+stderr:
+exit: 0
+
+$ tabref click e23
+stdout:
+clicked e23 button "Save"
+stderr:
+exit: 0
+
+$ tabref scroll down --px 500
+stdout:
+scrolled down 500px
+stderr:
+exit: 0
+
+$ tabref upload Attachment TMP/fixtures/report.csv
+stdout:
+set files on "Attachment" (page reports: report.csv)
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/controls.html
+stdout:
+page "Order form" http://127.0.0.1:PORT/controls.html · refs eN = eN
+# Order form
+form:
+  [e27 textbox Name]
+  [e28 textbox Email (type=email)]
+  [e29 textbox Password (type=password)]
+  [e30 incrementor Quantity = "1" (type=number)]
+  [e33 datefield Arrival = "2024-01-02" (type=date)]
+  [e38 textbox Notes]
+  [e39 select Color = "Blue" options: Blue | Green]
+  [e42 checkbox Gift wrap]
+  [e43 radio Standard (checked)]
+  [e44 radio Express]
+  [e45 button Attachment (type=file)]
+  [e46 slider Level = "30" (type=range)]
+  [e47 colorwell Theme = "#112233" (type=color)]
+  [e48 textbox Comment = "A note"] [e49 button Save] [e50 button Locked (disabled)]
+Ready
+Pointer away
+[e51 More information -> /unchanged.html]
+[e52 disclosure Terms (collapsed)]
+End of form
+-- 21 lines, 694 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json fill Name Ada
+stdout:
+{"version":"1.0","ok":true,"command":"fill","data":{"action":"fill","change_counts":[],"changes":[],"dialogs":[],"distinct_changes_omitted":0,"input_type":null,"navigated":false,"observed":"Ada","previous":"","target":"\"Name\"","title":"Order form","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/controls.html","verified":true}}
+stderr:
+exit: 0
+
+$ tabref --json type Name ' Lovelace'
+stdout:
+{"version":"1.0","ok":true,"command":"type","data":{"action":"type","change_counts":[],"changes":[],"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"observed":"Ada Lovelace","observed_chars":12,"previous":"Ada","previous_chars":3,"target":"\"Name\"","title":"Order form","typed":" Lovelace","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/controls.html","verified":true}}
+stderr:
+exit: 0
+
+$ tabref --json select Color Green
+stdout:
+{"version":"1.0","ok":true,"command":"select","data":{"action":"select","change_counts":[],"changes":[],"dialogs":[],"distinct_changes_omitted":0,"label":"Green","navigated":false,"previous":"Blue","target":"\"Color\"","title":"Order form","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/controls.html","value":"Green","verified":true}}
+stderr:
+exit: 0
+
+$ tabref --json check 'Gift wrap'
+stdout:
+{"version":"1.0","ok":true,"command":"check","data":{"action":"check","change_counts":[],"changed":true,"changes":[],"checked":true,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"target":"\"Gift wrap\"","title":"Order form","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/controls.html"}}
+stderr:
+exit: 0
+
+$ tabref --json press Enter Name
+stdout:
+{"version":"1.0","ok":true,"command":"press","data":{"action":"press","change_counts":[{"count":1,"line":"{Ready -> Saved}"}],"changes":["{Ready -> Saved}"],"dialogs":[],"distinct_changes_omitted":0,"key":"Enter","navigated":false,"new":[],"target":"\"Name\"","title":"Order form","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/controls.html"}}
+stderr:
+exit: 0
+
+$ tabref --json hover e49
+stdout:
+{"version":"1.0","ok":true,"command":"hover","data":{"action":"hover","change_counts":[{"count":1,"line":"Pointer {away -> over save}"}],"changes":["Pointer {away -> over save}"],"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":[],"point":{"x":68.0,"y":462.0},"target":"e49 button \"Save\"","title":"Order form","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/controls.html"}}
+stderr:
+exit: 0
+
+$ tabref --json click e49
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[],"changes":[],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":[],"point":{"x":68.0,"y":462.0},"target":"e49 button \"Save\"","title":"Order form","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/controls.html"}}
+stderr:
+exit: 0
+
+$ tabref --json scroll down --px 500
+stdout:
+{"version":"1.0","ok":true,"command":"scroll","data":{"action":"scroll","at_end":false,"direction":"down","hidden":false,"loading":false,"moved":true,"new_items":0,"new_lines":[],"px":500.0,"unwatched":false}}
+stderr:
+exit: 0
+
+$ tabref --json upload Attachment TMP/fixtures/report.csv
+stdout:
+{"version":"1.0","ok":true,"command":"upload","data":{"action":"upload","files":["report.csv"],"input":"input[type=file]","input_hidden":false,"page_reports_requested_files":true,"target":"\"Attachment\"","verified":true,"via":"target"}}
+stderr:
+exit: 0

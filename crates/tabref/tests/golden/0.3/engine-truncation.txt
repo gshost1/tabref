@@ -1,0 +1,4 @@
+page "Truncated" https://fixture.test/page
+Read already.
+not read: 1,240 nodes past the engine budget; tabref see --find <text> reads one part
+-- 1 line, 14 chars, all shown

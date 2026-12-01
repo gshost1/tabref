@@ -1,0 +1,10 @@
+{
+  "check": "apply",
+  "index": null,
+  "reason": {
+    "version_regressed": {
+      "from": 1,
+      "to": 0
+    }
+  }
+}

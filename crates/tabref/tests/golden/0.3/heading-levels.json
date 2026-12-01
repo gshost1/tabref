@@ -1,0 +1,58 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Headings",
+    "body": {
+      "id": 17529215046068594215,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 17529215046068552730,
+            "kind": {"heading":0},
+            "items": [{"text":{"id":17529215046068544433,"text":"Low"}}],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        },
+        {
+          "block": {
+            "id": 17529215046068569324,
+            "kind": {"heading":3},
+            "items": [{"text":{"id":17529215046068561027,"text":"Middle"}}],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        },
+        {
+          "block": {
+            "id": 17529215046068585918,
+            "kind": {"heading":8},
+            "items": [{"text":{"id":17529215046068577621,"text":"High"}}],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {"id":17529215046068602512,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null,"rows_below":null},
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

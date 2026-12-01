@@ -1,0 +1,12 @@
+page "gleam | Word Book" http://127.0.0.1:PORT/definitions
+header:
+  Site: [e1 Home -> /] [e2 Browse -> /browse] [e3 About -> /about]
+main:
+  # Meaning of gleam in English
+  gleam noun
+  [e4 button Save] A gleam of light is a small, bright light that shines briefly: the [e5 gleam] of a lighthouse across the bay
+  Synonyms [e6 glint -> /w/glint] [e7 flash -> /w/flash]
+  [e8 button Save] a brief sign of a quality or [e9 emotion] seen in someone's eyes
+  [disclosure More examples (collapsed)]
+footer: [e10 Terms -> /terms]
+-- 10 lines, 466 chars, all shown

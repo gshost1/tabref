@@ -1,0 +1,163 @@
+{
+  "from": 2,
+  "to": 3,
+  "navigated": false,
+  "overflow": false,
+  "coverage": {
+    "unread_frames": 0,
+    "unchecked_blocks": 0
+  },
+  "churn": [],
+  "records": [
+    {
+      "added": {
+        "parent": 100,
+        "after": null,
+        "item": {
+          "text": {
+            "id": 23,
+            "text": "Same-day dispatch"
+          }
+        }
+      }
+    },
+    {
+      "replaced": {
+        "id": 20,
+        "item": {
+          "text": {
+            "id": 20,
+            "text": "In stock today"
+          }
+        }
+      }
+    },
+    {
+      "block_meta": {
+        "id": 21,
+        "kind": "paragraph",
+        "key": null,
+        "label": "In-store pickup",
+        "stable": null,
+        "rows_below": null
+      }
+    },
+    {
+      "added": {
+        "parent": 100,
+        "after": 21,
+        "item": {
+          "block": {
+            "id": 50,
+            "kind": "details",
+            "items": [
+              {
+                "text": {
+                  "id": 51,
+                  "text": "Delivery notes"
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        }
+      }
+    },
+    {
+      "moved": {
+        "id": 40,
+        "parent": 50,
+        "after": 51
+      }
+    },
+    {
+      "replaced": {
+        "id": 40,
+        "item": {
+          "control": {
+            "id": 40,
+            "stable": {
+              "key": "field-40",
+              "ambiguous": false
+            },
+            "role": "textbox",
+            "name": "Delivery instructions",
+            "href": null,
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        }
+      }
+    },
+    {
+      "value": {
+        "id": 30,
+        "old": "1",
+        "new": "2"
+      }
+    },
+    {
+      "added": {
+        "parent": 100,
+        "after": 30,
+        "item": {
+          "control": {
+            "id": 70,
+            "stable": {
+              "key": "field-70",
+              "ambiguous": false
+            },
+            "role": "textbox",
+            "name": "Gift message",
+            "href": null,
+            "value": null,
+            "states": [
+              "required"
+            ],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        }
+      }
+    },
+    {
+      "meta": {
+        "frames": {
+          "stats": {
+            "shown": 0,
+            "tiny": 0,
+            "cross_origin": 0,
+            "empty": 0,
+            "unread": 1
+          },
+          "skipped": []
+        },
+        "truncated": null,
+        "ref_order": [
+          {
+            "id": 40,
+            "role": "textbox",
+            "name": "Delivery instructions"
+          },
+          {
+            "id": 30,
+            "role": "textbox",
+            "name": "Quantity"
+          },
+          {
+            "id": 70,
+            "role": "textbox",
+            "name": "Gift message"
+          }
+        ]
+      }
+    }
+  ]
+}

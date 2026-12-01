@@ -1,0 +1,15 @@
+$ tabref open --launch http://127.0.0.1:PORT/change_report_form_error.html --profile TMP/profile
+stdout:
+page "Ticket form" http://127.0.0.1:PORT/change_report_form_error.html · refs eN = eN
+Ticket could not be saved: enter an owner.
+form: [e1 select Status = "Open" options: Open | Pending | Resolved] [e5 select Priority = "Normal" options: Normal | High] [e8 button Save ticket]
+-- 2 lines, 191 chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref --json click 'Save ticket'
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","count":1,"dialogs":[],"navigated":true,"page":{"after_to":null,"chars_total":193,"complete":true,"first_cut_line":null,"frames_skipped":0,"lines":["Ticket could not be saved: enter an owner.","form: [e9 select Status = \"Open\" options: Open | Pending | Resolved] [e13 select Priority = \"Normal\" options: Normal | High] [e16 button Save ticket]"],"lines_shown":2,"lines_total":2,"ref_count":8,"skipped_frames":[],"snapshot_id":"SNAP","title":"Ticket form","unreadable_frames":0,"url":"http://127.0.0.1:PORT/form-error?status=Open&priority=Normal"},"point":{"x":472.0,"y":58.0},"target":"\"Save ticket\"","title":"Ticket form","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/form-error?status=Open&priority=Normal"}}
+stderr:
+exit: 0

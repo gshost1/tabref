@@ -1,0 +1,3 @@
+page "Link" https://fixture.test/page
+[e1 -> /x]
+-- 1 line, 11 chars, all shown
