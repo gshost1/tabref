@@ -8,7 +8,10 @@ fn adopted_present_ref_wait_keeps_the_direct_trace() {
     let tabref = harness("legacy-wait-trace");
     let proxy = Proxy::new(&tabref.browser);
     let paths = scratch("legacy-wait-trace");
-    let port = serve(&[("/wait", "<label>Field <input value=ready></label>")]);
+    let port = serve(&[(
+        "/wait",
+        "<label>Field <input value=ready></label><label>Password <input type=password value=hidden-test-value></label><button id=drift>Before</button>",
+    )]);
     let url = format!("http://127.0.0.1:{port}/wait");
     let candidate = OsStr::new(env!("CARGO_BIN_EXE_tabref"));
     let direct = std::env::var_os("TABREF_DIRECT_02");
@@ -32,9 +35,26 @@ fn adopted_present_ref_wait_keeps_the_direct_trace() {
     let full = RefId::new(&snapshot, u32::try_from(index + 1).unwrap()).to_string();
     let short = full.rsplit_once(':').unwrap().1;
     let at_short = format!("@{short}");
+    let short_for = |name| {
+        let index = map
+            .refs
+            .iter()
+            .position(|entry| entry.name.as_deref() == Some(name))
+            .unwrap();
+        format!("e{}", index + 1)
+    };
+    let password = short_for("Password");
+    let drift = short_for("Before");
     let batch = format!("expect {short} is value=ready\n");
     let mut proof = Proof::new("wait", warm, &paths.0, port);
     proof.replace(snapshot.clone(), "<snapshot>");
+    let password_node = map
+        .refs
+        .iter()
+        .find(|entry| entry.name.as_deref() == Some("Password"))
+        .map(|entry| ElementToken::parse(&entry.token).unwrap().backend_node_id)
+        .unwrap();
+    proof.replace(format!("DOM node {password_node} is"), "DOM node <node> is");
     if warm != 0 {
         checked(
             call(candidate, seed.base_dir(), &proxy, &["daemon", "stop"], ""),
@@ -55,6 +75,34 @@ fn adopted_present_ref_wait_keeps_the_direct_trace() {
             "",
             true,
         ),
+        (
+            "json-tab-visible",
+            &[
+                "--json",
+                "--tab",
+                &map.tab_id,
+                "wait",
+                "--ref",
+                short,
+                "--state",
+                "visible",
+            ],
+            "",
+            true,
+        ),
+        (
+            "password-value",
+            &[
+                "--json",
+                "wait",
+                "--ref",
+                &password,
+                "--state",
+                "value=hidden-test-value",
+            ],
+            "",
+            false,
+        ),
         ("batch-ready", &["--timeout", "1400", "do"], &batch, true),
         (
             "short-value-timeout",
@@ -67,6 +115,12 @@ fn adopted_present_ref_wait_keeps_the_direct_trace() {
                 "--state",
                 "value=other",
             ],
+            "",
+            false,
+        ),
+        (
+            "drifted",
+            &["wait", "--ref", &drift, "--state", "enabled"],
             "",
             false,
         ),
@@ -83,7 +137,16 @@ fn adopted_present_ref_wait_keeps_the_direct_trace() {
             .write_state(&format!("refs-latest-{}", map.tab_id), &snapshot)
             .unwrap();
         checked(
-            call(binary, store.base_dir(), &proxy, &["js", "true"], ""),
+            call(
+                binary,
+                store.base_dir(),
+                &proxy,
+                &[
+                    "js",
+                    "document.getElementById('drift').textContent = 'After'; true",
+                ],
+                "",
+            ),
             &["js"],
         );
         let mut samples = Vec::new();
@@ -92,11 +155,16 @@ fn adopted_present_ref_wait_keeps_the_direct_trace() {
                 measure(binary, store.base_dir(), &proxy, (args, stdin), warm);
             assert_eq!(output.status.success(), succeeds, "{args:?}: {output:?}");
             assert!(
-                trace
-                    .iter()
-                    .any(|method| method == "Runtime.callFunctionOn"),
+                workload == "drifted"
+                    || trace
+                        .iter()
+                        .any(|method| method == "Runtime.callFunctionOn"),
                 "{args:?}: {output:?}; {trace:?}"
             );
+            if workload == "password-value" {
+                assert!(!String::from_utf8_lossy(&output.stdout).contains("hidden-test-value"));
+                assert!(!String::from_utf8_lossy(&output.stderr).contains("hidden-test-value"));
+            }
             samples.push(proof.sample(workload, &output, &trace, attached));
         }
         proof.check(name == "direct", &samples);

@@ -108,6 +108,7 @@ pub(crate) fn wait_for(
                             deadline,
                         )
                         .map_err(|mut error| {
+                            // Use the caller's ref spelling in the 0.2 timeout receipt.
                             if error.kind() == Some("wait_timeout")
                                 && let Some((prefix, suffix)) =
                                     error.message.split_once(" ms for {ref} to be ")

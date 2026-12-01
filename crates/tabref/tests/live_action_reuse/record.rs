@@ -46,10 +46,15 @@ impl Proof {
                     text = text.replace(line, "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it");
                 }
             }
-            if let Ok(json) = serde_json::from_str::<Value>(&text)
-                && let Some(warnings) = json["data"]["warnings"].as_array()
-            {
-                for warning in warnings {
+            if let Ok(json) = serde_json::from_str::<Value>(&text) {
+                for warning in [
+                    &json["data"]["warnings"],
+                    &json["error"]["details"]["warnings"],
+                ]
+                .into_iter()
+                .filter_map(Value::as_array)
+                .flatten()
+                {
                     if warning.as_str().is_some_and(|warning| {
                         warning.starts_with("port ")
                             && warning.ends_with("not by a Chrome of this user; tabref attached only because --cdp names it")
@@ -61,17 +66,28 @@ impl Proof {
                     }
                 }
             }
+            if let Ok(json) = serde_json::from_str::<Value>(&text)
+                && json["command"] == "wait"
+                && let Some(elapsed) = json["data"]["elapsed_ms"].as_u64()
+                && elapsed > 0
+            {
+                text = text.replacen(
+                    &format!(r#""elapsed_ms":{elapsed},"#),
+                    r#""elapsed_ms":"<elapsed>","#,
+                    1,
+                );
+            }
             if let Some((prefix, rest)) = text.split_once("ok after ")
                 && let Some((elapsed, suffix)) = rest.split_once(" ms waiting for ")
-                && !elapsed.is_empty()
-                && elapsed.bytes().all(|b| b.is_ascii_digit())
+                && elapsed.parse::<u64>().is_ok_and(|ms| ms > 0)
             {
                 text = format!("{prefix}ok after <elapsed> ms waiting for {suffix}");
             }
-            if let Some((prefix, rest)) = text.split_once("error TIMEOUT (wait_timeout): waited ")
+            if name == "short-value-timeout"
+                && let Some((prefix, rest)) =
+                    text.split_once("error TIMEOUT (wait_timeout): waited ")
                 && let Some((elapsed, suffix)) = rest.split_once(" ms for ")
-                && !elapsed.is_empty()
-                && elapsed.bytes().all(|b| b.is_ascii_digit())
+                && elapsed.parse::<u64>().is_ok_and(|ms| ms >= 1200)
             {
                 text = format!(
                     "{prefix}error TIMEOUT (wait_timeout): waited <elapsed> ms for {suffix}"

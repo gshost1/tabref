@@ -60,6 +60,52 @@
       "Page.getFrameTree",
       "DOM.resolveNode",
       "Runtime.callFunctionOn",
+      "Runtime.releaseObject"
+    ],
+    "exit": 0,
+    "name": "json-tab-visible",
+    "stderr": "",
+    "stdout": "{\"version\":\"1.0\",\"ok\":true,\"command\":\"wait\",\"data\":{\"detail\":\"\",\"elapsed_ms\":\"<elapsed>\",\"now\":\"visible\",\"warnings\":[\"port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\"]}}\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject"
+    ],
+    "exit": 1,
+    "name": "password-value",
+    "stderr": "",
+    "stdout": "{\"version\":\"1.0\",\"ok\":false,\"command\":\"wait\",\"error\":{\"code\":\"ACTION_NOT_SUPPORTED\",\"message\":\"DOM node <node> is a password field; tabref never compares or prints its value\",\"suggestion\":\"wait for another state of it: enabled, visible, hidden or gone\",\"details\":{\"kind\":\"secret_value_wait\",\"warnings\":[\"port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\"]},\"disposition\":{\"delivery\":\"not_delivered\",\"retry\":\"safe\"}}}\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
       "Runtime.callFunctionOn",
       "Runtime.releaseObject"
     ],
@@ -90,6 +136,31 @@
     "exit": 1,
     "name": "short-value-timeout",
     "stderr": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nerror TIMEOUT (wait_timeout): waited <elapsed> ms for @e1 to be value \"••••••••\"\nhint: The page may be busy; retry with a longer --timeout\n",
+    "stdout": ""
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Target.setAutoAttach",
+      "Page.getFrameTree",
+      "DOMSnapshot.captureSnapshot",
+      "Accessibility.getFullAXTree",
+      "Target.setAutoAttach",
+      "Target.getTargetInfo"
+    ],
+    "exit": 1,
+    "name": "drifted",
+    "stderr": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nerror STALE_REF (cdp_node_drift): @<snapshot>:e3 changed since its snapshot; the page no longer shows button \"Before\"\n",
     "stdout": ""
   }
 ]
