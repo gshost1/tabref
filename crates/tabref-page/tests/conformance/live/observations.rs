@@ -3,7 +3,7 @@ use std::process::{Command, Output};
 use tabref_core::contract::{Event, FrameSkipReason, Item, SECRET_QUERY_KEYS};
 
 use super::{
-    harness::{MIRROR_NOTICE, SILENCE_CHILD, config, items, run_at},
+    harness::{MIRROR_NOTICE, SILENCE_CHILD, TIMING_ROWS, TabSetup, config, items, run_at},
     server,
 };
 
@@ -20,7 +20,7 @@ fn assert_no_legacy_events(events: &[Event]) {
 /// §8 and §10.4: Legacy omits Console, Exception and Request events.
 #[test]
 fn c18_action_events_exclude_the_predispatch_console_line() {
-    run_at(config(), server::url, false, |page| {
+    run_at(config(), server::url, TabSetup::Background, |page| {
         page.eval("new Promise(resolve => setTimeout(() => { console.log('before dispatch'); onRun = () => console.log('from click'); resolve(true); }, 20))");
         let outcome = page.click("Run");
         let console: Vec<_> = outcome
@@ -45,7 +45,7 @@ fn c24_console_and_request_rings_have_separate_caps() {
     let settings = config();
     let event_cap = settings.event_cap;
     let request_cap = settings.request_cap;
-    run_at(settings, server::url, false, |page| {
+    run_at(settings, server::url, TabSetup::Background, |page| {
         let cursor = page.engine.events_since(&page.tab, 0).unwrap().cursor;
         page.eval(&format!(
             "for (let i=0; i<{}; ++i) console.log('ring-' + i); true",
@@ -119,7 +119,7 @@ fn c24_console_and_request_rings_have_separate_caps() {
 /// §8 and §10.4: Legacy exposes navigation events, not Request events.
 #[test]
 fn c25_request_urls_redact_every_secret_query_key() {
-    run_at(config(), server::url, false, |page| {
+    run_at(config(), server::url, TabSetup::Background, |page| {
         let keys: Vec<_> = SECRET_QUERY_KEYS
             .iter()
             .flat_map(|key| [key.to_string(), key.to_ascii_uppercase()])
@@ -204,25 +204,38 @@ fn c26_engine_does_not_write_stdout_or_stderr() {
     let self_name = self_name.split_once("::").unwrap().1;
     assert!(rows.len() > 1 && rows.contains(&self_name), "{listing}");
     let mirror_skip = std::env::var("TABREF_ENGINE").as_deref() == Ok("mirror");
-    let failures: Vec<_> = rows
+    let (timing_rows, other_rows): (Vec<_>, Vec<_>) = rows
         .iter()
-        .filter(|&&row| row != self_name)
-        .filter_map(|row| {
-            let child = Command::new(&executable)
-                .args(["--exact", row, "--nocapture", "--color", "never"])
-                .env(SILENCE_CHILD, "1")
-                .output()
-                .unwrap();
-            (!only_libtest_output(row, rows.len() - 1, &child, mirror_skip)).then(|| {
-                format!(
-                    "{row} ({}):\nstdout: {:?}\nstderr: {:?}",
-                    child.status,
-                    String::from_utf8_lossy(&child.stdout),
-                    String::from_utf8_lossy(&child.stderr)
-                )
-            })
+        .copied()
+        .filter(|&row| row != self_name)
+        .partition(|row| {
+            ["network::c19_", "network::c20_", "network::c21_"]
+                .iter()
+                .any(|prefix| row.starts_with(prefix))
+        });
+    assert_eq!(timing_rows.len(), 3, "{listing}");
+    let run_child = |row: &str| {
+        let child = Command::new(&executable)
+            .args(["--exact", row, "--nocapture", "--color", "never"])
+            .env(SILENCE_CHILD, "1")
+            .output()
+            .unwrap();
+        (!only_libtest_output(row, rows.len() - 1, &child, mirror_skip)).then(|| {
+            format!(
+                "{row} ({}):\nstdout: {:?}\nstderr: {:?}",
+                child.status,
+                String::from_utf8_lossy(&child.stdout),
+                String::from_utf8_lossy(&child.stderr)
+            )
         })
-        .collect();
+    };
+    let mut failures: Vec<_> = other_rows.into_iter().filter_map(run_child).collect();
+    {
+        let _timing = TIMING_ROWS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        failures.extend(timing_rows.into_iter().filter_map(run_child));
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
@@ -304,7 +317,7 @@ fn c27_cross_origin_frames_are_captured_and_truncated_per_frame() {
                 crate::common::serve(&[("/", &outer)])
             )
         },
-        false,
+        TabSetup::Background,
         |page| {
             let model = page.look();
             let frame_captured = items(&model.body).iter().any(|item| matches!(item, tabref_core::contract::Item::Text { text, .. } if text.contains("Cross origin marker")));

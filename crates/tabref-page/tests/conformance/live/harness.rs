@@ -31,10 +31,10 @@ pub(super) struct Page<'a> {
     endpoint: BrowserEndpoint,
 }
 
-enum TabSetup {
+pub(super) enum TabSetup {
     Background,
-    Download,
     Foreground,
+    ForegroundDownload,
 }
 
 fn engine_under_test(
@@ -94,7 +94,7 @@ pub(super) fn run(pages: &[(&str, &str)], config: EngineConfig, test: impl FnOnc
     run_at(
         config,
         || format!("http://127.0.0.1:{}/", serve(pages)),
-        false,
+        TabSetup::Background,
         test,
     );
 }
@@ -102,20 +102,12 @@ pub(super) fn run(pages: &[(&str, &str)], config: EngineConfig, test: impl FnOnc
 pub(super) fn run_at(
     config: EngineConfig,
     url: impl FnOnce() -> String,
-    downloads: bool,
+    setup: TabSetup,
     test: impl FnOnce(&mut Page<'_>),
 ) {
-    run_session(
-        config,
-        url,
-        if downloads {
-            TabSetup::Download
-        } else {
-            TabSetup::Background
-        },
-        None::<fn(&mut Page<'_>)>,
-        |page, _| test(page),
-    );
+    run_session(config, url, setup, None::<fn(&mut Page<'_>)>, |page, _| {
+        test(page)
+    });
 }
 
 pub(super) fn run_foreground(
@@ -123,12 +115,11 @@ pub(super) fn run_foreground(
     config: EngineConfig,
     test: impl FnOnce(&mut Page<'_>),
 ) {
-    run_session(
+    run_at(
         config,
         || format!("http://127.0.0.1:{}/", serve(pages)),
         TabSetup::Foreground,
-        None::<fn(&mut Page<'_>)>,
-        |page, _| test(page),
+        test,
     );
 }
 
@@ -184,7 +175,7 @@ fn open_session(url: String, setup: TabSetup) -> Session {
     let chrome = launch();
     let endpoint = chrome.browser.endpoint().unwrap();
     let mut connection = connect_to(&chrome);
-    if matches!(setup, TabSetup::Download) {
+    if matches!(setup, TabSetup::ForegroundDownload) {
         tabref_page::enable_downloads(
             &mut connection,
             Some(&chrome.browser.profile_dir),
@@ -193,7 +184,7 @@ fn open_session(url: String, setup: TabSetup) -> Session {
         .unwrap();
     }
     let tab = open_tab(&mut connection, &url).target_id;
-    if matches!(setup, TabSetup::Foreground) {
+    if matches!(setup, TabSetup::Foreground | TabSetup::ForegroundDownload) {
         activate_target(&mut connection, &tab, deadline()).unwrap();
     }
     Session {

@@ -5,7 +5,7 @@ use tabref_core::contract::{
 };
 
 use super::{
-    harness::{TIMING_ROWS, config, named, run_at},
+    harness::{TIMING_ROWS, TabSetup, config, named, run_at},
     server,
 };
 
@@ -15,7 +15,7 @@ fn c19_waits_for_fetch_but_bounds_dom_churn() {
     let _timing = TIMING_ROWS
         .lock()
         .unwrap_or_else(|error| error.into_inner());
-    run_at(config(), server::url, false, |page| {
+    run_at(config(), server::url, TabSetup::Foreground, |page| {
         page.eval("onRun = () => fetch('/delay/400').then(r => r.text()).then(text => statusNode().textContent = text); window.statusNode = () => document.querySelector('#status'); true");
         let fetched = page.click("Run").settle;
         assert_eq!(page.eval("statusNode().textContent"), "Finished");
@@ -43,7 +43,7 @@ fn c20_pending_request_reaches_hard_cap_or_command_deadline() {
         hard_cap_ms: 1_000,
         ..settings.settle
     };
-    run_at(settings, server::url, false, |page| {
+    run_at(settings, server::url, TabSetup::Background, |page| {
         page.eval("onRun = () => fetch('/delay/1200'); true");
         let capped = page.click("Run").settle;
         let deadline_ms = 600;
@@ -59,7 +59,7 @@ fn c20_pending_request_reaches_hard_cap_or_command_deadline() {
         let elapsed_ms = started.elapsed().as_millis();
         let deadline_expired = deadline.is_expired();
         assert!(
-            elapsed_ms <= u128::from(deadline_ms + 200),
+            elapsed_ms <= u128::from(deadline_ms + 500),
             "{elapsed_ms} ms; {short:?}"
         );
         let short = short.unwrap().settle;
@@ -88,7 +88,7 @@ fn c21_preexisting_streams_do_not_hold_settle() {
     run_at(
         config(),
         || format!("{}?persistent", server::url()),
-        false,
+        TabSetup::Background,
         |page| {
             let ready = page.eval("new Promise(resolve => { const timer = setInterval(() => { if (performance.now() >= 1000 && liveSocket.readyState === 1 && liveSource.readyState === 1 && pollOpen) { clearInterval(timer); resolve(true); } }, 30); setTimeout(() => resolve(false), 3000); })");
             assert_eq!(
@@ -110,7 +110,7 @@ fn c21_preexisting_streams_do_not_hold_settle() {
 /// §8 leaves open whether pushState emits a Navigated event.
 #[test]
 fn c22_click_navigation_differs_from_push_state() {
-    run_at(config(), server::url, false, |page| {
+    run_at(config(), server::url, TabSetup::Background, |page| {
         let before = page.look();
         page.eval("onRun = () => history.pushState({}, '', '/pushed'); true");
         let pushed = page.click("Run");

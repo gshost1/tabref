@@ -38,7 +38,7 @@ fn c04_text_attributes_options_clickability_and_labels_replay() {
             "text.firstChild.data = 'Edited text'",
             "nameControl.setAttribute('aria-label', 'New name')",
             "options.innerHTML = '<option>Refilled</option>'",
-            "hit.setAttribute('onclick', 'void 0')",
+            "hit.setAttribute('role', 'button')",
             "region.setAttribute('aria-label', 'Renamed section')",
         ]
         .into_iter()
@@ -64,15 +64,42 @@ fn c04_text_attributes_options_clickability_and_labels_replay() {
                     })
                     .unwrap_or_else(|| panic!("missing original model item for {edit}"));
                 let expected = item.id();
-                assert!(set.records.iter().any(|record| match (index, record) {
-                    (0, Change::Text { id, new, .. }) => *id == expected && new == "Edited text",
-                    (1, Change::Replaced { id, item: Item::Control(control) }) => *id == expected && control.name == "New name",
-                    (2, Change::Replaced { id, item: Item::Control(control) }) => *id == expected && control.options.iter().any(|option| option.label == "Refilled"),
-                    (3, Change::Replaced { id, item: Item::Control(control) }) => *id == expected && control.clickable,
-                    (3, Change::States { id, .. }) => *id == expected && items(&after.body).iter().any(|item| matches!(item, Item::Control(control) if control.id == expected && control.clickable)),
-                    (4, Change::BlockMeta { id, label, .. }) => *id == expected && label.as_deref() == Some("Renamed section"),
-                    _ => false,
-                }), "{edit}: expected a record for {expected:?}; {set:?}");
+                assert!(
+                    set.records.iter().any(|record| match (index, record) {
+                        (0, Change::Text { id, new, .. }) =>
+                            *id == expected && new == "Edited text",
+                        (
+                            1,
+                            Change::Replaced {
+                                id,
+                                item: Item::Control(control),
+                            },
+                        ) => *id == expected && control.name == "New name",
+                        (
+                            2,
+                            Change::Replaced {
+                                id,
+                                item: Item::Control(control),
+                            },
+                        ) =>
+                            *id == expected
+                                && control
+                                    .options
+                                    .iter()
+                                    .any(|option| option.label == "Refilled"),
+                        (
+                            3,
+                            Change::Replaced {
+                                id,
+                                item: Item::Control(control),
+                            },
+                        ) => *id == expected && control.clickable,
+                        (4, Change::BlockMeta { id, label, .. }) =>
+                            *id == expected && label.as_deref() == Some("Renamed section"),
+                        _ => false,
+                    }),
+                    "{edit}: expected a record for {expected:?}; {set:?}"
+                );
             }
         }
     });
@@ -176,7 +203,7 @@ fn c08_more_than_record_cap_overflows() {
     });
 }
 
-/// §4: History retention is bounded by versions, not the number of records.
+/// §4: History includes the current version and the version history_versions steps back.
 #[test]
 fn c09_old_history_is_gone_and_prior_document_is_navigated() {
     let config = tabref_core::contract::EngineConfig {
@@ -186,7 +213,9 @@ fn c09_old_history_is_gone_and_prior_document_is_navigated() {
     let history = config.history_versions;
     run(&[("/", EDITS), ("/next", DOCUMENT)], config, |page| {
         page.look();
-        for i in 0..=history {
+        page.eval("text.firstChild.data = 'Edit 0'");
+        let oldest = page.look();
+        for i in 1..=history {
             page.eval(&format!("text.firstChild.data = 'Edit {i}'"));
             page.look();
         }
@@ -194,8 +223,27 @@ fn c09_old_history_is_gone_and_prior_document_is_navigated() {
         let boundary = before.version - history as u64;
         assert_eq!(page.since(boundary - 1), Since::Gone);
         if let Some(set) = records(page, boundary) {
+            assert_eq!(oldest.version, boundary);
             assert!(!set.overflow && !set.navigated, "{set:?}");
             assert_eq!(set.to, before.version);
+            let id = items(&oldest.body)
+                .into_iter()
+                .find(|item| matches!(item, Item::Text { text, .. } if text == "Edit 0"))
+                .unwrap()
+                .id();
+            assert_eq!(
+                set.records,
+                [Change::Text {
+                    id,
+                    old: "Edit 0".into(),
+                    new: format!("Edit {history}"),
+                }]
+            );
+        }
+        if let Some(set) = records(page, before.version) {
+            assert!(!set.overflow && !set.navigated, "{set:?}");
+            assert_eq!(set.to, before.version);
+            assert!(set.records.is_empty(), "{set:?}");
         }
         let next = format!("{}/next", before.url.trim_end_matches('/'));
         page.open(&next);

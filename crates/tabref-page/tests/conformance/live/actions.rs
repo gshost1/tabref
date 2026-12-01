@@ -193,7 +193,7 @@ fn receipt(page: &mut Page<'_>, name: &str, navigated: bool) {
 
 #[test]
 fn c17_exact_readback_set_and_written_values() {
-    run(&[("/", HTML)], config(), |page| {
+    run_foreground(&[("/", HTML)], config(), |page| {
         for (action, expected) in [
             (Action::Fill { text: "Ada".into() }, "Ada"),
             (
