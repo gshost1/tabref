@@ -17,6 +17,22 @@ use super::session_ledger::SessionLedger;
 use super::waiter::Waiter;
 use crate::transport::cdp_transport::CdpTransport;
 
+struct Disconnected;
+
+impl CdpTransport for Disconnected {
+    fn send_text(&mut self, _: &str, _: Deadline) -> Result<(), AppError> {
+        Err(crate::transport_closed("CDP connection disconnected"))
+    }
+
+    fn receive_text(&mut self, _: Deadline) -> Result<String, AppError> {
+        Err(crate::transport_closed("CDP connection disconnected"))
+    }
+
+    fn poll_text(&mut self) -> Result<Option<String>, AppError> {
+        Err(crate::transport_closed("CDP connection disconnected"))
+    }
+}
+
 /// A CDP client over one transport. Requests carry monotonic ids and may be
 /// pipelined: [`send`](Self::send) several, then collect each reply with
 /// [`reply`](Self::reply) or whichever comes first with
@@ -60,6 +76,12 @@ impl CdpConnection {
             initial_attach: false,
             fresh_targets: HashSet::new(),
         }
+    }
+
+    /// Drops the transport and retires this connection.
+    pub fn disconnect(&mut self) {
+        self.transport = Box::new(Disconnected);
+        self.health.closed = true;
     }
 
     /// Whether a JavaScript dialog that opens while this connection waits is

@@ -4,6 +4,8 @@ mod connection;
 mod diff;
 mod dom_control;
 mod events;
+#[cfg(feature = "fault-inject")]
+mod faults;
 mod history;
 mod live;
 mod methods;

@@ -139,6 +139,8 @@ impl Engine for MirrorEngine {
             Action::Scroll(ScrollTo::Into(id)) => Some(*id),
             _ => None,
         };
+        #[cfg(feature = "fault-inject")]
+        let sends_before = self.connection.connection().input_sends();
         let mut dispatch = None;
         let acted = (|| {
             let mut legacy = self.action_resolver(tab, &target, Some(&action), deadline)?;
@@ -189,6 +191,12 @@ impl Engine for MirrorEngine {
             && let Some(roots) = self.tabs.get(tab).and_then(|state| state.roots)
         {
             result.target = roots.0;
+        }
+        #[cfg(feature = "fault-inject")]
+        if self.connection.connection().input_sends() > sends_before
+            && let Err(error) = self.fault_after_dispatch(tab, deadline)
+        {
+            result.delivery = uncertain(&error);
         }
         let synced = if let Some(start) = start {
             let settled = self.settle_action(tab, start, deadline).map(|settle| {
