@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
 use serde::Deserialize;
-use tabref_core::contract::{BlockKind, NodeId, PageModel};
+use tabref_core::contract::{Block, BlockKind, Item, NodeId, PageModel};
+use tabref_core::{AppError, ErrorCode};
 
 use super::RefBook;
 use super::body::{Layout, Node, find, main_block, quantity};
@@ -9,6 +10,10 @@ use super::escaped::Escaped;
 use super::lines::{Line, Output, WindowKind};
 use super::metadata::{FIND_HINT, frames_line, header, size, truncation_line};
 use super::ref_book::Numbering;
+
+#[cfg(test)]
+#[path = "text_tests.rs"]
+mod text_tests;
 
 const VIEW_BUDGET: usize = 12_000;
 const ALL_BUDGET: usize = 80_000;
@@ -49,6 +54,38 @@ pub(crate) fn render_main(
     refs: &mut RefBook,
 ) -> Rendered {
     render(model, root, opts, refs, true)
+}
+
+pub(crate) fn section_root(model: &PageModel, label: &str) -> Result<NodeId, AppError> {
+    fn labelled(block: &Block, label: &str, matches: &mut Vec<NodeId>) {
+        if block.label.as_deref() == Some(label) {
+            matches.push(block.id);
+        }
+        for item in &block.items {
+            if let Item::Block(child) = item {
+                labelled(child, label, matches);
+            }
+        }
+    }
+    let mut matches = Vec::new();
+    labelled(&model.body, label, &mut matches);
+    labelled(&model.dialogs, label, &mut matches);
+    let label = super::tokens::quote_label(label).text;
+    let (code, kind, message) = match matches.as_slice() {
+        [root] => return Ok(*root),
+        [] => (
+            "locate_not_found",
+            ErrorCode::ElementNotFound,
+            format!("no block is labelled {label}"),
+        ),
+        many => (
+            "locate_ambiguous",
+            ErrorCode::AmbiguousTarget,
+            format!("{} blocks are labelled {label}", many.len()),
+        ),
+    };
+    Err(AppError::new(kind, message)
+        .with_details(serde_json::json!({"kind": code, "candidates": matches})))
 }
 
 fn render(

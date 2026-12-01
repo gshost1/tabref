@@ -14,9 +14,9 @@ mod tokens;
 mod view;
 
 pub(crate) use find::render_find;
-pub(crate) use json::{find_json, view_json};
+pub(crate) use json::{find_json, view_data, view_json};
 pub(crate) use ref_book::{RefBook, RefError};
-pub(crate) use view::{Rendered, RowWindow, ViewOptions, render_main, render_view};
+pub(crate) use view::{Rendered, RowWindow, ViewOptions, render_main, render_view, section_root};
 
 #[cfg(test)]
 mod ref_book_tests;

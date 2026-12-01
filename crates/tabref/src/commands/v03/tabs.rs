@@ -1,0 +1,127 @@
+use serde_json::json;
+use tabref_cdp::activate_target;
+use tabref_core::contract::{TabInfo, redact_url};
+use tabref_core::{AppError, ErrorCode};
+
+use crate::commands::tabs::short_id;
+use crate::output::outcome::Outcome;
+use crate::session::Session;
+use crate::view::node_line::quote_text;
+use crate::view::v03::ViewOptions;
+
+use super::engine_call::with_engine;
+use super::report::success;
+use super::see::{self, Scope};
+use super::state::State;
+
+pub(super) fn list(session: &mut Session, command: &str) -> Result<Outcome, AppError> {
+    let current = session.current_tab_unclaimed()?.map(|tab| tab.target_id);
+    listed(command, &tabs(session)?, current.as_deref())
+}
+
+pub(super) fn switch(
+    session: &mut Session,
+    state: &State,
+    command: &str,
+    hint: &str,
+) -> Result<Outcome, AppError> {
+    let tab = select(&tabs(session)?, hint)?.id.clone();
+    let deadline = session.deadline();
+    activate_target(session.connection(), &tab, deadline)?;
+    session.use_tab(&tab)?;
+    see::view(
+        session,
+        state,
+        command,
+        Scope::Page,
+        &ViewOptions::default(),
+    )
+}
+
+pub(super) fn close(
+    session: &mut Session,
+    command: &str,
+    hint: Option<&str>,
+    list: bool,
+) -> Result<Outcome, AppError> {
+    let tabs_before = tabs(session)?;
+    let current = session.current_tab_unclaimed()?.map(|tab| tab.target_id);
+    let tab = select(&tabs_before, hint.or(current.as_deref()).unwrap_or("0"))?
+        .id
+        .clone();
+    let left = with_engine(session, |engine| {
+        engine.close(&tab)?;
+        engine.tabs()
+    })?;
+    let current = if current.as_deref() == Some(&tab) {
+        session.forget_tab();
+        if let Some(tab) = left.first() {
+            session.use_tab(&tab.id)?;
+        }
+        left.first().map(|tab| tab.id.as_str())
+    } else {
+        current.as_deref()
+    };
+    let mut text = format!("closed id={}; {} tabs left", short_id(&tab), left.len());
+    let mut data = json!({"closed": tab, "tabs_left": left.len(), "current": current});
+    if list {
+        let (lines, tabs) = listing(&left, current);
+        if !lines.is_empty() {
+            text.push('\n');
+            text.push_str(&lines);
+        }
+        data["tabs"] = tabs;
+    }
+    success(command, text, None, data)
+}
+
+fn tabs(session: &mut Session) -> Result<Vec<TabInfo>, AppError> {
+    with_engine(session, |engine| engine.tabs())
+}
+
+fn listed(command: &str, tabs: &[TabInfo], current: Option<&str>) -> Result<Outcome, AppError> {
+    let (text, values) = listing(tabs, current);
+    success(command, text, None, json!({"tabs": values}))
+}
+
+fn listing(tabs: &[TabInfo], current: Option<&str>) -> (String, serde_json::Value) {
+    let mut lines = Vec::new();
+    let mut values = Vec::new();
+    for tab in tabs {
+        let active = current == Some(&tab.id);
+        let mark = if active { '*' } else { ' ' };
+        let url = redact_url(&tab.url);
+        lines.push(format!(
+            "{mark}[{}] {} {url} id={}",
+            tab.index,
+            quote_text(&tab.title),
+            short_id(&tab.id)
+        ));
+        values.push(json!({
+            "index": tab.index, "id": tab.id, "url": url, "title": tab.title, "current": active,
+        }));
+    }
+    (lines.join("\n"), json!(values))
+}
+
+fn select<'a>(tabs: &'a [TabInfo], hint: &str) -> Result<&'a TabInfo, AppError> {
+    let index = hint.parse::<usize>().ok();
+    let hint = hint.to_ascii_lowercase();
+    let mut matches = tabs.iter().filter(|tab| {
+        index.map_or_else(
+            || tab.id.to_ascii_lowercase().starts_with(&hint),
+            |index| tab.index == index,
+        )
+    });
+    match (matches.next(), matches.next()) {
+        (Some(tab), None) => Ok(tab),
+        (None, _) => Err(AppError::new(
+            ErrorCode::WindowNotFound,
+            format!("No tab matches {hint}"),
+        )),
+        _ => Err(AppError::new(
+            ErrorCode::AmbiguousTarget,
+            format!("More than one tab matches {hint}"),
+        )),
+    }
+}

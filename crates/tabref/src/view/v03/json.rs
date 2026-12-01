@@ -17,17 +17,28 @@ pub(crate) struct Reply<'a> {
     data: Value,
 }
 
+impl Reply<'_> {
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+}
+
 pub(crate) fn view_json<'a>(
     command: &'a str,
     model: &PageModel,
     rendered: &Rendered,
     refs: &RefBook,
 ) -> Reply<'a> {
+    let view = view_data(model, &rendered.printed, refs);
+    envelope(command, rendered.text.clone(), json!({ "view": view }))
+}
+
+pub(crate) fn view_data(model: &PageModel, printed: &[NodeId], refs: &RefBook) -> Value {
     let mut view = json!(model);
-    let printed: HashSet<_> = rendered.printed.iter().copied().collect();
+    let printed: HashSet<_> = printed.iter().copied().collect();
     annotate(&mut view["body"], &printed, &model.tab, refs);
     annotate(&mut view["dialogs"], &printed, &model.tab, refs);
-    envelope(command, rendered.text.clone(), json!({ "view": view }))
+    view
 }
 
 pub(crate) fn find_json<'a>(
@@ -59,23 +70,42 @@ pub(super) fn annotate(block: &mut Value, printed: &HashSet<NodeId>, tab: &str, 
     for item in items {
         if let Some(block) = item.get_mut("block") {
             annotate(block, printed, tab, refs);
-        } else if let Some(control) = item.get_mut("control")
-            && let Some(id) = control["id"].as_u64().map(NodeId)
-            && printed.contains(&id)
-            && control["addressable"] == true
-            && let Some(number) = refs.number(tab, id)
-        {
-            control["ref"] = json!(format!("e{number}"));
+        } else if let Some(control) = item.get_mut("control") {
+            mask_control(control);
+            if let Some(id) = control["id"].as_u64().map(NodeId)
+                && printed.contains(&id)
+                && control["addressable"] == true
+                && let Some(number) = refs.number(tab, id)
+            {
+                control["ref"] = json!(format!("e{number}"));
+            }
         }
     }
 }
 
 fn add_ref(value: &mut Value, control: &Control, tab: &str, refs: &RefBook) {
+    mask_control(value);
     if control.addressable
         && has_token(control)
         && let Some(number) = refs.number(tab, control.id)
     {
         value["ref"] = json!(format!("e{number}"));
+    }
+}
+
+fn mask_control(control: &mut Value) {
+    if control["states"].as_array().is_some_and(|states| {
+        states.iter().any(|state| {
+            matches!(
+                state.as_str(),
+                Some("type=password" | "protected" | "secure")
+            )
+        })
+    }) && control["value"]
+        .as_str()
+        .is_some_and(|value| !value.is_empty())
+    {
+        control["value"] = json!("••••");
     }
 }
 

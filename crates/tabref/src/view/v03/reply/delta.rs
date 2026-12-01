@@ -15,7 +15,7 @@ use records::{RecordContext, index, opens_modal};
 use view::preview_refs;
 
 pub(super) use view::full_view;
-pub(crate) use view::{RenderedUpdate, render_view_reply};
+pub(crate) use view::{RenderedUpdate, finish_view, render_view_reply};
 
 const MAX_LINES: usize = 30;
 const MAX_CHARS: usize = 2_000;

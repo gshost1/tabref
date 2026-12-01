@@ -10,7 +10,9 @@ mod notes;
 mod page_text;
 
 pub(crate) use cursor::{Cursor, CutRegion, Shown};
-pub(crate) use delta::{Delta, FullReason, RenderedUpdate, render_delta, render_view_reply};
+pub(crate) use delta::{
+    Delta, FullReason, RenderedUpdate, finish_view, render_delta, render_view_reply,
+};
 pub(crate) use errors::{ErrorDisplay, ErrorInput, ErrorText, RefusalContext, display_refusal};
 pub(crate) use json::{action_json, error_json};
 pub(crate) use notes::{note_receipt, notes_line};

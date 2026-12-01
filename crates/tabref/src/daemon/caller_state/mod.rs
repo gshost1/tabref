@@ -25,6 +25,17 @@ const MAX_STATE_BYTES: u64 = 4 * 1024 * 1024;
 #[serde(transparent)]
 pub(crate) struct CallerId(pub(crate) String);
 
+pub(crate) fn local_caller() -> CallerId {
+    #[cfg(unix)]
+    let value = client_caller();
+    #[cfg(not(unix))]
+    let value = std::env::var("TABREF_CALLER")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(limit_caller);
+    CallerId(value.unwrap_or_else(|| "local".to_owned()))
+}
+
 pub(super) fn limit_caller(caller: String) -> String {
     if caller.len() <= 128 {
         return caller;

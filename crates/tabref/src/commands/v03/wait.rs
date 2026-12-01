@@ -1,0 +1,148 @@
+use serde_json::json;
+use tabref_core::contract::{WaitFor, WaitOutcome};
+use tabref_core::{AppError, ErrorCode};
+
+use crate::commands::batch_step::BatchStep;
+use crate::commands::wait_condition::Condition;
+use crate::commands::wait_flags::WaitFlags;
+use crate::output::outcome::Outcome;
+use crate::session::Session;
+use crate::view::v03::reply::{Delta, ErrorInput, error_json, render_error, render_wait_satisfied};
+
+use super::action;
+use super::engine_call::with_engine;
+use super::report::{carry_error, display, error, success};
+use super::state::State;
+
+pub(super) fn step(
+    session: &mut Session,
+    state: &State,
+    step: &BatchStep,
+) -> Result<Outcome, AppError> {
+    let args = step
+        .source
+        .split_once(char::is_whitespace)
+        .map_or("", |(_, rest)| rest.trim());
+    let mut flags = WaitFlags::default();
+    let mut remaining = step.args().iter();
+    let use_flags = step
+        .args()
+        .first()
+        .is_some_and(|word| !word.quoted && word.text.starts_with("--"));
+    let condition = if use_flags {
+        while let Some(word) = remaining.next() {
+            let (flag, inline) = word
+                .text
+                .split_once('=')
+                .map_or((word.text.as_str(), None), |(flag, value)| {
+                    (flag, Some(value))
+                });
+            let mut arg = || {
+                inline
+                    .or_else(|| remaining.next().map(|word| word.text.as_str()))
+                    .ok_or_else(|| AppError::invalid_args(format!("{flag} needs an argument")))
+            };
+            match flag {
+                "--text" => flags.text = Some(arg()?),
+                "--gone" => flags.gone = Some(arg()?),
+                "--url" => flags.url = Some(arg()?),
+                "--ref" => flags.target = Some(arg()?),
+                "--state" => flags.state = Some(arg()?),
+                "--idle" if inline.is_none() => flags.idle = true,
+                "--download" if inline.is_none() => flags.download = true,
+                _ => {
+                    return Err(AppError::invalid_args(format!(
+                        "Unknown wait argument {flag}"
+                    )));
+                }
+            }
+        }
+        Condition::from_flags(&flags)?
+    } else {
+        Condition::from_words(step.args())?
+    };
+    run(session, state, args, condition)
+}
+
+pub(super) fn run(
+    session: &mut Session,
+    state: &State,
+    args: &str,
+    condition: Condition,
+) -> Result<Outcome, AppError> {
+    let tab = session.tab_id()?;
+    let caller = state.read(&tab)?;
+    let deadline = session.deadline();
+    let seconds = deadline.remaining_ms().div_ceil(1000);
+    let request = match condition.clone() {
+        Condition::Text(text) => WaitFor::Text(text),
+        Condition::Gone(text) => WaitFor::Gone(text),
+        Condition::Url(url) => WaitFor::Url(url),
+        Condition::Idle => WaitFor::Idle,
+        Condition::Download => WaitFor::Download,
+        Condition::Element {
+            target,
+            state: wanted,
+            ..
+        } => WaitFor::Element {
+            target: action::target(session, state, target)?,
+            state: wanted,
+        },
+    };
+    let command = format!("tabref do wait {args}");
+    let (outcome, look) = with_engine(session, |engine| {
+        let outcome = engine.wait(&tab, request, deadline)?;
+        let look = if held(&outcome) {
+            None
+        } else {
+            let since = caller.cursors.get(&tab).map(|cursor| cursor.version);
+            engine.look(&tab, None, since, deadline).ok()
+        };
+        Ok((outcome, look))
+    })?;
+    if held(&outcome) {
+        let reply = render_wait_satisfied(args, &caller.notes);
+        return success(
+            &command,
+            reply.text.trim_end_matches('\n').to_owned(),
+            Some(&reply.digest),
+            json!({
+                "outcome": outcome, "notes": caller.notes,
+            }),
+        );
+    }
+    let mut refs = state.refs(&tab);
+    let error = error(
+        "wait_timeout",
+        ErrorCode::Timeout,
+        format!("Timed out waiting for {}", condition.describe()),
+    );
+    let display = if let Condition::Text(text) = &condition {
+        ErrorInput::WaitTimeout { text, seconds }.display()
+    } else {
+        let mut display = display(&error);
+        display.show_update = true;
+        display
+    };
+    let update = look.as_ref().map(|look| Delta {
+        look,
+        since: look.since.as_ref(),
+        before: None,
+        cursor: caller.cursors.get(&tab),
+        receipt_target: None,
+    });
+    let reply = render_error(&display, &caller.notes, update, &mut refs);
+    let envelope = error_json(&command, &reply, &display, None, None);
+    Err(carry_error(error, &reply.text, &envelope))
+}
+
+fn held(outcome: &WaitOutcome) -> bool {
+    match outcome {
+        WaitOutcome::Text { held } | WaitOutcome::Gone { held } | WaitOutcome::Idle { held } => {
+            *held
+        }
+        WaitOutcome::Url(url) => url.is_some(),
+        WaitOutcome::Download(event) => event.is_some(),
+        WaitOutcome::Element(state) => state.held,
+    }
+}

@@ -1,0 +1,100 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod common;
+
+use common::{harness, live, serve, slow_serve::run_env};
+use serde_json::Value;
+
+const DEFINITIONS: &str = include_str!("fixtures/view/definitions.html");
+const OTHER: &str = include_str!("fixtures/view/hidden.html");
+
+#[test]
+fn see_do_open_and_tabs_in_both_connection_modes() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[("/definitions", DEFINITIONS), ("/other", OTHER)]);
+    let url = format!("http://127.0.0.1:{port}/definitions");
+    let other = format!("http://127.0.0.1:{port}/other");
+    for no_daemon in ["1", ""] {
+        if no_daemon.is_empty() && !cfg!(unix) {
+            continue;
+        }
+        for engine in ["legacy", "mirror"] {
+            let harness = harness("v03-commands");
+            let env = [("TABREF_NO_DAEMON", no_daemon), ("TABREF_ENGINE", engine)];
+            let run = |args: &[&str]| {
+                run_env(&harness, &["--format", "0.3", "--json"], args, &env).json()
+            };
+            let opened = run(&["open", &url]);
+            assert_eq!(opened["version"], "0.3");
+            assert_eq!(opened["data"]["view"]["url"], url);
+            let text = run(&["see", "--text"]);
+            assert!(text["text"].as_str().unwrap().contains("Meaning of gleam"));
+            assert!(!text["text"].as_str().unwrap().contains("Browse"));
+            let seen = run(&["see"]);
+            assert_eq!(seen["data"]["view"]["tab"], opened["data"]["view"]["tab"]);
+            let hits = run(&["see", "--find", "lighthouse"]);
+            assert!(!hits["data"]["hits"].as_array().unwrap().is_empty());
+            let waited = run(&["do", "wait --text \"Meaning of gleam\""]);
+            assert!(
+                waited["text"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("ok wait --text \"Meaning of gleam\"")
+            );
+            let action = run(&["do", "click button \"Save\" nth 1"]);
+            assert!(action["digest"].as_str().unwrap().starts_with("ok click"));
+            let new = run(&["open", "--new-tab", &other]);
+            let tab = new["data"]["view"]["tab"].as_str().unwrap();
+            assert_ne!(Value::from(tab), opened["data"]["view"]["tab"]);
+            let listed = run(&["tabs"]);
+            assert!(
+                listed["data"]["tabs"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|item| item["id"] == tab && item["current"] == true)
+            );
+            let original = opened["data"]["view"]["tab"].as_str().unwrap();
+            assert_eq!(run(&["tabs", original])["data"]["view"]["tab"], original);
+            assert_eq!(run(&["tabs", "--close", tab])["data"]["closed"], tab);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn daemon_keeps_notes_and_first_look_per_caller() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[("/definitions", DEFINITIONS)]);
+    let url = format!("http://127.0.0.1:{port}/definitions");
+    let harness = harness("v03-callers");
+    let run = |caller: &str, args: &[&str]| {
+        run_env(
+            &harness,
+            &["--format", "0.3", "--json"],
+            args,
+            &[("TABREF_CALLER", caller), ("TABREF_ENGINE", "mirror")],
+        )
+        .json()
+    };
+    run("A", &["open", &url]);
+    run("A", &["do", "note \"only A\""]);
+    let b = run("B", &["do", "click button \"Save\" nth 1"]);
+    assert!(
+        b["text"]
+            .as_str()
+            .unwrap()
+            .contains("first look: full view")
+    );
+    assert!(!b["text"].as_str().unwrap().contains("only A"));
+    assert!(
+        run("A", &["see"])["text"]
+            .as_str()
+            .unwrap()
+            .contains("only A")
+    );
+}
