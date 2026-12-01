@@ -10,6 +10,7 @@ use super::view_scope::ViewScope;
 use super::view_subject::ViewSubject;
 use crate::output::outcome::Outcome;
 use crate::output::page_report::page_report;
+use crate::output::url_secrets::{redact_url, shown_title};
 use crate::session::Session;
 use crate::session::captured_snapshot::CapturedSnapshot;
 
@@ -109,8 +110,8 @@ fn text_fallback(
     let (text, cut) = page_text(session.connection(), &page, FALLBACK_TEXT, deadline)?;
     let mut out = format!(
         "page {} {}\n{text}",
-        super::node_line::quote_text(&info.title),
-        info.url
+        super::node_line::quote_text(&shown_title(&info.title, &info.url)),
+        redact_url(&info.url)
     );
     out.push_str(&format!(
         "\nnote: the reading view failed ({}), so this is the page's plain text",
@@ -123,6 +124,11 @@ fn text_fallback(
     }
     Ok(Outcome::new(
         out,
-        serde_json::json!({ "url": info.url, "title": info.title, "text": text, "truncated": cut }),
+        serde_json::json!({
+            "url": redact_url(&info.url),
+            "title": shown_title(&info.title, &info.url),
+            "text": text,
+            "truncated": cut,
+        }),
     ))
 }
