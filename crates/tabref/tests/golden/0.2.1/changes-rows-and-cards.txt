@@ -401,9 +401,9 @@ exit: 0
 $ tabref click '"Card actions" nth 2'
 stdout:
 clicked "Card actions"
-+ Move to Done Assignâ€¦
++ Move to Done Assign…
 new e571 menuitem "Move to Done"
-new e572 menuitem "Assignâ€¦"
+new e572 menuitem "Assign…"
 stderr:
 exit: 0
 
@@ -419,7 +419,7 @@ reordered 35 lines below "Backlog (3)", now starting:
   (+30 more: tabref snap)
 Backlog ({4 -> 3})
 Done ({4 -> 5})
-- Move to Done Assignâ€¦
+- Move to Done Assign…
 new e589 button "Undo move"
 new e588 button "Card actions" in "Fix login bug" [haspopup]
 new e573 button "Card actions" in "Audit session cookies" [haspopup]
@@ -478,13 +478,13 @@ exit: 0
 
 $ tabref --json click '"Card actions" nth 2'
 stdout:
-{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"+ Move to Done Assignâ€¦"}],"changes":["+ Move to Done Assignâ€¦"],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":["e606 menuitem \"Move to Done\"","e607 menuitem \"Assignâ€¦\""],"point":{"x":136.0,"y":210.0},"target":"\"Card actions\"","title":"Task board","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_board_redraw.html"}}
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"+ Move to Done Assign…"}],"changes":["+ Move to Done Assign…"],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":["e606 menuitem \"Move to Done\"","e607 menuitem \"Assign…\""],"point":{"x":136.0,"y":210.0},"target":"\"Card actions\"","title":"Task board","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_board_redraw.html"}}
 stderr:
 exit: 0
 
 $ tabref --json click 'Move to Done'
 stdout:
-{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"lines reordered: 5 of 35"},{"count":1,"line":"Backlog ({4 -> 3})"},{"count":1,"line":"Done ({4 -> 5})"},{"count":1,"line":"- Move to Done Assignâ€¦"},{"count":1,"line":"+ Undo move"}],"changes":["lines reordered: 5 of 35","Backlog ({4 -> 3})","Done ({4 -> 5})","- Move to Done Assignâ€¦","+ Undo move"],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":["e608 button \"Card actions\" in \"Audit session cookies\" [haspopup]","e609 button \"Card actions\" in \"Trim bundle size\" [haspopup]","e610 button \"Card actions\" in \"Upgrade postgres driver\" [haspopup]","e611 button \"Card actions\" in \"Add dark mode\" [haspopup]","e612 button \"Card actions\" in \"Refactor billing webhook\" [haspopup]","e613 button \"Card actions\" in \"Cache avatar thumbnails\" [haspopup]","e614 button \"Card actions\" in \"Migrate email templates\" [haspopup]","e615 button \"Card actions\" in \"Export CSV receipts\" [haspopup]","e616 button \"Card actions\" in \"Rate limit password reset\" [haspopup]","e617 button \"Card actions\" in \"Support passkey login\" [haspopup]","e618 button \"Card actions\" in \"Fix timezone offset\" [haspopup]","e619 button \"Card actions\" in \"Rotate signing keys\" [haspopup]","e620 button \"Card actions\" in \"Add health check endpoint\" [haspopup]","e621 button \"Card actions\" in \"Document CLI flags\" [haspopup]","e622 button \"Card actions\" in \"Fix flaky checkout test\" [haspopup]","e623 button \"Card actions\" in \"Fix login bug\" [haspopup]","e624 button \"Undo move\""],"point":{"x":88.0,"y":787.0},"reordered":{"above":"Backlog (3)","rows":5,"table":false,"total":35},"target":"\"Move to Done\"","title":"Task board","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_board_redraw.html"}}
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"lines reordered: 5 of 35"},{"count":1,"line":"Backlog ({4 -> 3})"},{"count":1,"line":"Done ({4 -> 5})"},{"count":1,"line":"- Move to Done Assign…"},{"count":1,"line":"+ Undo move"}],"changes":["lines reordered: 5 of 35","Backlog ({4 -> 3})","Done ({4 -> 5})","- Move to Done Assign…","+ Undo move"],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":["e608 button \"Card actions\" in \"Audit session cookies\" [haspopup]","e609 button \"Card actions\" in \"Trim bundle size\" [haspopup]","e610 button \"Card actions\" in \"Upgrade postgres driver\" [haspopup]","e611 button \"Card actions\" in \"Add dark mode\" [haspopup]","e612 button \"Card actions\" in \"Refactor billing webhook\" [haspopup]","e613 button \"Card actions\" in \"Cache avatar thumbnails\" [haspopup]","e614 button \"Card actions\" in \"Migrate email templates\" [haspopup]","e615 button \"Card actions\" in \"Export CSV receipts\" [haspopup]","e616 button \"Card actions\" in \"Rate limit password reset\" [haspopup]","e617 button \"Card actions\" in \"Support passkey login\" [haspopup]","e618 button \"Card actions\" in \"Fix timezone offset\" [haspopup]","e619 button \"Card actions\" in \"Rotate signing keys\" [haspopup]","e620 button \"Card actions\" in \"Add health check endpoint\" [haspopup]","e621 button \"Card actions\" in \"Document CLI flags\" [haspopup]","e622 button \"Card actions\" in \"Fix flaky checkout test\" [haspopup]","e623 button \"Card actions\" in \"Fix login bug\" [haspopup]","e624 button \"Undo move\""],"point":{"x":88.0,"y":787.0},"reordered":{"above":"Backlog (3)","rows":5,"table":false,"total":35},"target":"\"Move to Done\"","title":"Task board","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_board_redraw.html"}}
 stderr:
 exit: 0
 

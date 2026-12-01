@@ -15,6 +15,8 @@ ALIASES = {
 
 
 class Handler(SimpleHTTPRequestHandler):
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".html": "text/html; charset=utf-8"}
+
     def send_head(self):
         path = urlsplit(self.path).path
         if path == "/json/version":

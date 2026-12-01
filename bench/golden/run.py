@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import json
 import os
 import re
 import shlex
@@ -11,7 +12,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "script-0.2.txt"
 REF_USE = re.compile(r"\{ref:([^{}]+)\}")
-REF = r"(?:@s[A-Za-z0-9]+:)?e[0-9]+"
+SNAPSHOT_PREFIX = r"@s[A-Za-z0-9_-]{2,63}:"
+REF = rf"(?:{SNAPSHOT_PREFIX})?e[0-9]+"
 PATH_USE = re.compile(r"(?<![\w-])(URL|TMP|FIXTURES)(?=/|$)")
 GLOBAL_VALUE_OPTIONS = {"--cdp", "--tab", "--timeout", "--dialog"}
 TARGET_ID = rb"(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8})"
@@ -59,9 +61,9 @@ def resolve_ref(label, previous):
 
 
 def normalize(data, port, root):
-    data = re.sub(rb"@s[A-Za-z0-9]+:", b"", data)
+    data = re.sub(SNAPSHOT_PREFIX.encode(), b"", data)
     data = re.sub(rb"\b[0-9]+ ?ms\b", b"Nms", data)
-    data = re.sub(rb"(?<![0-9])" + port + rb"(?![0-9])", b"PORT", data)
+    data = re.sub(rb'((?<![\w.])127\.0\.0\.1:|"port":|\bport )' + port + rb"(?![0-9])", rb"\g<1>PORT", data)
     return data.replace(os.fsencode(root), b"TMP")
 
 
@@ -143,12 +145,38 @@ def invoke(binary, args, env):
     )
 
 
-def cleanup(binary, extra, env):
+def cdp_endpoint(args):
+    pending = iter(args)
+    for arg in pending:
+        if arg == "--":
+            break
+        if arg == "--cdp":
+            return next(pending, None)
+        if arg.startswith("--cdp="):
+            return arg.partition("=")[2]
+        if arg in GLOBAL_VALUE_OPTIONS:
+            next(pending, None)
+    return None
+
+
+def cleanup(binary, extra, env, endpoints):
     for args in (["close", "--browser"], ["daemon", "stop"]):
         try:
             invoke(binary, [*extra, *args], env)
         except subprocess.TimeoutExpired:
             print(f"cleanup timed out: tabref {shlex.join(args)}", file=sys.stderr)
+    failures = []
+    for endpoint in sorted(endpoints):
+        args = ["--cdp", endpoint, "--json", "daemon"]
+        try:
+            invoke(binary, [*args, "stop"], env)
+            status = invoke(binary, [*args, "status"], env)
+            if status.returncode or json.loads(status.stdout).get("data", {}).get("running") is not False:
+                raise ValueError((status.stdout + status.stderr).decode("utf-8").strip())
+        except (ValueError, subprocess.TimeoutExpired) as error:
+            failures.append(f"cleanup could not confirm daemon stopped for --cdp {endpoint}: {error}")
+    if failures:
+        raise ValueError("\n".join(failures))
 
 
 def run_section(binary, extra, commands, port):
@@ -156,12 +184,13 @@ def run_section(binary, extra, commands, port):
         raise ValueError("empty section")
     previous = []
     output = bytearray()
+    endpoints = set()
     with tempfile.TemporaryDirectory(prefix="tabref-golden-") as temp:
         root = Path(temp).resolve()
         env = os.environ.copy()
         for name in ("TABREF_CDP", "TABREF_NO_DAEMON", "TABREF_REFS"):
             env.pop(name, None)
-        env.update(TABREF_HOME=str(root / "state"), TMPDIR=str(root), HOME=str(root))
+        env.update(TABREF_HOME=str(root / "state"), HOME=str(root))
         paths = {"URL": f"http://127.0.0.1:{port.decode()}", "TMP": str(root)}
         paths["FIXTURES"] = str(root / "fixtures")
         (root / "fixtures").symlink_to(HERE / "fixtures", target_is_directory=True)
@@ -172,6 +201,8 @@ def run_section(binary, extra, commands, port):
                     args = [PATH_USE.sub(lambda m: paths[m[1]], arg) for arg in args]
                     if "--launch" in args:
                         args.extend(["--profile", str(root / "profile")])
+                    if endpoint := cdp_endpoint([*extra, *args]):
+                        endpoints.add(endpoint)
                     result = invoke(binary, [*extra, *args], env)
                 except (ValueError, subprocess.TimeoutExpired) as error:
                     raise ValueError(f"{SCRIPT}:{number}: {error}") from error
@@ -190,7 +221,7 @@ def run_section(binary, extra, commands, port):
                         output.extend(b"\n")
                 output.extend(f"exit: {result.returncode}\n".encode())
         finally:
-            cleanup(binary, extra, env)
+            cleanup(binary, extra, env, endpoints)
         return normalize(output, port, root)
 
 
@@ -198,16 +229,30 @@ def terminate(_signal_number, _frame):
     raise SystemExit(143)
 
 
+def check_chrome_socket_path():
+    limit = {"linux": 107, "darwin": 103}.get(sys.platform)
+    if limit is None:
+        return
+    temp = os.environ.get("TMPDIR") or "/tmp"
+    socket = os.path.join(temp, "com.google.Chrome.XXXXXX", "SingletonSocket")
+    if len(os.fsencode(socket)) > limit:
+        raise ValueError(f"TMPDIR {temp!r} is too long for Chrome's Unix socket "
+                         f"({limit} bytes maximum); use a shorter TMPDIR")
+
+
 def main():
     signal.signal(signal.SIGTERM, terminate)
     binary, output = map(lambda arg: Path(arg).resolve(), sys.argv[1:])
     extra = shlex.split(os.environ.get("GOLDEN_EXTRA_ARGS", ""))
+    check_chrome_socket_path()
     output.mkdir(parents=True, exist_ok=True)
     with subprocess.Popen([sys.executable, "-I", HERE / "serve.py"], stdout=subprocess.PIPE) as server:
         try:
             port = server.stdout.readline().strip()
             if not port.isdigit():
                 raise ValueError("fixture server did not report a port")
+            if len(port) != 5 or not 10000 <= int(port) <= 65535:
+                raise ValueError(f"fixture server reported port {port.decode()}; expected five digits (10000–65535)")
             for name, commands in sections():
                 transcript = run_section(binary, extra, commands, port)
                 (output / f"{name}.txt").write_bytes(transcript)

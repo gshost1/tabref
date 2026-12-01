@@ -5,7 +5,11 @@ repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo"
 worktree="$repo/target/golden-v0.2.1"
 output="$repo/crates/tabref/tests/golden/0.2.1"
-tag_commit=$(git rev-parse --verify 'v0.2.1^{commit}')
+expected_commit=3cb74a64fa9fcbd494cec3ce940738938fa08634
+if ! tag_commit=$(git rev-parse --verify 'v0.2.1^{commit}') || [[ "$tag_commit" != "$expected_commit" ]]; then
+  echo "v0.2.1 must point to $expected_commit (found ${tag_commit:-no commit})" >&2
+  exit 1
+fi
 
 if [[ ! -e "$worktree/.git" ]]; then
   git worktree add --detach "$worktree" "$tag_commit"
