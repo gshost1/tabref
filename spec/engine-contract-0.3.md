@@ -1,0 +1,291 @@
+# Engine ⇄ surface contract, tabref 0.3
+
+Status: v2 (2026-11-30), folds in the engine, surface and gates lead reviews
+(`worker-reports/mirror-0.3/lead-{engine,surface,gates}.md`) and agent-data-gen's §4 review
+(`agent-data-gen-section4.md`); finding ids in brackets (E- engine, B/N surface, G- gates, ADG-).
+Owner: the 0.3 orchestrator. Changes go through the orchestrator only; each change bumps
+`CONTRACT_VERSION` and is announced to all three leads.
+
+## 1. The seam
+
+- **Engine** (`tabref-page`, `tabref-cdp`, the daemon's engine state): reads pages, keeps the page
+  model, acts, waits, records events. Never prints, never assigns a ref (`e4`), never returns
+  user-facing text: it returns codes and details only [N6].
+- **Surface** (`tabref` crate: CLI, view, output, daemon protocol): turns models, changes and events
+  into text or JSON, assigns refs, applies budgets and cuts, owns every message string and
+  `--format 0.2`. Message and suggestion text per code lives in `spec/format-*.md`.
+- **Contract types** live in `tabref-core::contract` (both crates depend on core). `Locator`, `Word`,
+  `ScopeKind`, `SkippedFrame`, `FrameSkipReason`, `FrameStats`, `BlockKind`, `Deadline` move to core
+  unchanged [E-F6].
+- `tabref-core::contract` also holds one pure `fn apply(&PageModel, &ChangeSet) -> Result<PageModel,
+  ApplyError>`, the single reading of records shared by engine, surface and tests [G-F1].
+- One trait, `Engine`, two implementations: `LegacyEngine` (adapter over 0.2 code, built first) and
+  `MirrorEngine`. Trait calls are in-process; only their results cross the daemon socket, so results
+  are `serde`, arguments need not be (`Deadline` is not) [E-F20].
+- Selection: `TABREF_ENGINE=legacy|mirror`. The daemon picks the engine at start and reports it in
+  `daemon status`; a client asking for a different engine restarts the daemon [E-F19].
+  No daemon (Windows, `TABREF_NO_DAEMON`, daemon can't start): always `LegacyEngine`, full view on
+  every look [N7].
+- Default stays `legacy` until §10.5 passes; the flip happens in the PR that passes it. LegacyEngine
+  stays in 0.3 for `--format 0.2` and as fallback, and is deleted in 0.4 [G-F15].
+- `EngineConfig { settle: SettleConfig, record_cap, history_versions, event_cap, request_cap,
+  node_budget_per_frame }` is passed at construction; defaults below; tests use small values [G-F3].
+- Recording hook: `TABREF_ENGINE_RECORD=<dir>` makes an engine write `model-<v>.json`,
+  `changes-<from>-<to>.json` and `events.jsonl` for every version. "Recorded streams" in §10 are such
+  directories, committed under `crates/tabref-page/tests/conformance/streams/` [G-F7].
+
+## 2. Identity
+
+- `NodeId(u64)` names a **model node** (block, control, text run, break), not an element. One element
+  backs at most one Block and one Control; when it backs both, each has its own id, and `Target::Id`
+  of either acts on the element [E-F3].
+- Ids are never reused: not within an engine instance, not across instances [E-F4].
+  - MirrorEngine: high 24 bits = random salt per engine instance, low 40 bits = counter.
+  - LegacyEngine: id = 64-bit hash of the element token (`target:frame:loader:backendNodeId`) plus
+    node kind; stable across processes, changes with the document.
+  - An id the engine does not hold is refused before delivery with `stale_ref`.
+  - A re-inserted DOM node gets a new id. An id seen in `Removed` never appears again [G-F8].
+- `StableKey { key: String, ambiguous: bool }`: `sk1:` + origin + path pattern (numeric, uuid and hex
+  segments → `*`) + role + accessible name + structural anchors (landmark/heading/row). Controls
+  always; `Block.stable: Option<StableKey>` for landmarks, headings and dialogs. Used by 0.4 flows;
+  the surface shows it only in `--json` [E-F12].
+- **Refs** (surface): one counter per tabref session that only grows and is kept on disk, as 0.2's
+  `NEXT_NUMBER`. A number is never given to two elements, in any tab or across daemon restarts.
+  0.3 format: a node gets its number the first time it is **printed** (print order), so printed refs
+  stay dense; nodes never printed never use a number. `--format 0.2`: new nodes are numbered in
+  `PageModel.ref_order` order, as 0.2. Both rules draw from the same counter. (Shared with deskref 2.0.)
+  A ref the surface no longer maps fails with `stale_ref`; a ref from another tab with
+  `ref_other_tab` [B2]. Keeping `StableKey → eN` on disk across restarts is allowed later, not
+  required.
+- `--format 0.2` is byte-identical to 0.2.1 under LegacyEngine. Under MirrorEngine it follows the
+  same numbering rule; mirror's `ref_order` differs from 0.2's only around `aria-owns`, and the
+  golden comparer for mirror renames refs by first appearance before comparing [B1, E-F5, G-F4].
+
+## 3. Page model
+
+```
+PageModel { tab: TabId, version: u64, url, title, body: Block, dialogs: Block,
+            ref_order: Vec<RefNode>, frames: Frames, truncated: Option<Truncation> }
+Block     { id: NodeId, kind: BlockKind, items: Vec<Item>, key: Option<String>,
+            label: Option<String>, stable: Option<StableKey> }
+Item      = Text { id: NodeId, text: String } | Control(Control) | Break { id: NodeId } | Block(Block)
+Control   { id: NodeId, stable: StableKey, role, name, href, value, states: Vec<String>,
+            options: Vec<SelectOption>, clickable: bool, addressable: bool }
+RefNode   { id: NodeId, role: String, name: Option<String> }
+Frames    { stats: FrameStats, skipped: Vec<SkippedFrame> }
+Truncation{ frames: Vec<{ frame: String, nodes_left: u32 }> }
+```
+
+- `dialogs` is a synthetic container Block (kind `Dialogs`, its own NodeId) whose items are the dialog
+  blocks, so a dialog opening is `Added { parent: dialogs.id }` and an element lifted into an overlay
+  is `Moved` [B8, E-F2].
+- Text run ids anchor on the run's first DOM text node; a run that splits or merges is
+  `Removed` + `Added` [E-F1].
+- `ref_order`: every ref-able node in 0.2's order (accessibility pre-order, OOPIFs grafted at their
+  owner), including nodes the outline never prints; `ref_count` in `--json` is its length [E-F5].
+  MirrorEngine reads the full AX tree once per document (first view) and orders later additions by
+  DOM order.
+- `addressable`: the surface prints a ref only when true. Legacy: "had a 0.2 ref". Mirror: "act()
+  can target it" [N2].
+- Hidden text is not in the model; `search` (§6) covers it.
+- `truncated`: MirrorEngine caps at `node_budget_per_frame` (default 20,000 model nodes) and says what
+  it left out. LegacyEngine keeps its time budgets and reports what it can [E-F14]. Print budgets
+  and cut markers belong to the surface.
+- Equality is the derived `PartialEq`, `version` included.
+
+## 4. Changes
+
+```
+Since     = Changes(ChangeSet) | Gone
+ChangeSet { from: u64, to: u64, navigated: bool, overflow: bool, coverage: Coverage,
+            churn: Vec<NodeId>, records: Vec<Change> }
+Coverage  { unread_frames: u32, unchecked_blocks: u32 }
+Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
+          | Removed  { id: NodeId, item: Item }              // the item as it was [B5]
+          | Moved    { id: NodeId, parent: NodeId, after: Option<NodeId> }
+          | Text     { id: NodeId, old: String, new: String }
+          | Value    { id: NodeId, old: Option<String>, new: Option<String> }
+          | States   { id: NodeId, added: Vec<String>, removed: Vec<String> }
+          | Replaced { id: NodeId, item: Item }              // Text or Control, any other field [B4]
+          | BlockMeta{ id: NodeId, kind: BlockKind, key: Option<String>, label: Option<String> }
+          | Meta     { frames: Frames, truncated: Option<Truncation>, ref_order: Vec<RefNode> }
+          | Title    { old: String, new: String }
+          | Url      { old: String, new: String }
+```
+
+- **Reading records:** `after: None` = first child. `Added` carries only nodes new to the model; an
+  `Added` Block carries its subtree and no separate records follow for its children. A node already
+  in the model enters a new parent only by `Moved` [E-F2]. `Replaced` never targets a Block
+  (use `BlockMeta`). `Meta` appears at most once per set, last.
+- **Invariant:** for every ChangeSet with `navigated == false && overflow == false`,
+  `apply(model(from), set) == model(to)` [G-F1].
+- **Net change:** `changes_since` returns the net change over the range: at most one
+  Text/Value/States/Replaced per id (first old, last new); a node added and removed inside the range
+  is left out. `overflow` counts net records (`record_cap`, default 2,000) [B7].
+- **Versions** only grow for the life of the engine instance, across navigations. `version` bumps once
+  per applied batch; a no-op batch (same text written back) bumps nothing [G-C7, N7].
+- **Gone vs navigated:** a version from an earlier document of the tab → `Changes { navigated: true,
+  records: [] }`. `Gone` only for a version this instance never issued (salt mismatch, restart) or one
+  older than history (`history_versions`, default 64, or `record_cap` records, whichever is less)
+  [G-F2, E-F13].
+- **Order is fixed** so recordings replay byte for byte: records sort by the affected node's document
+  order (body before dialogs; `Title`, `Url` first, `Meta` last), ties by variant order above [ADG-8].
+- **Background churn:** `ChangeSet.churn: Vec<NodeId>` lists ids that changed in at least 2 of the last
+  8 versions before the range began (tickers, clocks). The surface prints the action's own changes
+  first and folds churn ids into one line [ADG-5].
+- `coverage` counts what was not watched (cross-origin or unread frames, blocks too large to check);
+  the surface never prints "no change" while coverage is non-zero without saying so [B9].
+- **LegacyEngine** returns `Gone` from `changes_since` and, in action outcomes, `overflow: true` with
+  empty records plus `legacy: Some(LegacyReport)` (§5) [E-F8].
+- Per-caller cursors are the surface's (daemon side), keyed by (caller, tab).
+  `WireRequest.caller: Option<String>` = `TABREF_CALLER` if set, else client session id + tty. A
+  cursor moves to `to` only when that view or delta went out in a successful reply [N7].
+- Output rules agreed with agent-data-gen: a delta never replaces the view; first look at a document
+  = full view; a reply = receipt + delta with the full view one command away; a pinnable notes line
+  exists. Exact text, delta caps and the "delta ≥ 60% of view → full view" rule live in the format
+  spec [N8]. The format spec (surface lead, reviewed by agent-data-gen) also pins: the printed-delta
+  cap and its summary line, labels on removed/changed items, the fixed "why a full view" lines, the
+  empty-delta line `no visible page change`, the receipt line, the notes line (pinning command, size,
+  position, survives navigation), one-line reorders, and a marker for changes in a cut region
+  (agent-data-gen review items 1-4, 6, 7, 9, 10).
+
+## 5. Actions
+
+```
+act(tab, Target, Action, Deadline) -> Result<ActionOutcome, Refusal>
+Target   = Id(NodeId) | Locate(Locator)
+Action   = Click { count: u8 /* 1..=3 */ } | Fill { text } | Type { text } | Append { text }
+         | Select { option: String } | SetChecked(bool) | Press { key, in_target: bool }
+         | Focus | Hover | Scroll(ScrollTo) | Upload { files: Vec<PathBuf> }
+ScrollTo = Into(NodeId) | By { dx: f64, dy: f64 } | Until { text: String } | End
+Refusal  { code: RefusalCode, details: serde_json::Value, candidates: Vec<NodeId> }
+ActionOutcome { target: NodeId, delivery: Delivery, settle: Settle, changes: Since,
+                events: Vec<Event>, readback: Option<Readback>, legacy: Option<LegacyReport> }
+Delivery = Delivered { verified: bool } | Uncertain { code: UncertainCode, details: serde_json::Value }
+Readback = Field { value: Option<String> } | Selected { label, value }
+         | Files { names: Vec<String>, via: String }
+         | Scroll { moved_px: i32, at_end: bool, site: String } | Focus { focused: bool }
+LegacyReport { page: PageChanges, settle: SettleOutcome }   // contract::legacy, deleted in 0.4
+```
+
+- `Err(Refusal)` = nothing was sent. `RefusalCode` and `UncertainCode` are closed enums in core;
+  today's codes (`locate_not_found`, `locate_ambiguous`, `element_disabled`, `cdp_not_editable`,
+  `cdp_node_gone`, `cdp_option_ambiguous`, ...) plus `stale_ref` and `deadline_before_send`. New
+  variants only through the orchestrator [E-F9, B9, G-F8].
+- There is no NotDelivered inside an outcome: once input was sent, the result is `Ok` with
+  `Delivered` or `Uncertain` (PR #118/#120 rule holds by type). A transport drop mid-settle returns
+  `Uncertain` with the settle and changes seen so far.
+- Stated so they can be tested [G-F8]: `changes.from` = version just before dispatch, `to` = version at
+  settle end; `readback` is `Some` for Fill/Type/Append/Select/Upload/Scroll/Focus;
+  `events` = events stamped in [dispatch start, settle end]; a removed `Target::Id` = `cdp_node_gone`.
+- Real input stays CDP `Input.*`. The in-page script only observes; it never clicks.
+- `tabref-page` gets a cargo feature `fault-inject` with points `after_dispatch:{close_tab, detach,
+  navigate, drop_socket}` read from `TABREF_FAULT`, so the never-NotDelivered rule is testable.
+
+## 6. Queries
+
+- `look(tab, root: Option<NodeId>, since: Option<u64>) -> Look { model: PageModel, since:
+  Option<Since> }`: model and changes from the same version (`model.version == changes.to`) [B6].
+  `root` scopes the model to one node (0.2 `snap eN` / `--root`); MirrorEngine may return the
+  subtree, and the format spec says whether that diff from 0.2 is accepted [E-F7].
+- `search(tab, text, role) -> Vec<Hit>`, whole page, hidden included.
+  `Hit { hits: usize, section: Vec<String>, line: String, control: Option<Control>, hidden: bool,
+  expander: Option<Control> }` (0.2's TextMatch with ids) [N1, E-F10].
+- `read_element(tab, NodeId) -> ElementReading`, `wait(tab, WaitFor, Deadline) -> WaitOutcome`.
+  `main_text` is dropped; `read` uses the model's main block, picked by the surface [N3].
+- `eval(tab, expr) -> Json`; `screenshot(tab, Option<NodeId>) -> Png`.
+- `tabs() -> Vec<TabInfo { id, index, url, title }>`; `open(url, new_tab) -> OpenOutcome { tab, url,
+  title, settle, events }`; `close(tab)`. Which tab is current is the surface's, per caller [N4].
+- The ~70 remaining direct `tabref_page` uses in the surface (focus watch, page info, bot check,
+  capture reuse, downloads, raw DomTree users) are mapped to trait calls in Appendix A, written
+  jointly by the engine and surface leads in their first PRs. Until a use is mapped it may keep
+  calling `tabref_page` on the legacy path; MirrorEngine becomes default only when Appendix A is
+  empty [E-F10].
+
+## 7. Settle
+
+Both engines use these rules; the defaults are 0.2.1's values, so LegacyEngine's output is unchanged
+[E-F11, G-F9, G-F10, G-F11].
+
+- After one event-loop turn, if no navigation and no tracked request began, settle ends (`Quiet`).
+- Tracked = Document/XHR/Fetch requests from the page's documents to its own site **started after
+  dispatch**. Never tracked: websockets, EventSource, requests in flight before dispatch, any request
+  open longer than `network_cap_ms`.
+- Then: `network_quiet_ms` (50) without a tracked request (phase ≤ `network_cap_ms`, 1,500), then
+  `dom_quiet_ms` (30) without a model change (phase ≤ `dom_cap_ms`, 300). Hard cap
+  `min(hard_cap_ms (5,000), deadline left)`.
+- `Settle { ms: u32, end: SettleEnd, near_empty: bool }`, `SettleEnd = Quiet | Busy | Capped |
+  Deadline` [B9, N5]:
+  - `Busy`: the DOM phase hit its cap while the model kept changing (tickers, carousels). Not an error.
+  - `Capped`: a navigation or tracked request was still open at `hard_cap_ms`.
+  - `Deadline`: the command's deadline cut the wait.
+  - Navigation is read from `changes` (`navigated`), not from `Settle`. Late navigations are
+    followed and reported as navigated.
+  - `near_empty`: the page was still rendering (0.2's "still rendering" note).
+- The surface prints fixed lines for `Capped` and `Deadline`, pinned in the format spec; no computed
+  number in them. `Quiet` and `Busy` print nothing.
+- `wait` conditions (text, gone, url, idle, element state, download) run in the engine against its
+  model and event log. `wait --text` matches shown text (the model), as 0.2 [E-F16].
+
+## 8. Event log
+
+```
+events_since(tab, cursor) -> EventSlice { events: Vec<Event>, cursor, lost: u64 }
+Event = Navigated { url } | TabOpened { tab: TabId, url, opener: Option<TabId> }
+      | Dialog { kind, message, answer } | Download { id, state, path, bytes }
+      | Console { level, text } | Exception { text, source }
+      | Request { id, method, url, status, bytes, ms }
+```
+
+- One ring per tab in the daemon (`event_cap` 1,000; requests separately, `request_cap` 500); `lost`
+  counts events dropped past the cursor [E-F15]. `TabOpened` covers popups and `target=_blank` [B10].
+- Console, Exception and Request are new; LegacyEngine returns them empty. MirrorEngine keeps Network
+  enabled while the daemon holds the tab. Without a daemon, events are the action's own slice.
+- Dialog answering keeps today's options. Downloads: the engine emits `Download` events only; ledger,
+  quarantine and cleanup stay in `commands/download_*` for 0.3 [B11].
+- Secrets: `SECRET_QUERY_KEYS` in core is the closed list (`token`, `access_token`, `refresh_token`,
+  `id_token`, `code`, `password`, `key`, `api_key`, `client_secret`, `secret`, `sig`, `auth`,
+  `session`), matched case-insensitively; values redacted, URL fragment dropped [G-F16, E-F15].
+
+## 9. Ownership
+
+| Area | Owns |
+|---|---|
+| Engine lead | `tabref-page/**` except the gates' test files, `tabref-cdp/**`, `crates/tabref/src/session/**` except the surface's files below, new `crates/tabref/src/daemon/engine_state*.rs` |
+| Surface lead | `crates/tabref/src/{cli,commands,view,output,skill}/**`, `crates/tabref/src/daemon/**` except `engine_state*`, `session/{ref_target,tab_choice,tab_order,command_input,command_scope,kept_session,session_options}*`, `spec/format-*.md`, the golden test runner (`tests/live_view.rs` and successors), `tests/golden/*.txt` |
+| Gates lead | `bench/**`, `.github/**`, `scripts/**`, `crates/tabref-page/tests/conformance*` (+ `conformance/**`), `crates/tabref-core/tests/contract_apply*`, `crates/tabref/tests/golden/0.2.1/**` (written only by the capture script), `crates/tabref/tests/{endpoint_owner,launch_profile,user_chrome_stale_port}.rs`, new `crates/tabref/tests/common/port_lock.rs` and its one `mod` line in `tests/common/mod.rs` |
+| Orchestrator | `crates/tabref-core/src/contract/**`, this file, `Cargo.toml` files, `daemon/server_state.rs` hooks, merges into `feat/mirror-0.3` |
+
+The engine lead must not edit conformance tests; nobody edits `golden/0.2.1/**` by hand. A change
+outside your area: ask the orchestrator; do not make it.
+
+## 10. Gates
+
+1. All three leads reviewed v1 (done); agent-data-gen checks §4's output rules and the format spec.
+2. `tabref-core::contract` lands first: types, serde, `apply`, `Engine` trait, `EngineConfig`, closed
+   code enums, `SECRET_QUERY_KEYS`. No behaviour.
+3. LegacyEngine lands second. **Golden byte-identity:** `--format 0.2` output through LegacyEngine is
+   byte-identical to the v0.2.1 binary on `bench/golden/script-0.2.txt` (views, receipts, each refusal
+   code, waits, tabs, dialogs, downloads, change reports, empty and no-change pages, cut markers, and
+   `--json` of each). Allowed normalizations only: `@sXXXX:` prefixes removed, fixture port → `PORT`,
+   temp paths → `TMP`, `\b\d+ms\b` → `Nms`. Goldens are captured by running the v0.2.1 tag binary,
+   never by blessing new code [G-F5].
+4. Conformance suite (offline `apply` tests on recorded streams + live tests per §2-§8) green on both
+   engines; rows that don't apply to legacy assert `Gone`, not a wrong set.
+   4b. **Prototype go/no-go** (George, 2026-11-30), `bench/mirror/gonogo.py`, free, local, laptop
+   [G-F13]: on 3 dev pages, (a) `snap` after first view: median CLI wall time ≥ 5× faster than legacy;
+   (b) output tokens over the scripted sequence ≤ the v0.2.1 binary; (c) 0 missed changes, checked by
+   `TABREF_MIRROR_VERIFY=1` (fresh legacy outline after each step vs mirror model vs `apply`). A miss
+   goes to George; we don't switch to engine-internal timings.
+5. MirrorEngine becomes default when, in order [G-F12]: (a) gate 4 green on both engines;
+   (b) 0.2.1 goldens through MirrorEngine identical after ref renaming (§2); (c) free gates:
+   go/no-go and `bench/replay` (passes ≥ legacy; tool s and output tokens ≤ legacy × 1.05);
+   (d) paid dev bench, started only by the orchestrator, cap $6: dw1-dw7, Sonnet 5.5, 2 runs per task
+   per engine; mirror passes ≥ legacy, median output tokens ≤ legacy, median tool s ≤ legacy. A miss
+   in (d) reruns only the failing tasks once, inside the cap. Appendix A is empty.
+6. Every PR into `feat/mirror-0.3` is green on Linux CI including the live suite once per engine. The
+   final PR to main is green on Linux, macOS and Windows [G-F14].
+
+## Appendix A: remaining direct `tabref_page` uses
+
+Written by the engine and surface leads in E1/S1. One row per use: file, call, trait call replacing it.
