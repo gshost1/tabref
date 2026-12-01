@@ -11,6 +11,8 @@ use super::common::{harness, live, scratch, serve};
 use super::proxy::Proxy;
 
 const CHURN: &str = "for(let i=0;i<360;i++){const f=document.createElement('iframe');document.body.append(f);f.remove();} 'ok'";
+const HIDE_THEN_REMOVE: &str = r#"const f = document.querySelector('input[type=file]'); window.oldUpload = f; f.hidden = true; f.getAttribute = function(name) { if (name === 'aria-hidden') queueMicrotask(() => f.remove()); return Element.prototype.getAttribute.call(this, name); }; true"#;
+const RESTORE_UPLOAD: &str = r#"const f = window.oldUpload; delete f.getAttribute; f.hidden = false; f.value = ''; document.querySelectorAll('label')[1].append(f); true"#;
 
 fn call(binary: &OsStr, home: &Path, proxy: &Proxy, args: &[&str], input: &str) -> Output {
     let mut child = Command::new(binary)
@@ -268,6 +270,29 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
                 assert_eq!(sample, control[index], "{args:?}");
             }
         }
+        let js = |expression| {
+            checked(
+                call(binary, store.base_dir(), &proxy, &["js", expression], ""),
+                &["js"],
+            );
+        };
+        js(HIDE_THEN_REMOVE);
+        let (gone, trace) = measure(binary, store.base_dir(), &proxy, (workloads[3].0, ""), warm);
+        assert!(!gone.status.success());
+        assert!(String::from_utf8_lossy(&gone.stderr).contains("STALE_REF (cdp_node_gone)"));
+        assert!(
+            trace
+                .iter()
+                .any(|method| method == "Runtime.callFunctionOn")
+        );
+        assert!(!trace.iter().any(|method| method == "DOM.setFileInputFiles"));
+        let sample = (gone.stdout, gone.stderr, gone.status, trace);
+        if name == "direct" {
+            control.push(sample);
+        } else if direct.is_some() {
+            assert_eq!(sample, control[workloads.len()], "hidden then detached");
+        }
+        js(RESTORE_UPLOAD);
         if warm != 0 {
             checked(
                 call(binary, store.base_dir(), &proxy, &["daemon", "stop"], ""),
