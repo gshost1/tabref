@@ -187,6 +187,8 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
     )]);
     let url = format!("http://127.0.0.1:{port}/refs");
     let file = paths.0.join("upload.txt");
+    let screenshot = paths.0.join("element.png");
+    let png = format!("--png={}", screenshot.display());
     std::fs::write(&file, b"sample").unwrap();
     let candidate = OsStr::new(env!("CARGO_BIN_EXE_tabref"));
     let direct = std::env::var_os("TABREF_DIRECT_02");
@@ -241,6 +243,12 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
             "DOM.setFileInputFiles",
             "upload.txt",
         ),
+        (
+            &["see", &png, &field],
+            "",
+            "Page.captureScreenshot",
+            "screenshot",
+        ),
     ];
     let mut control = Vec::new();
     for (binary, name) in direct
@@ -263,7 +271,14 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
                 "{args:?}: {trace:?}"
             );
             assert!(String::from_utf8_lossy(&output.stdout).contains(text));
-            let sample = (output.stdout, output.stderr, output.status, trace);
+            let image = if args.get(1) == Some(&png.as_str()) {
+                let image = std::fs::read(&screenshot).unwrap();
+                std::fs::remove_file(&screenshot).unwrap();
+                image
+            } else {
+                Vec::new()
+            };
+            let sample = (output.stdout, output.stderr, output.status, trace, image);
             if name == "direct" {
                 control.push(sample);
             } else if direct.is_some() {
@@ -286,7 +301,7 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
                 .any(|method| method == "Runtime.callFunctionOn")
         );
         assert!(!trace.iter().any(|method| method == "DOM.setFileInputFiles"));
-        let sample = (gone.stdout, gone.stderr, gone.status, trace);
+        let sample = (gone.stdout, gone.stderr, gone.status, trace, Vec::new());
         if name == "direct" {
             control.push(sample);
         } else if direct.is_some() {
