@@ -57,13 +57,19 @@ impl Recording {
         self.verify.is_some()
     }
 
-    pub fn verify_unavailable(&self, tab: &TabId, version: u64) -> Result<(), AppError> {
+    pub fn verify_unavailable(
+        &self,
+        tab: &TabId,
+        version: u64,
+        unchecked: u32,
+    ) -> Result<(), AppError> {
         if let Some(path) = &self.verify {
             append(
                 path,
                 &json!({
                     "tab": tab, "version": version,
                     "missed": ["legacy outline unavailable"], "extra": [], "shadow_gaps": 0,
+                    "unchecked": unchecked,
                 }),
             )?;
         }
@@ -74,7 +80,7 @@ impl Recording {
         &self,
         mirror: &PageModel,
         legacy: &PageModel,
-        gaps: u32,
+        (gaps, unchecked): (u32, u32),
         replayed: bool,
     ) -> Result<(), AppError> {
         let Some(path) = &self.verify else {
@@ -111,7 +117,7 @@ impl Recording {
             path,
             &json!({
                 "tab": mirror.tab, "version": mirror.version, "missed": missed,
-                "extra": extra, "shadow_gaps": gaps,
+                "extra": extra, "shadow_gaps": gaps, "unchecked": unchecked,
             }),
         )
     }

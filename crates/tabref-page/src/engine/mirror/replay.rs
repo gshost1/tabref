@@ -114,11 +114,8 @@ impl FrameDom {
                 Record::Facts { changed } => impact.visibility.extend(changed),
             }
         }
-        for id in &impact.removed {
-            if !self.nodes.contains_key(id) {
-                self.opaque.remove(id);
-            }
-        }
+        impact.removed.retain(|id| !self.nodes.contains_key(id));
+        self.opaque.retain(|id| !impact.removed.contains(id));
         self.seq = batch.seq;
         if self.url != batch.url {
             self.url = batch.url;

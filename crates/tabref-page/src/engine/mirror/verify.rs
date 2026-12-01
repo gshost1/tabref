@@ -58,7 +58,8 @@ impl MirrorEngine {
                 }
                 _ => true,
             });
-        self.recording.verify(model, &legacy, gaps, replayed)
+        self.recording
+            .verify(model, &legacy, (gaps, state.visibility_unchecked), replayed)
     }
 
     pub(super) fn before_verify(&self, tab: &TabId) -> Option<PageModel> {
@@ -76,12 +77,13 @@ impl MirrorEngine {
     ) -> Result<(), AppError> {
         let verified = self.verify(tab, before, deadline);
         if verified.is_err() {
-            let version = self
-                .tabs
-                .get(tab)
-                .and_then(|state| state.history.current())
-                .map_or(0, |model| model.version);
-            self.recording.verify_unavailable(tab, version)?;
+            let (version, unchecked) = self.tabs.get(tab).map_or((0, 0), |state| {
+                (
+                    state.history.current().map_or(0, |model| model.version),
+                    state.visibility_unchecked,
+                )
+            });
+            self.recording.verify_unavailable(tab, version, unchecked)?;
         }
         verified
     }

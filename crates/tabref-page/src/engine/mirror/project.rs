@@ -358,8 +358,10 @@ impl Projection {
             let is_dialog = matches!(kind, BlockKind::Dialog | BlockKind::AlertDialog);
             let mut block = empty_block(self.id(dom, Kind::Block, input, ids)?, kind);
             block.items = std::mem::take(&mut result.items);
+            if is_dialog || matches!(block.kind, BlockKind::Landmark(_)) {
+                block.label = super::block_kind::label(node, input.dom);
+            }
             if is_dialog {
-                block.label = node.attrs.get("aria-label").cloned();
                 block.stable = block
                     .label
                     .as_ref()

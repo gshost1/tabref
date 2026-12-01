@@ -50,3 +50,58 @@ fn cssom_insert_and_delete_rule() {
         "document.styleSheets[0].deleteRule(0)",
     );
 }
+
+#[test]
+fn css_change_outside_rotation_reports_unchecked_coverage() {
+    let Some(path) = std::env::var_os("TABREF_MIRROR_VERIFY") else {
+        return;
+    };
+    if !live() {
+        return;
+    }
+    let html = format!(
+        "<style></style>{}<p id=probe>Outside rotation</p>",
+        "<div></div>".repeat(19_995)
+    );
+    let port = serve(&[("/", &html)]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    let mut engine = MirrorEngine::new(
+        connect_to(&chrome),
+        EngineConfig {
+            node_budget_per_frame: 20_010,
+            ..EngineConfig::default()
+        },
+    );
+    let tab = &page.target_id;
+    let limit = || tabref_core::Deadline::after(60_000).unwrap();
+    let first = engine.look(tab, None, None, limit()).unwrap();
+    assert!(text(&first.model.body).contains("Outside rotation"));
+    eval(
+        &mut command,
+        &page.session_id,
+        "document.styleSheets[0].insertRule('#probe {display:none}')",
+    );
+    let after = engine
+        .look(tab, None, Some(first.model.version), limit())
+        .unwrap();
+    assert!(
+        text(&after.model.body).contains("Outside rotation"),
+        "the probe must be outside this flush's rotation"
+    );
+    let Some(tabref_core::contract::Since::Changes(changes)) = after.since else {
+        panic!("retained version must produce a ChangeSet");
+    };
+    assert_eq!(changes.coverage.unchecked_blocks, 14_000);
+    let line = std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|line| line["tab"] == *tab)
+        .unwrap();
+    assert_eq!(line["unchecked"], 14_000);
+    assert_eq!(line["shadow_gaps"], 0);
+    engine.shutdown(limit());
+}

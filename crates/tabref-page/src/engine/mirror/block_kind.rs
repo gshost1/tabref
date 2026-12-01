@@ -1,6 +1,8 @@
 use tabref_core::contract::{BlockKind, Item};
 
-use crate::mirror::{Facts, Node, NodeId as DomId};
+use crate::mirror::{Facts, Node, NodeId as DomId, NodeKind};
+
+use super::replay::FrameDom;
 
 pub(super) fn push_item(items: &mut Vec<Item>, item: Item) {
     if let (Some(Item::Text { text: last, .. }), Item::Text { text, .. }) =
@@ -42,6 +44,15 @@ pub(super) fn block_kind(node: &Node, facts: Option<&Facts>) -> Option<BlockKind
         _ => {}
     }
     let tag = node.tag.as_deref()?;
+    let labelled = node
+        .attrs
+        .get("aria-label")
+        .is_some_and(|label| !label.trim().is_empty())
+        || node.attrs.contains_key("aria-labelledby");
+    if labelled && (node.attrs.get("role").is_some_and(|role| role == "region") || tag == "section")
+    {
+        return Some(BlockKind::Landmark("region".into()));
+    }
     Some(match tag {
         "html" | "body" => return None,
         "p" => BlockKind::Paragraph,
@@ -72,4 +83,36 @@ pub(super) fn block_kind(node: &Node, facts: Option<&Facts>) -> Option<BlockKind
         }
         _ => return None,
     })
+}
+
+pub(super) fn label(node: &Node, dom: &FrameDom) -> Option<String> {
+    use crate::outline::text_runs::{cut_chars, squash};
+
+    let name = node
+        .attrs
+        .get("aria-label")
+        .map(|label| squash(label))
+        .filter(|label| !label.is_empty())
+        .or_else(|| {
+            let mut text = String::new();
+            for key in node.attrs.get("aria-labelledby")?.split_whitespace() {
+                if let Some(target) = dom
+                    .nodes
+                    .values()
+                    .find(|node| node.attrs.get("id").is_some_and(|id| id == key))
+                {
+                    let mut stack = vec![target.id];
+                    while let Some(node) = stack.pop().and_then(|id| dom.nodes.get(&id)) {
+                        if node.k == NodeKind::Text {
+                            text.push_str(node.text.as_deref().unwrap_or_default());
+                            text.push(' ');
+                        } else {
+                            stack.extend(flat_children(node).into_iter().rev());
+                        }
+                    }
+                }
+            }
+            Some(squash(&text)).filter(|label| !label.is_empty())
+        })?;
+    Some(cut_chars(&name, 80))
 }

@@ -30,6 +30,7 @@ pub(super) struct Tab {
     pub(super) events: VecDeque<MirrorEvent>,
     pub(super) refresh: Option<(String, super::processing::Refresh)>,
     pub(super) publish_pending: Option<u32>,
+    pub(super) visibility_unchecked: u32,
     pub(super) seed_failures: HashMap<String, (FrameWorld, u8)>,
 }
 
@@ -79,6 +80,7 @@ impl MirrorEngine {
             events: VecDeque::new(),
             refresh: None,
             publish_pending: None,
+            visibility_unchecked: 0,
             seed_failures: HashMap::new(),
         });
         Ok(())
@@ -102,7 +104,11 @@ impl MirrorEngine {
 
     pub(super) fn sync(&mut self, tab: &TabId, deadline: Deadline) -> Result<(), AppError> {
         self.hold(tab, deadline)?;
-        let (events, unchecked) = self
+        let state = self
+            .tabs
+            .get_mut(tab)
+            .ok_or_else(|| AppError::stale_ref(tab))?;
+        let events = self
             .connection
             .with_tab(tab, |conn, _, mirror, pending| {
                 pending.extend(mirror.pump(conn, deadline)?);
@@ -110,22 +116,23 @@ impl MirrorEngine {
                     .frames()
                     .map(|world| world.frame_id.clone())
                     .collect();
-                let mut unchecked = 0u32;
+                state.visibility_unchecked = 0;
                 for frame in frames {
                     match mirror.flush_coverage(conn, &frame, deadline) {
-                        Ok((_, skipped)) => unchecked = unchecked.saturating_add(skipped),
+                        Ok((_, skipped)) => {
+                            state.visibility_unchecked =
+                                state.visibility_unchecked.saturating_add(skipped);
+                        }
                         Err(error) if missing_context(&error) => {}
                         Err(error) => return Err(error),
                     }
                 }
                 pending.extend(mirror.pump(conn, deadline)?);
-                Ok::<_, AppError>((pending.drain(..).collect::<Vec<_>>(), unchecked))
+                Ok::<_, AppError>(pending.drain(..).collect::<Vec<_>>())
             })
             .ok_or_else(|| AppError::stale_ref(tab))??;
-        if unchecked != 0
-            && let Some(state) = self.tabs.get_mut(tab)
-        {
-            state.mark_dirty(unchecked);
+        if state.visibility_unchecked != 0 {
+            state.mark_dirty(state.visibility_unchecked);
         }
         self.process(tab, events, deadline)
     }
