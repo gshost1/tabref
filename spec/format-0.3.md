@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 12 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 13 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -178,6 +178,8 @@ on its own line just before the view, so a model can learn why:
 - An opened modal block is a first look at that block: it prints whole, with every control and ref, under
   `opened dialog "Sign in":`, and the rest of the delta follows it.
 - A full view resets this caller's cursor to the view's version [C§4].
+- When the page can't be read after a delivered action, the reply keeps its receipt and prints
+  `page changed: view unavailable` instead of a delta or view; the cursor does not move.
 
 ## A7. Action reply
 
@@ -381,7 +383,7 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 | `option_ambiguous` | `error option_ambiguous: 2 options of [e7 select Size] match "M": M, M/L` |
 | `not_editable` | `error not_editable: [e5 button Save] takes no text` |
 | `deadline_before_send` | `error deadline_before_send: the time limit ran out before anything was sent` + `hint: raise --timeout` |
-| `wait_timeout` (surface) | `error wait_timeout: "Saved" did not appear in 10s` + the delta since the wait began |
+| `wait_timeout` (surface) | `error wait_timeout: "Saved" did not appear in 10s` + the delta since the wait began (the time the wait was given, never the time measured: whole seconds `10s`, else one decimal `2.5s`) |
 | `note_too_long` (surface) | `error note_too_long: a note holds at most 80 characters` |
 | `usage` (surface) | `error usage: <clap's first line>` + `hint: {tool} --help` |
 
@@ -519,6 +521,8 @@ settle: deadline, still changing
   is the same), then `page changed: full view` and the view.
 - A new tab (`TabOpened` [C§8]): `-> new tab 3 "<title>", now the current tab`, then that tab's view under
   `first look: full view`.
+- The action closed its own tab: after the receipt, `page changed: tab closed` and no view; the next `{see}` shows
+  the current tab.
 - `Url` record without a new document (pushState): `~ -> /cart?step=2`; when only the fragment changed,
   `~ -> #section`.
 
