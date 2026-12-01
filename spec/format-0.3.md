@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 5 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 6 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -80,7 +80,8 @@ one `{see}` away.
 - A control with no name prints its role alone: `[e7 button]`.
 - Name: as the engine gives it, cut at 80 characters with `…`; `]` and `[` inside a name are escaped as `\]`
   and `\[` so page text cannot close the token.
-- Value: double-quoted, one line (newlines print as `⏎`), cut at 80 characters with `…`. Password and secure
+- Value: double-quoted, one line (newlines print as `⏎`), cut at 80 characters with `…`; `"` and `\` inside it
+  print as `\"` and `\\`. Password and secure
   fields print `"••••"` when they hold a value and `""` when empty.
 - Options: only when the engine read them; the first 20, each cut at 40 characters, then `| … N more`. A `|` inside
   an option prints as `\|`.
@@ -103,8 +104,12 @@ Examples:
 
 - Text prints as plain lines, in reading order. Headings print with `#` marks by level (`# `, `## `, `### `);
   a level below 1 prints as 1, above 6 as 6.
-- A text or code line that would start like a structural line (`#`, `--`, `- `, `…`, `page `, `table `,
-  `dialog `, `alert `, `frame `, `frames:`, `not read:`) prints with a `\` in front: `\-- line 0`.
+- Page text never looks like tabref's own lines:
+  - `[` and `]` in text, code, labels and table cells print as `\[` and `\]`, so page text can't fake a token.
+  - When a line's first characters come from the page (a text or code line, a table row's first cell, a block
+    label) and start like a structural line (`#`, `--`, `- `, `…`, `page `, `table `, `list `, `dialog `,
+    `alert `, `frame `, `frames:`, `not read:`), they print with a `\` in front: `\-- line 0`, `\# Notes: hi`.
+    Nothing else is escaped, and nothing after a printed prefix (`- `, `label: `) is.
 - A labelled block prints `label:` and its items indented two spaces. A block with no label prints its kind
   as the label (`header:`, `nav:`, `alert:`, `form:`); a plain group with no label prints no line of its own. A block whose items fit one line prints on
   that line: `footer: [e12 Terms -> /terms]`. Nested blocks indent two more spaces per level.
@@ -140,7 +145,8 @@ The last line of every view is the footer.
   - the view budget: `… 12 more lines: {all}` (under `{all}`: `… 12 more lines: {find TEXT}`).
 - A paragraph shortened to the paragraph cap ends with `…` and prints no marker line; the footer counts
   it (`cut: 1 paragraph; more: {full}`).
-- A single line longer than the whole budget is never dropped: it prints cut at the budget with `…`.
+- A single line longer than the whole budget is never dropped: it prints cut at the budget with `…`, wherever it
+  falls in the view.
 - A scrollable list or table whose further rows are not loaded yet (the engine reports rows past the scroll
   position [C§3 `Block.rows_below`], not a print cut) prints a marker naming the scroll command. A block with a
   label is named by its label as the scope (§A14): `… 40 more rows below: {scroll} down in "Files"`. A block with
@@ -364,7 +370,8 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 
 - First line: `N matches for "<text>"`, then ` (K hidden)` when some are hidden. No match:
   `no match for "<text>"` (not an error).
-- One line per hit [C§6 `Hit`]: `- ` + the section path joined by ` > ` + ` | ` + the line; a hit on a control
+- One line per hit [C§6 `Hit`]: `- ` + the section path joined by ` > ` + ` | ` + the line (no section: `- ` + the
+  line); a hit on a control
   prints its token as the line. Hidden hits end with `(hidden)` or `(hidden; expand <token>)`.
 - At most 20 lines, then `… N more matches: {find "<longer text>"}`.
 
@@ -441,10 +448,11 @@ page "gleam | Word Book" http://127.0.0.1:PORT/definitions
 
 ## B3. Links
 
-A link with an address prints with no role word and `-> <short href>`: `[e7 glint -> /w/glint]`. Same-site
+A link (role `link`) with an address prints with no role word and `-> <short href>`: `[e7 glint -> /w/glint]`.
+Another role with an address keeps its role word: `[e8 button Docs -> /docs]`. Same-site
 addresses print as a path; others as `host/path`; the whole address is cut at 120 characters with `…`. The
-`#fragment` is dropped (it can hold tokens), except a link whose address is only a fragment on this document,
-which prints `-> #section`. A clickable with
+`#fragment` is dropped (it can hold tokens), except on a link to this same document (its address without the
+fragment equals the page's), which prints only the fragment: `-> #section`. A clickable with
 no role and no href prints its name alone: `[e5 gleam]`.
 
 ## B4. Dialogs and frames
