@@ -93,7 +93,10 @@ fn reopening_an_unchanged_book_does_not_open_the_counter_or_its_lock() {
     let state = State::new();
     let store = state.store();
     let shown = control(42);
-    print(&mut RefBook::open(store.clone(), "a"), &[shown.clone()]);
+    print(
+        &mut RefBook::open(store.clone(), "a"),
+        std::slice::from_ref(&shown),
+    );
     fs::remove_file(state.0.join("refs-next")).unwrap();
     fs::remove_file(state.0.join("refs-next.lock")).unwrap();
     let mut book = RefBook::open(store, "a");
