@@ -258,4 +258,41 @@ mod tests {
             json!({ "count": 1, "candidates": [{ "id": 2, "name": "Mapped" }] })
         );
     }
+
+    #[test]
+    fn remapping_preserves_not_found_and_nth_match_counts() {
+        let ids = HashMap::from([(NodeId(1), NodeId(2))]);
+        let not_found = remap_refusal(
+            Refusal {
+                code: RefusalCode::LocateNotFound,
+                details: json!({
+                    "count": 0,
+                    "candidates": [{ "id": 1, "name": "Similar" }],
+                }),
+                candidates: vec![NodeId(1)],
+                legacy: None,
+            },
+            &ids,
+        );
+        assert_eq!(not_found.candidates, [NodeId(2)]);
+        assert_eq!(
+            not_found.details,
+            json!({ "count": 0, "candidates": [{ "id": 2, "name": "Similar" }] })
+        );
+
+        let nth_out_of_range = remap_refusal(
+            Refusal {
+                code: RefusalCode::LocateNthOutOfRange,
+                details: json!({ "count": 2, "matches": 2, "nth": 3 }),
+                candidates: vec![],
+                legacy: None,
+            },
+            &ids,
+        );
+        assert!(nth_out_of_range.candidates.is_empty());
+        assert_eq!(
+            nth_out_of_range.details,
+            json!({ "count": 2, "matches": 2, "nth": 3 })
+        );
+    }
 }
