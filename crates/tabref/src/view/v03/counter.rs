@@ -54,24 +54,50 @@ pub(crate) fn write_next_number(store: &RefStore, next: u32) -> Result<(), AppEr
     )
 )]
 pub(super) mod book {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, HashMap, HashSet};
     use std::fmt::Write as _;
     use std::fs::File;
     use std::io::{self, Read};
 
     use serde::{Deserialize, Serialize, de::DeserializeOwned};
+    use tabref_core::contract::NodeId;
     use tabref_core::{AppError, RefStore, write_atomic};
 
-    const MAX_BOOK_BYTES: u64 = 64 * 1024 * 1024;
+    use super::{lock_numbering, next_number};
+
+    pub(crate) const MAX_BOOK_BYTES: u64 = 64 * 1024 * 1024;
     const INDEX: &str = "refs-v03-index";
+    const CAPACITY: usize = 5_000;
+
+    pub(crate) type Entry = (NodeId, Option<String>);
+    type Entries = Vec<(u32, Entry)>;
 
     #[derive(Default, Serialize, Deserialize)]
     #[serde(transparent)]
     pub(crate) struct RefIndex(BTreeMap<String, Vec<u32>>);
 
     impl RefIndex {
-        pub(crate) fn load(store: &RefStore) -> Result<Self, AppError> {
-            Ok(read_book_state(store, INDEX)?.unwrap_or_default())
+        pub(crate) fn load(store: &RefStore) -> (Self, bool) {
+            let Ok(index) = read_book_state::<Self>(store, INDEX) else {
+                return (Self::default(), true);
+            };
+            let Some(mut index) = index else {
+                return (Self::default(), false);
+            };
+            let mut seen = HashSet::new();
+            let mut repaired = false;
+            let next = next_number(store);
+            index.0.retain(|_, numbers| {
+                let len = numbers.len();
+                numbers.retain(|&n| valid_number(n) && n < next && seen.insert(n));
+                numbers.sort_unstable();
+                if numbers.len() > CAPACITY {
+                    numbers.drain(..numbers.len() - CAPACITY);
+                }
+                repaired |= numbers.is_empty() || len != numbers.len();
+                !numbers.is_empty()
+            });
+            (index, repaired)
         }
 
         pub(crate) fn owner(&self, number: u32) -> Option<String> {
@@ -81,13 +107,144 @@ pub(super) mod book {
                 .map(|(tab, _)| tab.clone())
         }
 
-        pub(crate) fn replace_tab(&mut self, tab: &str, mut numbers: Vec<u32>) {
+        pub(crate) fn replace_tab(&mut self, store: &RefStore, tab: &str, mut numbers: Vec<u32>) {
+            self.0
+                .retain(|id, _| id != tab && store.base_dir().join(tab_key(id)).is_file());
             numbers.sort_unstable();
-            self.0.insert(tab.to_owned(), numbers);
+            if !numbers.is_empty() {
+                let claimed: HashSet<_> = numbers.iter().copied().collect();
+                self.0.retain(|_, old| {
+                    old.retain(|n| !claimed.contains(n));
+                    !old.is_empty()
+                });
+                self.0.insert(tab.to_owned(), numbers);
+            }
         }
 
         pub(crate) fn save(&self, store: &RefStore) -> Result<(), AppError> {
             write_book_state(store, INDEX, self)
+        }
+    }
+
+    pub(crate) fn valid_number(number: u32) -> bool {
+        (1..u32::MAX).contains(&number)
+    }
+
+    #[derive(Default)]
+    pub(crate) struct TabRefs {
+        pub(crate) by_node: HashMap<NodeId, u32>,
+        pub(crate) entries: HashMap<u32, Entry>,
+        order: Vec<u32>,
+        printed: Vec<u32>,
+        changed: bool,
+        pub(crate) added: bool,
+        damaged: bool,
+    }
+
+    impl TabRefs {
+        pub(crate) fn load(store: &RefStore, key: &str, next: u32) -> Self {
+            let Ok(rows) = read_book_state::<Entries>(store, key) else {
+                return Self {
+                    changed: true,
+                    added: true,
+                    damaged: true,
+                    ..Self::default()
+                };
+            };
+            let mut refs = Self::default();
+            for (number, entry) in rows.unwrap_or_default() {
+                if !valid_number(number)
+                    || number >= next
+                    || refs.entries.contains_key(&number)
+                    || refs.by_node.contains_key(&entry.0)
+                {
+                    refs.changed = true;
+                    refs.added = true;
+                    continue;
+                }
+                refs.by_node.insert(entry.0, number);
+                refs.entries.insert(number, entry);
+                refs.order.push(number);
+            }
+            if refs.order.len() > CAPACITY {
+                refs.changed = true;
+                refs.added = true;
+                refs.evict();
+            }
+            refs
+        }
+
+        pub(crate) fn insert(&mut self, id: NodeId, number: u32) {
+            self.by_node.insert(id, number);
+            self.entries.insert(number, (id, None));
+            self.order.push(number);
+            self.added = true;
+            self.changed = true;
+        }
+
+        pub(crate) fn remember(&mut self, id: NodeId, token: impl FnOnce(u32) -> String) {
+            if let Some(&number) = self.by_node.get(&id)
+                && let Some((_, identity)) = self.entries.get_mut(&number)
+            {
+                let token = token(number);
+                if identity.as_deref() != Some(token.as_str()) {
+                    *identity = Some(token);
+                    self.changed = true;
+                }
+                self.printed.push(number);
+            }
+        }
+
+        fn touch_printed(&mut self) {
+            let mut seen = HashSet::new();
+            self.printed.reverse();
+            self.printed.retain(|number| seen.insert(*number));
+            self.printed.reverse();
+            if !self.order.ends_with(&self.printed) {
+                self.order.retain(|number| !seen.contains(number));
+                self.order.append(&mut self.printed);
+                self.changed = true;
+            }
+            self.printed.clear();
+        }
+
+        fn evict(&mut self) {
+            let excess = self.order.len().saturating_sub(CAPACITY);
+            for number in self.order.drain(..excess) {
+                if let Some((node, _)) = self.entries.remove(&number) {
+                    self.by_node.remove(&node);
+                }
+            }
+        }
+
+        pub(crate) fn save(&mut self, store: &RefStore, tab: &str) -> Result<(), AppError> {
+            self.touch_printed();
+            if !self.changed {
+                return Ok(());
+            }
+            self.evict();
+            let entries: Vec<_> = self
+                .order
+                .iter()
+                .filter_map(|n| self.entries.get(n).map(|entry| (n, entry)))
+                .collect();
+            let _lock = lock_numbering(store).ok();
+            let (mut index, repair_index) = RefIndex::load(store);
+            if let Err(error) = write_book_state(store, &tab_key(tab), &entries) {
+                return if self.damaged { Ok(()) } else { Err(error) };
+            }
+            if self.added || repair_index {
+                index.replace_tab(store, tab, entries.iter().map(|(n, _)| **n).collect());
+                if let Err(error) = index.save(store)
+                    && !repair_index
+                {
+                    return Err(error);
+                }
+            }
+            self.changed = false;
+            self.added = false;
+            self.damaged = false;
+            Ok(())
         }
     }
 
