@@ -10,6 +10,6 @@ exit: 0
 
 $ tabref --json click Export
 stdout:
-{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[],"changes":[],"count":1,"dialogs":[],"distinct_changes_omitted":0,"downloads":[{"bytes":14,"elapsed_ms":N,"name":"report.csv","path":"TMP/downloads/report.csv","state":"completed","url":"http://127.0.0.1:PORT/report.csv"}],"navigated":false,"point":{"x":N,"y":N},"target":"\"Export\"","title":"Downloads","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/download.html"}}
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[],"changes":[],"count":1,"dialogs":[],"distinct_changes_omitted":0,"downloads":[{"bytes":14,"elapsed_ms":N,"name":"report.csv","path":"TMP/downloads/report.csv","state":"completed","url":"http://127.0.0.1:PORT/report.csv"}],"navigated":false,"point":{"x":29.7734375,"y":88.375},"target":"\"Export\"","title":"Downloads","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/download.html"}}
 stderr:
 exit: 0
