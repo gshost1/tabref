@@ -239,7 +239,7 @@ class GoNoGoTest(unittest.TestCase):
         for key in ("tokens", "as_designed_skipped_views", "as_designed_mirror_run"):
             del old[key]
         with tempfile.TemporaryDirectory() as directory:
-            for row, cells in ((rows[0], "| 10.00 / 9.00 / 5.00 | 10.00 / 12.00 / 11.00 (fail) | 0 | not measured | pass |"),
+            for row, cells in ((rows[0], "| 10.00 / 9.00 / 5.00 (mirror inferred) | 10.00 / 12.00 / 11.00 (fail) | 0 | not measured | pass |"),
                                (old, "| — | 10.00 / 12.00 / 11.00 (fail) | 0 | not measured | — (old run) |")):
                 result_path = Path(directory) / "result.json"
                 result_path.write_text(json.dumps({"rows": [row], "spawn_floor_ms": None}), encoding="utf-8")
@@ -460,6 +460,11 @@ class GoNoGoTest(unittest.TestCase):
         self.assertTrue(gonogo.needs_look(do, "ok click", "Saved.", (gonogo.wait_composer("Saved."),), 0))
         self.assertTrue(gonogo.needs_look(do, "ok click\n+ Saved.", "Saved.", (), 1))
         self.assertTrue(gonogo.needs_look(js, "true", None, (), 0))
+        for reply in ('~ "140 shipments" -> "31 shipments"', "140 shipments", "Page 20", '  ~ "0 shipments" -> "3 shipments"'):
+            self.assertTrue(gonogo.needs_look(do, reply, "0 shipments" if "ship" in reply else "Page 2", (), 0), reply)
+        for reply in ('~ "140 shipments" -> "0 shipments"', "page\n  0 shipments\n", "Page 2 of 7", "+ Saved."):
+            expect = {"P": "Page 2", "+": "Saved."}.get(reply[0], "0 shipments")
+            self.assertFalse(gonogo.needs_look(do, reply, expect, (), 0), reply)
 
     def test_an_as_designed_run_skips_only_the_looks_it_does_not_need(self):
         steps = (

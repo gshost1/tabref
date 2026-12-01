@@ -560,7 +560,17 @@ def needs_look(args, reply, expect, waits, pause):
     or proven by a held `wait text` for it."""
     if args[0] != "do" or pause:
         return True
-    return expect is not None and expect not in reply and wait_text(expect) not in waits
+    return expect is not None and not reply_shows(reply, expect) and wait_text(expect) not in waits
+
+
+def reply_shows(reply, expect):
+    """Whether the reply shows `expect` as current text: a whole match (not "0 shipments" inside "140 shipments"),
+    and not only on the old side of a `~ old -> new` change line."""
+    current = "\n".join(
+        line.split(" -> ", 1)[1] if line.lstrip().startswith("~") and " -> " in line else line
+        for line in reply.splitlines()
+    )
+    return re.search(r"(?<!\w)" + re.escape(expect) + r"(?!\w)", current) is not None
 
 
 def sample_stats(samples):

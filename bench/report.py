@@ -422,6 +422,8 @@ def mirror(path):
                 verdict = row["verdict"].get("b" if old_run else "b_look_after_every_action")
                 if reading == "look_after_every_action" and values is not None and verdict:
                     cell += f" ({verdict})"
+                if reading == "as_designed" and values is not None and row.get("as_designed_mirror_run") == "mirror (inferred)":
+                    cell += " (mirror inferred)"
                 cells.append(cell)
             cells.append(str(len(row["misses"])))
             cells.append(row["verdict"].get("a_changed", "not measured"))
