@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 7 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 8 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -202,6 +202,7 @@ history tools keep both as the digest (§A7.6).
 | Delivered, Scroll readback | `ok scroll down: moved 640px` / `ok scroll down: moved 120px, at end` / `ok scroll down: did not move, at end` |
 | Delivered, Focus readback false | `ok focus [e3 textbox Search]; focus did not stay` |
 | Delivered, Files readback | `ok upload [e4 button Choose file] = report.pdf, notes.txt` |
+| `wait` met | `ok wait` + the step's arguments as given: `ok wait --text "Saved"` |
 | Uncertain | `sent click [e12 button Pay], result unknown (<code>): {see} before you retry` |
 | Refused | no receipt; the error line (§A11) |
 
@@ -222,8 +223,9 @@ Both lines are fixed text: no measured number ever prints in them. `{cap}` is a 
 
 ### A7.3 Events
 
-Events the action set off print next, one line each (Part B / desktop appendix list them), capped at 5 lines,
-then `… N more events`.
+Events the action set off print next, one line each (Part B / desktop appendix list them). Per-kind caps
+(Part B) apply first, and their `… N more <kind>` lines count toward a total of 5 event lines; past those 5, one
+line `… N more events` counts every event not yet printed or counted.
 
 ### A7.4 Notes line
 
