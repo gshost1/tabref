@@ -67,7 +67,7 @@ Owner: the 0.3 orchestrator. Changes go through the orchestrator only; each chan
 PageModel { tab: TabId, version: u64, url, title, body: Block, dialogs: Block,
             ref_order: Vec<RefNode>, frames: Frames, truncated: Option<Truncation> }
 Block     { id: NodeId, kind: BlockKind, items: Vec<Item>, key: Option<String>,
-            label: Option<String>, stable: Option<StableKey> }
+            label: Option<String>, stable: Option<StableKey>, rows_below: Option<u32> }
 Item      = Text { id: NodeId, text: String } | Control(Control) | Break { id: NodeId } | Block(Block)
 Control   { id: NodeId, stable: StableKey, role, name, href, value, states: Vec<String>,
             options: Vec<SelectOption>, clickable: bool, addressable: bool }
@@ -88,6 +88,11 @@ Truncation{ frames: Vec<{ frame: String, nodes_left: u32 }> }
   DOM order.
 - `addressable`: the surface prints a ref only when true. Legacy: "had a 0.2 ref". Mirror: "act()
   can target it" [N2].
+- `rows_below`: for a scrollable list or table, how many of its items lie past the scroll position
+  when the engine can count them (rendered but off-screen); `None` when unknown (virtualized lists).
+  The surface's "N more rows below" line uses it.
+- `BlockKind::AlertDialog` (role `alertdialog`) is MirrorEngine's; LegacyEngine keeps mapping it to
+  `Dialog`, as 0.2 does.
 - Hidden text is not in the model; `search` (§6) covers it.
 - `truncated`: MirrorEngine caps at `node_budget_per_frame` (default 20,000 model nodes) and says what
   it left out. LegacyEngine keeps its time budgets and reports what it can [E-F14]. Print budgets
@@ -108,7 +113,7 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
           | Value    { id: NodeId, old: Option<String>, new: Option<String> }
           | States   { id: NodeId, added: Vec<String>, removed: Vec<String> }
           | Replaced { id: NodeId, item: Item }              // Text or Control, any other field [B4]
-          | BlockMeta{ id: NodeId, kind: BlockKind, key: Option<String>, label: Option<String>,
+          | BlockMeta{ id: NodeId, kind: BlockKind, key: Option<String>, label: Option<String>, rows_below: Option<u32>,
                        stable: Option<StableKey> }
           | Meta     { frames: Frames, truncated: Option<Truncation>, ref_order: Vec<RefNode> }
           | Title    { old: String, new: String }

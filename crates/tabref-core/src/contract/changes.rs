@@ -72,6 +72,7 @@ pub enum Change {
         key: Option<String>,
         label: Option<String>,
         stable: Option<StableKey>,
+        rows_below: Option<u32>,
     },
     Meta {
         frames: Frames,

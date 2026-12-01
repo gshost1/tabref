@@ -192,6 +192,7 @@ fn model_and_changes_round_trip() {
         key: None,
         label: None,
         stable: Some(stable()),
+        rows_below: None,
     };
     let changes = set(vec![record.clone()]);
     round_trip(record);
