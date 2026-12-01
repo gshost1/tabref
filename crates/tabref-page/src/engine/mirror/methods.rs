@@ -11,7 +11,11 @@ use super::MirrorEngine;
 
 impl MirrorEngine {
     pub(super) fn legacy(&mut self) -> LegacyEngine<'_> {
-        let mut legacy = LegacyEngine::new(self.connection.connection(), self.config.clone(), None);
+        let mut legacy = LegacyEngine::new(
+            self.connection.connection(),
+            self.config.clone(),
+            self.download_folder.clone(),
+        );
         legacy.protect_password_readback = true;
         if let Some(tab) = &self.current {
             legacy.set_current_tab(tab.clone());
@@ -96,6 +100,9 @@ impl Engine for MirrorEngine {
         since: Option<u64>,
         deadline: Deadline,
     ) -> Result<Look, AppError> {
+        if deadline.is_expired() {
+            return Err(deadline.timeout_error());
+        }
         let before = self.before_verify(tab);
         self.sync_and_verify(tab, before.as_ref(), deadline)?;
         self.model_look(tab, root, since)
@@ -120,6 +127,12 @@ impl Engine for MirrorEngine {
             legacy: None,
             ..refusal(error)
         };
+        super::super::legacy::resolve::validate_request(Some(&action), deadline).map_err(
+            |error| Refusal {
+                legacy: None,
+                ..error
+            },
+        )?;
         if let Err(error) = self.sync(tab, deadline) {
             let _ = self.verify_settle(tab, None, deadline);
             return Err(refuse(error));
@@ -139,26 +152,25 @@ impl Engine for MirrorEngine {
             Action::Scroll(ScrollTo::Into(id)) => Some(*id),
             _ => None,
         };
+        let click = matches!(action, Action::Click { .. });
+        let follow_late = matches!(
+            action,
+            Action::Click { .. } | Action::Press { .. } | Action::Select { .. }
+        );
         #[cfg(feature = "fault-inject")]
         let sends_before = self.connection.connection().input_sends();
         let mut dispatch = None;
         let acted = (|| {
-            super::super::legacy::resolve::validate_request(Some(&action), deadline).map_err(
-                |error| Refusal {
-                    legacy: None,
-                    ..error
-                },
-            )?;
             let mut legacy = self.action_resolver(tab, &target, Some(&action), deadline)?;
             let result = legacy.act(tab, target, action, ActOptions::default(), deadline);
             dispatch = legacy.mirror_dispatch.take();
-            Ok((
-                result.map_err(|error| Refusal {
-                    legacy: None,
-                    ..error
-                })?,
-                legacy.acted_token.clone(),
-            ))
+            match result {
+                Ok(outcome) => Ok((outcome, legacy.acted_token.take())),
+                Err(error) => {
+                    let tokens = legacy.refusal_tokens(tab, &error);
+                    Err(self.translate_refusal(tab, error, tokens, deadline))
+                }
+            }
         })();
         let start = dispatch.map(|(start, earlier, dropped)| {
             if let Some(state) = self.tabs.get_mut(tab) {
@@ -182,7 +194,10 @@ impl Engine for MirrorEngine {
             && direct.is_none()
             && scroll.is_none()
         {
-            match self.id_for_token(tab, &token, deadline) {
+            match self
+                .cached_control_id(tab, &token)
+                .map_or_else(|| self.id_for_token(tab, &token, deadline), Ok)
+            {
                 Ok(id) => result.target = id,
                 Err(error) => {
                     result.delivery = uncertain(&error);
@@ -206,9 +221,11 @@ impl Engine for MirrorEngine {
             result.delivery = uncertain(&error);
         }
         let synced = if let Some(start) = start {
-            let settled = self.settle_action(tab, start, deadline).map(|settle| {
-                result.settle = settle;
-            });
+            let settled = self
+                .settle_action(tab, start, follow_late, deadline)
+                .map(|settle| {
+                    result.settle = settle;
+                });
             let verified = self.verify_settle(tab, before.as_ref(), deadline);
             if result.settle.end == SettleEnd::Deadline {
                 settled
@@ -218,6 +235,7 @@ impl Engine for MirrorEngine {
         } else {
             self.sync_and_verify(tab, before.as_ref(), deadline)
         };
+        self.collect_observations(tab);
         if let Some(state) = self.tabs.get_mut(tab) {
             for event in std::mem::take(&mut result.events) {
                 state.event_log.push(event, &self.config);
@@ -225,8 +243,16 @@ impl Engine for MirrorEngine {
             state.event_log.publish_responses(&self.config);
             result.events = state.event_log.since(cursor).events;
         }
-        let synced = synced.and_then(|()| self.recording.events(&result.events));
-        if let Err(error) = synced {
+        let clicked_closed_tab = click
+            && matches!(result.delivery, Delivery::Delivered { .. })
+            && synced.as_ref().is_err_and(tabref_cdp::is_target_gone)
+            && tabref_cdp::list_page_targets(self.connection(), deadline)
+                .is_ok_and(|targets| targets.iter().all(|target| target.target_id != *tab));
+        if clicked_closed_tab {
+            self.wait_for_action_popup(&result.events, deadline);
+        }
+        let synced = if clicked_closed_tab { Ok(()) } else { synced };
+        if let Err(error) = synced.and_then(|()| self.recording.events(&result.events)) {
             result.delivery = uncertain(&error);
         }
         result.changes = version
@@ -291,6 +317,9 @@ impl Engine for MirrorEngine {
         condition: WaitFor,
         deadline: Deadline,
     ) -> Result<WaitOutcome, AppError> {
+        if deadline.is_expired() {
+            return Err(deadline.timeout_error());
+        }
         let before = self.before_verify(tab);
         let result = self.wait_model(tab, &condition, deadline);
         let verified = self.verify_settle(tab, before.as_ref(), deadline);

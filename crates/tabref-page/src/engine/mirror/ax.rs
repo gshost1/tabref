@@ -38,6 +38,12 @@ pub(super) struct AxWork {
 }
 
 impl AxCache {
+    pub(super) fn dom_for_backend(&self, backend: i64) -> Option<NodeId> {
+        self.backends
+            .iter()
+            .find_map(|(&dom, &id)| (id == backend).then_some(dom))
+    }
+
     pub fn load(
         conn: &mut CdpConnection,
         mirror: &Mirror,

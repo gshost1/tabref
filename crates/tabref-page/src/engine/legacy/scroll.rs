@@ -8,7 +8,7 @@ use tabref_core::contract::{
 use tabref_core::{AppError, Deadline, ErrorCode};
 
 use super::super::shared::outcomes::{standalone_error, standalone_outcome};
-use super::super::shared::refusals::{refusal, target_kind};
+use super::super::shared::refusals::refusal;
 use super::super::shared::scroll::{is_scrollable, movement, scroll_loop, visible_text};
 use super::LegacyEngine;
 use super::refusal_details::{BlockDetails, set_block_candidates};
@@ -215,7 +215,11 @@ fn matching_blocks<'a>(model: &'a PageModel, label: &str) -> Vec<&'a Block> {
     matches
 }
 
-pub(in crate::engine) fn labeled_blocks<'a>(block: &'a Block, label: &str, matches: &mut Vec<&'a Block>) {
+pub(in crate::engine) fn labeled_blocks<'a>(
+    block: &'a Block,
+    label: &str,
+    matches: &mut Vec<&'a Block>,
+) {
     if block.label.as_deref() == Some(label) {
         matches.push(block);
     }

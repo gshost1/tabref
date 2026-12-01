@@ -87,6 +87,17 @@ pub(super) fn control_value(
             .find(|option| option.selected)
             .map(|option| option.label.clone()),
         Some("textarea") => node.properties.value.clone(),
+        Some("input")
+            if node
+                .attrs
+                .get("type")
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("file")) =>
+        {
+            node.properties
+                .value
+                .clone()
+                .filter(|value| !value.is_empty())
+        }
         Some("input") if ax.role == "textfield" || secret => node.properties.value.clone(),
         _ => None,
     }

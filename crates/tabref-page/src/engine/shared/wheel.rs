@@ -77,7 +77,7 @@ pub(in crate::engine) fn wheel_step(
             SiteScript {
                 function: GEOMETRY,
                 arguments: &[json!(dx), json!(dy), json!(prepare)],
-                input: prepare && matches!(site, ScrollSite::Element(_)),
+                input: prepare,
             },
             deadline,
         )

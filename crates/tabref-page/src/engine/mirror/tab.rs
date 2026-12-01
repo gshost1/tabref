@@ -142,7 +142,12 @@ impl Tab {
         let Some(frame) = self.frames.get(tab) else {
             return Ok(());
         };
-        let (url, title) = (frame.dom.url.clone(), frame.dom.title.clone());
+        let url = frame.dom.url.clone();
+        let title = if frame.dom.title.is_empty() {
+            url.clone()
+        } else {
+            frame.dom.title.clone()
+        };
         let [width, height] = frame
             .environment
             .as_ref()

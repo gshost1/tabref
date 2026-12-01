@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
 
 use tabref_cdp::CdpConnection;
 use tabref_core::{
@@ -20,6 +21,7 @@ pub struct MirrorEngine {
     pub(super) ids: MirrorModelStore,
     pub(super) current: Option<TabId>,
     pub(super) recording: super::recording::Recording,
+    pub(super) download_folder: Option<PathBuf>,
 }
 
 pub(super) struct Tab {
@@ -57,6 +59,7 @@ impl MirrorEngine {
             tabs: HashMap::new(),
             current: None,
             recording: super::recording::Recording::from_env(),
+            download_folder: None,
         }
     }
 
@@ -70,6 +73,10 @@ impl MirrorEngine {
 
     pub fn set_current_tab(&mut self, tab: Option<TabId>) {
         self.current = tab;
+    }
+
+    pub fn set_download_folder(&mut self, folder: Option<PathBuf>) {
+        self.download_folder = folder;
     }
 
     pub fn hold(&mut self, tab: &TabId, deadline: Deadline) -> Result<(), AppError> {
@@ -110,6 +117,15 @@ impl MirrorEngine {
     pub(super) fn sync(&mut self, tab: &TabId, deadline: Deadline) -> Result<(), AppError> {
         self.hold(tab, deadline)?;
         self.collect_observations(tab);
+        if self.connection.with_tab(tab, |conn, page, _, _| {
+            conn.is_session_detached(&page.session_id)
+        }) == Some(true)
+        {
+            return Err(tabref_cdp::target_gone(
+                "mirror sync",
+                "page session detached",
+            ));
+        }
         self.connection.pump_tab(tab, deadline)?;
         let state = self
             .tabs

@@ -210,7 +210,9 @@ impl LegacyEngine<'_> {
         if let (Some(details), Some((role, name))) = (details.as_deref_mut(), identity) {
             *details = Some(ControlDetails::new(id, role, name.as_deref()));
         }
-        if let Some((role, name)) = identity {
+        if !self.mirror_action
+            && let Some((role, name)) = identity
+        {
             let mut live = crate::read_node_identity(self.connection, &page, &token, deadline)
                 .map_err(with_fresh_marker)?;
             if (&live.role != role || live.identity_name() != name.as_deref())
@@ -294,7 +296,19 @@ impl LegacyEngine<'_> {
                         .inspect_err(|_| {
                         details.candidates = candidates
                             .into_iter()
-                            .filter_map(ControlDetails::candidate)
+                            .filter_map(|node| {
+                                let token =
+                                    ElementToken::parse(node.identity.retained_object.as_deref()?)
+                                        .ok()?;
+                                let id = super::control_id(&token);
+                                if self.mirror_action {
+                                    self.tokens
+                                        .entry(tab.clone())
+                                        .or_default()
+                                        .insert(id, token);
+                                }
+                                Some(ControlDetails::from_node(id, node))
+                            })
                             .collect();
                     })?
                 } else {
@@ -333,6 +347,12 @@ impl LegacyEngine<'_> {
         if let Some(details) = details {
             details.token = Some(token.clone());
             details.addressed = Some(id);
+        }
+        if self.mirror_action {
+            self.tokens
+                .entry(tab.clone())
+                .or_default()
+                .insert(id, token.clone());
         }
         let page = self.attach(&token.target_id, deadline)?;
         self.acted_token = Some(token.clone());

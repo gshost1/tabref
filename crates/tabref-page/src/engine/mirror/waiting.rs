@@ -48,7 +48,11 @@ impl MirrorEngine {
         deadline: Deadline,
     ) -> Result<WaitOutcome, AppError> {
         if matches!(condition, WaitFor::Download) {
-            crate::enable_downloads(self.connection.connection(), None, deadline)?;
+            crate::enable_downloads(
+                self.connection.connection(),
+                self.download_folder.as_deref(),
+                deadline,
+            )?;
         }
         let mut now = "gone".to_owned();
         let mut element = None;

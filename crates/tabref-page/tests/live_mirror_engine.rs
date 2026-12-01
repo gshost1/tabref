@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used)]
 
 mod common;
+#[path = "live_mirror_engine/element_kind.rs"]
+mod element_kind;
 #[path = "live_mirror_engine/fixtures.rs"]
 mod fixtures;
 #[path = "live_mirror_engine/password.rs"]

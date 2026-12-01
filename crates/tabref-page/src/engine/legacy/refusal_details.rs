@@ -8,6 +8,21 @@ use tabref_core::{AccessibilityNode, ErrorCode, state};
 use super::control_id;
 use crate::ElementToken;
 
+impl super::LegacyEngine<'_> {
+    pub(in crate::engine) fn bind_mirror_identity(
+        &mut self,
+        tab: &tabref_core::contract::TabId,
+        id: NodeId,
+        role: String,
+        name: Option<String>,
+    ) {
+        self.identities
+            .entry(tab.clone())
+            .or_default()
+            .insert(id, (role, name));
+    }
+}
+
 fn with_indefinite_article(role: &str) -> String {
     let article = match role.as_bytes().first().map(u8::to_ascii_lowercase) {
         Some(b'a' | b'e' | b'i' | b'o' | b'u') => "an",
@@ -56,11 +71,6 @@ impl ControlDetails {
         let mut details = Self::new(id, &node.role, node.display_name());
         details.states.clone_from(&node.presentation.states);
         details
-    }
-
-    pub(super) fn candidate(node: &AccessibilityNode) -> Option<Self> {
-        let token = ElementToken::parse(node.identity.retained_object.as_deref()?).ok()?;
-        Some(Self::from_node(control_id(&token), node))
     }
 }
 

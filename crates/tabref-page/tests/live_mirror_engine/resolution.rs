@@ -85,7 +85,19 @@ fn resolve_matches_address_refusals_and_skips_act_only_checks() {
         if matches!(target, Target::Id(_)) {
             assert_eq!(actual.code, legacy_refusal.code, "{target:?}");
         } else {
-            assert_eq!(actual, legacy_refusal, "{target:?}");
+            assert_eq!(actual.candidates.len(), legacy_refusal.candidates.len());
+            let mut normalized = actual.clone();
+            normalized.candidates.clone_from(&legacy_refusal.candidates);
+            if let Some(candidates) = normalized
+                .details
+                .get_mut("candidates")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                for (candidate, id) in candidates.iter_mut().zip(&legacy_refusal.candidates) {
+                    candidate["id"] = serde_json::json!(id);
+                }
+            }
+            assert_eq!(normalized, legacy_refusal, "{target:?}");
         }
         let expected = mirror.act(
             tab,
@@ -211,7 +223,8 @@ fn resolve_matches_address_refusals_and_skips_act_only_checks() {
     ] {
         assert_eq!(
             mirror.resolve(tab, &target, Some(&action), deadline()),
-            Ok(addressed)
+            Ok(addressed),
+            "{target:?} {action:?}"
         );
         assert_eq!(
             legacy.resolve(tab, &legacy_target, Some(&action), deadline()),
@@ -311,10 +324,14 @@ fn resolve_reads_exact_block_labels_and_scroll_filters_by_scrollability() {
         assert_eq!(ids.len(), count);
         assert_eq!(legacy_ids.len(), count);
         let read = mirror.resolve(tab, &target, None, deadline());
+        let legacy_read = legacy.resolve(tab, &target, None, deadline());
         match ids.as_slice() {
-            [only] => assert_eq!(read, Ok(*only)),
+            [only] => {
+                assert_eq!(read, Ok(*only));
+                assert_eq!(legacy_read, Ok(legacy_ids[0]));
+            }
             _ => {
-                let error = read.unwrap_err();
+                let mut error = read.unwrap_err();
                 assert_eq!(
                     error.code,
                     if count == 0 {
@@ -325,11 +342,21 @@ fn resolve_reads_exact_block_labels_and_scroll_filters_by_scrollability() {
                 );
                 assert_eq!(error.candidates, ids);
                 assert_eq!(error.details["count"], count);
+                let mut expected = legacy_read.unwrap_err();
+                assert_eq!(expected.candidates, legacy_ids);
+                expected.legacy = None;
+                error.candidates.clone_from(&legacy_ids);
+                for (entry, id) in error.details["candidates"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .zip(&error.candidates)
+                {
+                    entry["id"] = serde_json::json!(id);
+                }
+                assert_eq!(error, expected);
             }
         }
-        let legacy_read = legacy.resolve(tab, &target, None, deadline()).unwrap_err();
-        assert_eq!(legacy_read.code, RefusalCode::TargetKind);
-        assert_eq!(legacy_read.details["verb"], "see");
         let mirror_scroll = mirror.resolve(tab, &target, Some(&scroll), deadline());
         let legacy_scroll = legacy.resolve(tab, &target, Some(&scroll), deadline());
         if label == "Mixed box" {

@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use tabref_core::{
     AppError, Deadline,
-    contract::{Settle, SettleEnd, TabId},
+    contract::{Event, Settle, SettleEnd, TabId},
 };
 
 use crate::settle::{
@@ -17,17 +17,30 @@ const TURN_CAP: Duration = Duration::from_millis(100);
 const LATE_NAVIGATION: Duration = Duration::from_millis(60);
 
 impl MirrorEngine {
+    pub(super) fn wait_for_action_popup(&mut self, events: &[Event], deadline: Deadline) {
+        if let Some(popup) = events.iter().rev().find_map(|event| match event {
+            Event::TabOpened { tab, .. } => Some(tab),
+            _ => None,
+        }) && self.hold(popup, deadline).is_ok()
+        {
+            let _ = self.connection.with_tab(popup, |conn, page, _, _| {
+                tabref_cdp::wait_for_load(conn, page, deadline.capped(Duration::from_secs(3)))
+            });
+        }
+    }
+
     pub(super) fn settle_action(
         &mut self,
         tab: &TabId,
         start: Instant,
+        follow_late: bool,
         deadline: Deadline,
     ) -> Result<Settle, AppError> {
         self.tabs
             .get_mut(tab)
             .ok_or_else(|| AppError::stale_ref(tab))?
             .settlement = Some(SettleTracker::new(tab));
-        let end = self.run_settle(tab, start, deadline);
+        let end = self.run_settle(tab, start, follow_late, deadline);
         if let Some(state) = self.tabs.get_mut(tab) {
             state.settlement = None;
         }
@@ -42,6 +55,7 @@ impl MirrorEngine {
         &mut self,
         tab: &TabId,
         start: Instant,
+        follow_late: bool,
         deadline: Deadline,
     ) -> Result<SettleEnd, AppError> {
         let config = &self.config.settle;
@@ -99,6 +113,9 @@ impl MirrorEngine {
                 last_change = now;
             }
             if !tracker.navigating() && !tracker.same_document() && !tracker.saw_network() {
+                if !follow_late {
+                    return Ok(SettleEnd::Quiet);
+                }
                 let until = *late_until.get_or_insert(now + LATE_NAVIGATION);
                 if now >= until {
                     return Ok(SettleEnd::Quiet);

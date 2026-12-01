@@ -159,6 +159,27 @@ fn no_ops_navigation_churn_and_expiry() -> Result<(), Box<dyn std::error::Error>
 }
 
 #[test]
+fn unchecked_rotation_does_not_add_versions_or_churn() {
+    let mut history = ModelHistory::new(EngineConfig::default());
+    let model = model(vec![text(3, "unchanged")]);
+    for unchecked in [10, 5, 10, 0] {
+        history.set_unchecked_visibility(unchecked);
+        assert!(
+            history
+                .publish("doc", model.clone(), Coverage::default())
+                .is_none()
+        );
+        let Since::Changes(delta) = history.changes_since(model.version) else {
+            panic!("unchanged version was discarded");
+        };
+        assert_eq!(delta.to, model.version);
+        assert_eq!(delta.coverage.unchecked_elements, unchecked);
+        assert!(delta.records.is_empty());
+        assert!(delta.churn.is_empty());
+    }
+}
+
+#[test]
 fn record_cap_limits_only_the_net_change_set() {
     let mut history = ModelHistory::new(EngineConfig {
         record_cap: 2,

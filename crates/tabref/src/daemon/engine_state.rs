@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 #[cfg(unix)]
 #[path = "engine_state_owner.rs"]
 mod owner;
@@ -13,14 +15,16 @@ pub(crate) use owner::EngineState;
 #[allow(dead_code)]
 pub(crate) fn with_engine<R>(
     session: &mut crate::session::Session,
+    download_folder: Option<PathBuf>,
     operation: impl FnOnce(&mut dyn tabref_core::contract::Engine) -> R,
 ) -> R {
-    legacy(session, operation)
+    legacy(session, download_folder, operation)
 }
 
 #[allow(dead_code)]
 fn legacy<R>(
     session: &mut crate::session::Session,
+    download_folder: Option<PathBuf>,
     operation: impl FnOnce(&mut dyn tabref_core::contract::Engine) -> R,
 ) -> R {
     let tab = session.known_tab().map(str::to_owned);
@@ -28,7 +32,7 @@ fn legacy<R>(
     let mut legacy = tabref_page::engine::LegacyEngine::new(
         session.connection(),
         tabref_core::contract::EngineConfig::default(),
-        None,
+        download_folder,
     );
     if let Some(tab) = tab {
         legacy.set_current_tab(tab);

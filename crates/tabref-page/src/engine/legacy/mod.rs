@@ -112,6 +112,30 @@ impl<'a> LegacyEngine<'a> {
         self.launched_by_tabref = launched;
     }
 
+    pub(in crate::engine) fn refusal_tokens(
+        &self,
+        tab: &TabId,
+        refusal: &Refusal,
+    ) -> Vec<(NodeId, ElementToken)> {
+        let target = refusal
+            .details
+            .pointer("/target/id")
+            .and_then(serde_json::Value::as_u64);
+        refusal
+            .candidates
+            .iter()
+            .copied()
+            .chain(target.map(NodeId))
+            .filter_map(|id| {
+                self.tokens
+                    .get(tab)?
+                    .get(&id)
+                    .cloned()
+                    .map(|token| (id, token))
+            })
+            .collect()
+    }
+
     pub(in crate::engine) fn bind_mirror_token(
         &mut self,
         tab: &TabId,

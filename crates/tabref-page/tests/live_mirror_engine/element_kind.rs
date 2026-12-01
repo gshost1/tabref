@@ -1,0 +1,93 @@
+use tabref_core::contract::{ActOptions, Action, Engine, EngineConfig, RefusalCode, Target};
+use tabref_page::{LegacyEngine, engine::MirrorEngine};
+
+use crate::common::{connect_to, deadline, launch, live, open_tab, serve};
+
+#[test]
+fn wrong_element_kinds_are_act_only_and_match_legacy() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[(
+        "/",
+        "<button>Operate</button><label>Due <input type=date></label>",
+    )]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    let tab = &page.target_id;
+    let mut mirror = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let mut connection = connect_to(&chrome);
+    let mut legacy = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+    let mirror_model = mirror.look(tab, None, None, deadline()).unwrap().model;
+    let legacy_model = legacy.look(tab, None, None, deadline()).unwrap().model;
+    let file = std::env::current_exe().unwrap();
+    for (name, action, verb, kind, expected) in [
+        (
+            "Operate",
+            Action::SetChecked(true),
+            "check",
+            "a button",
+            "a checkbox",
+        ),
+        (
+            "Operate",
+            Action::SetChecked(false),
+            "uncheck",
+            "a button",
+            "a checkbox",
+        ),
+        (
+            "Operate",
+            Action::Upload { files: vec![file] },
+            "upload",
+            "a button",
+            "a file input",
+        ),
+        (
+            "Due",
+            Action::Type { text: "1".into() },
+            "type",
+            "a date input",
+            "a text field",
+        ),
+    ] {
+        for (engine, model) in [
+            (&mut mirror as &mut dyn Engine, &mirror_model),
+            (&mut legacy, &legacy_model),
+        ] {
+            let id = model
+                .ref_order
+                .iter()
+                .find(|node| {
+                    node.name
+                        .as_deref()
+                        .is_some_and(|label| label.eq_ignore_ascii_case(name))
+                })
+                .map(|node| node.id)
+                .unwrap_or_else(|| panic!("missing {name}: {:?}", model.body));
+            let target = Target::Id(id);
+            let id = engine
+                .resolve(tab, &target, Some(&action), deadline())
+                .unwrap_or_else(|error| panic!("{verb}: {error:?}"));
+            let error = engine
+                .act(
+                    tab,
+                    target.clone(),
+                    action.clone(),
+                    ActOptions::default(),
+                    deadline(),
+                )
+                .unwrap_err();
+            assert_eq!(error.code, RefusalCode::TargetKind, "{verb}: {error:?}");
+            assert_eq!(error.candidates, [id], "{verb}: {error:?}");
+            assert_eq!(
+                error.details,
+                serde_json::json!({
+                    "kind":"target_kind", "verb":verb, "target_kind":kind, "expected":expected
+                })
+            );
+        }
+    }
+    mirror.shutdown(deadline());
+}
