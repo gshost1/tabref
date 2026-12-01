@@ -1,0 +1,138 @@
+  function shownValue(node, value) {
+    return value && node instanceof HTMLInputElement && node.type === 'password'
+      ? hiddenValue : value.toWellFormed();
+  }
+
+  function attributeValue(node, namespace, name, value) {
+    return value === null ? null
+      : (!namespace && name === 'value' ? shownValue(node, value) : value.toWellFormed());
+  }
+
+  function properties(node) {
+    const value = {};
+    if (typeof node.value === 'string') value.value = shownValue(node, node.value);
+    if (typeof node.checked === 'boolean') value.checked = node.checked;
+    if (typeof node.selectedIndex === 'number') value.selectedIndex = node.selectedIndex;
+    if (node instanceof HTMLSelectElement && node.multiple) {
+      value.selectedIndexes = Array.from(node.selectedOptions, option => option.index);
+    }
+    if (typeof node.open === 'boolean') value.open = node.open;
+    if (node instanceof HTMLSlotElement) {
+      value.assigned = node.assignedNodes({flatten: true}).filter(included).map(identify);
+    }
+    return value;
+  }
+
+  function attrKey(namespace, name) {
+    return (namespace ? '{' + namespace + '}' + name : name).toWellFormed();
+  }
+
+  function snapshot(node, id) {
+    if (node.nodeType === Node.TEXT_NODE) return {id, k: 'text', text: node.data.toWellFormed(), kids: []};
+    if (node.nodeType !== Node.ELEMENT_NODE) return {id, k: 'shadow', kids: []};
+    return {
+      id, k: 'el', tag: node.localName.toWellFormed(), kids: [],
+      attrs: Object.fromEntries(Array.from(node.attributes,
+        attr => [attrKey(attr.namespaceURI, attr.localName),
+          attributeValue(node, attr.namespaceURI, attr.localName, attr.value)])),
+      ...properties(node),
+    };
+  }
+
+  function readTree(roots, maxNodes, history) {
+    const nodes = [];
+    const rootIds = [];
+    const stack = roots.slice().reverse().map(node => ({node}));
+    let nodes_left = 0;
+    while (stack.length) {
+      const {node, parent, shadow} = stack.pop();
+      const root = node.nodeType === Node.ELEMENT_NODE && node.shadowRoot;
+      const children = history?.get(node) ?? node.childNodes;
+      let value;
+      if (nodes.length === maxNodes) {
+        nodes_left++;
+      } else {
+        value = snapshot(node, identify(node));
+        nodes.push(value);
+        if (!parent) rootIds.push(value.id);
+        else if (shadow) parent.shadow = value.id;
+        else parent.kids.push(value.id);
+      }
+      if (root && (!history || (observed.has(root) && !fresh.has(root)))) {
+        stack.push({node: root, parent: value, shadow: true});
+      }
+      for (let index = children.length - 1; index >= 0; index--) {
+        if (included(children[index])) stack.push({node: children[index], parent: value});
+      }
+    }
+    return {roots: rootIds, nodes, nodes_left};
+  }
+
+  function dump(maxNodes = nodeBudget) {
+    flush();
+    scan(document);
+    return {doc, seq, url: location.href.toWellFormed(), title: document.title.toWellFormed(),
+      ...readTree(Array.from(document.childNodes).filter(included), maxNodes)};
+  }
+
+  const sentFacts = new WeakMap();
+  let trackFacts = false;
+  let visibilityCursor = 0;
+  let uncheckedVisibility = 0;
+
+  function visibilityFacts(element) {
+    const style = getComputedStyle(element);
+    return [style.display, style.visibility, style.contentVisibility, element.hasAttribute('hidden')];
+  }
+
+  function sweepFacts() {
+    const changed = [];
+    uncheckedVisibility = 0;
+    if (!trackFacts) return changed;
+    const lists = [];
+    let total = 0;
+    for (const id of roots) {
+      const root = node(id);
+      if (!root || (root !== document && !root.host.isConnected)) continue;
+      const elements = root.querySelectorAll('*');
+      lists.push(elements);
+      total += elements.length;
+    }
+    const checked = Math.min(total, 6_000);
+    const check = (from, to) => {
+      let offset = 0;
+      for (const elements of lists) {
+        for (let i = Math.max(0, from - offset); i < Math.min(elements.length, to - offset); i++) {
+          const element = elements[i];
+          const next = visibilityFacts(element);
+          const previous = sentFacts.get(element);
+          if (!previous) continue;
+          if (next.some((value, i) => value !== previous[i])) {
+            sentFacts.set(element, next);
+            changed.push([idOf(element), ...next]);
+          }
+        }
+        offset += elements.length;
+      }
+    };
+    const start = total ? visibilityCursor % total : 0;
+    check(start, Math.min(total, start + checked));
+    check(0, Math.max(0, start + checked - total));
+    visibilityCursor = start + checked;
+    uncheckedVisibility = total - checked;
+    return changed;
+  }
+
+  function facts(ids) {
+    trackFacts = true;
+    return ids.flatMap(id => {
+      const element = node(id);
+      if (element?.nodeType !== Node.ELEMENT_NODE || !element.isConnected) return [];
+      const visibilityFactsForElement = visibilityFacts(element);
+      sentFacts.set(element, visibilityFactsForElement);
+      const [display, visibility, content_visibility, hidden] = visibilityFactsForElement;
+      const {x, y, width, height} = element.getBoundingClientRect();
+      return [{id, display, visibility, content_visibility, rect: {x, y, width, height},
+        inert: element.hasAttribute('inert'), hidden}];
+    });
+  }

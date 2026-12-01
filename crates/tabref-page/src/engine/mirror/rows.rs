@@ -16,7 +16,7 @@ impl Tab {
         deadline: Deadline,
     ) -> Result<bool, AppError> {
         let mut changed = false;
-        for frame in self.frames.values_mut() {
+        'frames: for frame in self.frames.values_mut() {
             if !mirror.frames().any(|world| world == &frame.world) {
                 continue;
             }
@@ -31,14 +31,18 @@ impl Tab {
             for wave in ids.chunks(512) {
                 let observer = crate::mirror::OBSERVER;
                 let count = super::super::rows::COUNT;
-                let counts: Vec<(u64, u32)> = frame.world.read(
+                let counts: Vec<(u64, u32)> = match frame.world.read(
                     conn,
                     &format!(
                         "({}).flatMap(id => {{ const list = {observer}.node(id); const n = list?.isConnected ? ({count}).call(list) : null; return n === null ? [] : [[id, n]]; }})",
                         json!(wave),
                     ),
                     deadline,
-                )?;
+                ) {
+                    Ok(counts) => counts,
+                    Err(error) if crate::mirror::missing_context(&error) => continue 'frames,
+                    Err(error) => return Err(error),
+                };
                 rows.extend(counts);
             }
             changed |= frame.rows != rows;

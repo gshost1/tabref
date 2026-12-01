@@ -82,13 +82,13 @@ impl AxCache {
 
     pub fn refresh(
         &mut self,
-        (conn, mirror, world): (&mut CdpConnection, &Mirror, &FrameWorld),
+        (conn, world): (&mut CdpConnection, &FrameWorld),
         dom: &FrameDom,
         impact: &Impact,
         deadline: Deadline,
     ) -> Result<Vec<NodeId>, AppError> {
         let mut work = self.begin_refresh(dom, impact);
-        self.resume_refresh((conn, mirror, world), dom, &mut work, deadline)?;
+        self.resume_refresh((conn, world), dom, &mut work, deadline)?;
         Ok(work.dirty)
     }
 
@@ -107,7 +107,7 @@ impl AxCache {
 
     pub fn resume_refresh(
         &mut self,
-        (conn, mirror, world): (&mut CdpConnection, &Mirror, &FrameWorld),
+        (conn, world): (&mut CdpConnection, &FrameWorld),
         dom: &FrameDom,
         work: &mut AxWork,
         deadline: Deadline,
@@ -116,10 +116,17 @@ impl AxCache {
             if deadline.is_expired() {
                 return Err(deadline.timeout_error());
             }
-            let wave: Vec<_> = work.pending.iter().take(8).copied().collect();
+            let wave: Vec<_> = work.pending.iter().take(128).copied().collect();
+            let missing: Vec<_> = wave
+                .iter()
+                .copied()
+                .filter(|id| !self.backends.contains_key(id))
+                .collect();
+            self.backends
+                .extend(world.node_backends(conn, &missing, deadline)?);
             let mut wanted = Vec::new();
             for &id in &wave {
-                if let Some(backend) = self.backend((conn, mirror, world), id, deadline)? {
+                if let Some(&backend) = self.backends.get(&id) {
                     wanted.push((id, backend));
                 } else {
                     self.controls.remove(&id);

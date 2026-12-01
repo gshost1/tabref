@@ -101,7 +101,7 @@ impl Mirror {
     }
 }
 
-fn missing_context(error: &AppError) -> bool {
+pub(crate) fn missing_context(error: &AppError) -> bool {
     is_protocol_error(error)
         && error.platform_detail.as_deref().is_some_and(|detail| {
             detail.starts_with("Cannot find context")

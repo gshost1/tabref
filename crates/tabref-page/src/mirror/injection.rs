@@ -27,6 +27,10 @@ impl Injection {
         let binding = format!("__tabref_{token}");
         Self {
             source: OBSERVER_SOURCE
+                .replace(
+                    "__TABREF_OBSERVER_SNAPSHOT__",
+                    include_str!("observer_snapshot.js"),
+                )
                 .replace("__TABREF_BINDING_NAME__", &json!(binding).to_string())
                 .replace(
                     "__TABREF_HIDDEN_VALUE__",

@@ -52,7 +52,7 @@ impl Tab {
                     .collect(),
                 ..Impact::default()
             };
-            ax.refresh((conn, mirror, &world), &dom, &impact, deadline)?;
+            ax.refresh((conn, &world), &dom, &impact, deadline)?;
             ax
         };
         let parents = list_frames(conn, page, deadline)?;

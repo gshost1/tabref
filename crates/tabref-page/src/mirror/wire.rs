@@ -17,6 +17,7 @@ pub enum MirrorEventKind {
     Batch(Batch),
     Resync(Resync),
     ShadowCoverage(Resync),
+    SeedCoverage,
     FrameGone,
 }
 
@@ -85,7 +86,13 @@ pub enum Record {
         #[serde(flatten)]
         properties: Properties,
     },
+    Facts {
+        changed: Vec<VisibilityFact>,
+    },
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VisibilityFact(pub NodeId, pub String, pub String, pub String, pub bool);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dump {

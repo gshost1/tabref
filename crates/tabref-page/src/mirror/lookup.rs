@@ -56,6 +56,16 @@ impl Mirror {
             .read(conn, &format!("{OBSERVER}.flush()"), deadline)
     }
 
+    pub(crate) fn flush_coverage(
+        &self,
+        conn: &mut CdpConnection,
+        frame: &str,
+        deadline: Deadline,
+    ) -> Result<(u64, u32), AppError> {
+        self.world(frame)?
+            .read(conn, &format!("{OBSERVER}.flushCoverage()"), deadline)
+    }
+
     pub fn node_object(
         &self,
         conn: &mut CdpConnection,
@@ -121,6 +131,58 @@ impl Mirror {
 }
 
 impl FrameWorld {
+    pub(crate) fn node_backends(
+        &self,
+        conn: &mut CdpConnection,
+        ids: &[NodeId],
+        deadline: Deadline,
+    ) -> Result<Vec<(NodeId, i64)>, AppError> {
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
+        let group = "tabref-mirror-backends";
+        let session = Some(self.session_id.as_str());
+        let result = (|| {
+            let calls: Vec<_> = ids
+                .iter()
+                .map(|id| {
+                    (
+                        "Runtime.evaluate",
+                        json!({
+                            "expression": format!("{OBSERVER}.node({id})"),
+                            "contextId": self.context_id,
+                            "objectGroup": group,
+                        }),
+                    )
+                })
+                .collect();
+            let mut found = Vec::new();
+            for (&id, reply) in ids.iter().zip(conn.call_all(&calls, session, deadline)?) {
+                check_evaluation(&reply)?;
+                if let Some(object) = reply.pointer("/result/objectId").and_then(Value::as_str) {
+                    found.push((id, ("DOM.describeNode", json!({"objectId": object}))));
+                }
+            }
+            let (ids, calls): (Vec<_>, Vec<_>) = found.into_iter().unzip();
+            Ok(ids
+                .into_iter()
+                .zip(conn.call_all(&calls, session, deadline)?)
+                .filter_map(|(id, reply)| {
+                    Some((id, reply.pointer("/node/backendNodeId")?.as_i64()?))
+                })
+                .collect())
+        })();
+        if let Ok(release) = conn.send(
+            "Runtime.releaseObjectGroup",
+            json!({"objectGroup": group}),
+            session,
+            deadline,
+        ) {
+            conn.abandon(release);
+        }
+        result
+    }
+
     pub(super) fn call(
         &self,
         conn: &mut CdpConnection,

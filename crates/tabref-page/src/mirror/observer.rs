@@ -12,6 +12,7 @@ use super::wire::{Dump, Message, MessageHeader, MirrorEvent, MirrorEventKind, No
 mod lifecycle;
 #[path = "uninstall.rs"]
 mod uninstall;
+pub(crate) use uninstall::missing_context;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrameWorld {

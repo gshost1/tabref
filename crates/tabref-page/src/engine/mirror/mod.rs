@@ -2,6 +2,7 @@ mod ax;
 mod block_kind;
 mod connection;
 mod diff;
+mod dom_control;
 mod history;
 mod live;
 mod methods;
@@ -16,6 +17,7 @@ mod rows;
 mod scope;
 mod tab;
 mod targets;
+mod verify;
 
 pub use connection::MirrorConnection;
 pub use history::ModelHistory;

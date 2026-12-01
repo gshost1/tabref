@@ -101,14 +101,6 @@ pub(super) fn control_value(
     (!value.is_empty()).then_some(value)
 }
 
-pub(super) fn control_states(node: &Node, ax: &AxControl) -> Vec<String> {
-    let mut states = ax.states.clone();
-    if node.is_password() {
-        states.push("type=password".into());
-    }
-    states
-}
-
 pub(super) fn clear_to_password(old: &PageModel, new: &PageModel) -> bool {
     fn controls(block: &Block) -> impl Iterator<Item = &tabref_core::contract::Control> {
         fn visit<'a>(block: &'a Block, all: &mut Vec<&'a tabref_core::contract::Control>) {

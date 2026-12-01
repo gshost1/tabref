@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use tabref_core::AppError;
 
-use crate::mirror::{Batch, Dump, Node, NodeId, NodeKind, Record, Subtree};
+use crate::mirror::{Batch, Dump, Node, NodeId, NodeKind, Record, Subtree, VisibilityFact};
 
 pub struct FrameDom {
     pub doc: String,
@@ -24,6 +24,7 @@ pub struct Impact {
     pub uncovered: u32,
     pub subtree: HashSet<NodeId>,
     pub whole_document: bool,
+    pub visibility: Vec<VisibilityFact>,
 }
 
 impl FrameDom {
@@ -110,6 +111,7 @@ impl FrameDom {
                     }
                     self.edit(id, &mut impact, |node| node.properties = properties);
                 }
+                Record::Facts { changed } => impact.visibility.extend(changed),
             }
         }
         for id in &impact.removed {

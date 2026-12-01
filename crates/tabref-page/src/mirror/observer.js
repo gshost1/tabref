@@ -73,94 +73,7 @@
     return node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.TEXT_NODE;
   }
 
-  function shownValue(node, value) {
-    return value && node instanceof HTMLInputElement && node.type === 'password'
-      ? hiddenValue : value.toWellFormed();
-  }
-
-  function attributeValue(node, namespace, name, value) {
-    return value === null ? null
-      : (!namespace && name === 'value' ? shownValue(node, value) : value.toWellFormed());
-  }
-
-  function properties(node) {
-    const value = {};
-    if (typeof node.value === 'string') value.value = shownValue(node, node.value);
-    if (typeof node.checked === 'boolean') value.checked = node.checked;
-    if (typeof node.selectedIndex === 'number') value.selectedIndex = node.selectedIndex;
-    if (node instanceof HTMLSelectElement && node.multiple) {
-      value.selectedIndexes = Array.from(node.selectedOptions, option => option.index);
-    }
-    if (typeof node.open === 'boolean') value.open = node.open;
-    if (node instanceof HTMLSlotElement) {
-      value.assigned = node.assignedNodes({flatten: true}).filter(included).map(identify);
-    }
-    return value;
-  }
-
-  function attrKey(namespace, name) {
-    return (namespace ? '{' + namespace + '}' + name : name).toWellFormed();
-  }
-
-  function snapshot(node, id) {
-    if (node.nodeType === Node.TEXT_NODE) return {id, k: 'text', text: node.data.toWellFormed(), kids: []};
-    if (node.nodeType !== Node.ELEMENT_NODE) return {id, k: 'shadow', kids: []};
-    return {
-      id, k: 'el', tag: node.localName.toWellFormed(), kids: [],
-      attrs: Object.fromEntries(Array.from(node.attributes,
-        attr => [attrKey(attr.namespaceURI, attr.localName),
-          attributeValue(node, attr.namespaceURI, attr.localName, attr.value)])),
-      ...properties(node),
-    };
-  }
-
-  function readTree(roots, maxNodes, history) {
-    const nodes = [];
-    const rootIds = [];
-    const stack = roots.slice().reverse().map(node => ({node}));
-    let nodes_left = 0;
-    while (stack.length) {
-      const {node, parent, shadow} = stack.pop();
-      const root = node.nodeType === Node.ELEMENT_NODE && node.shadowRoot;
-      const children = history?.get(node) ?? node.childNodes;
-      let value;
-      if (nodes.length === maxNodes) {
-        nodes_left++;
-      } else {
-        value = snapshot(node, identify(node));
-        nodes.push(value);
-        if (!parent) rootIds.push(value.id);
-        else if (shadow) parent.shadow = value.id;
-        else parent.kids.push(value.id);
-      }
-      if (root && (!history || (observed.has(root) && !fresh.has(root)))) {
-        stack.push({node: root, parent: value, shadow: true});
-      }
-      for (let index = children.length - 1; index >= 0; index--) {
-        if (included(children[index])) stack.push({node: children[index], parent: value});
-      }
-    }
-    return {roots: rootIds, nodes, nodes_left};
-  }
-
-  function dump(maxNodes = nodeBudget) {
-    flush();
-    scan(document);
-    return {doc, seq, url: location.href.toWellFormed(), title: document.title.toWellFormed(),
-      ...readTree(Array.from(document.childNodes).filter(included), maxNodes)};
-  }
-
-  function facts(ids) {
-    return ids.flatMap(id => {
-      const element = node(id);
-      if (element?.nodeType !== Node.ELEMENT_NODE || !element.isConnected) return [];
-      const style = getComputedStyle(element);
-      const {x, y, width, height} = element.getBoundingClientRect();
-      return [{id, display: style.display.toWellFormed(), visibility: style.visibility.toWellFormed(),
-        content_visibility: style.contentVisibility.toWellFormed(), rect: {x, y, width, height},
-        inert: element.hasAttribute('inert'), hidden: element.hasAttribute('hidden')}];
-    });
-  }
+  __TABREF_OBSERVER_SNAPSHOT__
 
   function schedule() {
     if (timer === undefined) {
@@ -377,7 +290,7 @@
     }
   }
 
-  function send() {
+  function send(changedFacts) {
     const entries = queue;
     queue = [];
     const reset = reason => binding(JSON.stringify({t: 'resync', doc, seq: ++seq, reason}));
@@ -387,12 +300,12 @@
       return true;
     }
     const urlChanged = lastUrl !== location.href;
-    if (!entries.length && !fresh.size && !urlChanged) return false;
+    if (!entries.length && !fresh.size && !urlChanged && !changedFacts.length) return false;
     const prefix = JSON.stringify({t: 'batch', v: 1, doc, seq: seq + 1, url: location.href.toWellFormed(), title: document.title.toWellFormed()});
     let bytes = encoder.encode(prefix).length + 13;
     const records = [];
     try {
-      for (const record of batchRecords(entries)) {
+      for (const record of recordsWithFacts(entries, changedFacts)) {
         if (records.length === maxRecords) return reset('record_overflow'), true;
         const json = JSON.stringify(record);
         bytes += encoder.encode(json).length + 1;
@@ -413,8 +326,20 @@
     return true;
   }
 
+  function* recordsWithFacts(entries, changedFacts) {
+    yield* batchRecords(entries);
+    for (let i = 0; i < changedFacts.length; i += 500) {
+      yield {t: 'facts', changed: changedFacts.slice(i, i + 500)};
+    }
+  }
+
   function flush() {
     return drain(true);
+  }
+
+  function flushCoverage() {
+    const seq = flush();
+    return [seq, uncheckedVisibility];
   }
 
   function drain(sweep = false) {
@@ -426,7 +351,7 @@
     checkControls();
     clearTimeout(timer);
     timer = undefined;
-    if (send()) last = performance.now();
+    if (send(sweep ? sweepFacts() : [])) last = performance.now();
     fresh.clear();
     if (late.size || controls.size) timer = setTimeout(drain, interval);
     return seq;
@@ -444,7 +369,7 @@
     delete globalThis[key];
   }
 
-  globalThis[key] = {dump, facts, flush, node, idOf, doc, stop, environment};
+  globalThis[key] = {dump, facts, flush, flushCoverage, node, idOf, doc, stop, environment};
   addEventListener('resize', layoutChanged);
   document.addEventListener('load', sheetLoaded, true);
   observe(document);

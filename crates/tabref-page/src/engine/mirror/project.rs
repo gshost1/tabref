@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use tabref_core::{
     AppError,
-    contract::{Block, BlockKind, Control, Item, NodeId, RefNode, StableKey, TabId},
+    contract::{Block, BlockKind, Control, Item, NodeId, RefNode, TabId},
 };
 
 use crate::mirror::{Facts, Node, NodeId as DomId, NodeKind};
@@ -12,6 +12,7 @@ use super::{
     MirrorModelStore,
     ax::AxCache,
     block_kind::{block_kind, flat_children},
+    dom_control::stable,
     options::options,
     replay::{FrameDom, Impact},
 };
@@ -253,7 +254,6 @@ impl Projection {
                 .attrs
                 .get("aria-hidden")
                 .is_some_and(|value| value == "true")
-            || node.attrs.contains_key("inert")
             || tag == "dialog" && node.properties.open != Some(true)
         {
             return Ok(Fragment::default());
@@ -288,11 +288,26 @@ impl Projection {
                     })
                     .map(|href| crate::outline::url_resolve::resolve_href(&input.dom.url, href)),
                 value: super::password::control_value(node, ax, &options),
-                states: super::password::control_states(node, ax),
+                states: super::dom_control::states(
+                    node,
+                    input
+                        .dom
+                        .parents
+                        .get(&dom)
+                        .and_then(|id| input.dom.nodes.get(id)),
+                    ax,
+                ),
                 options,
                 clickable: ax.clickable,
                 addressable: true,
             }))
+        } else if let Some(control) = super::dom_control::inert_control(input.dom, dom, node) {
+            Some(Item::Control(super::dom_control::project_inert(
+                control,
+                self.id(dom, Kind::Control, input, ids)?,
+                node,
+                input.dom,
+            )))
         } else {
             None
         };
@@ -374,15 +389,5 @@ fn single(item: Item) -> Fragment {
     Fragment {
         items: vec![item],
         dialogs: vec![],
-    }
-}
-
-fn stable(url: &str, role: &str, name: &str) -> StableKey {
-    StableKey {
-        key: format!(
-            "sk1:{}:{role}:{name}",
-            url.split(['?', '#']).next().unwrap_or(url)
-        ),
-        ambiguous: true,
     }
 }

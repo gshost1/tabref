@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::json;
 use tabref_core::{
     AppError,
-    contract::{Block, BlockKind, ChangeSet, Event, Item, PageModel, STATE_ORDER},
+    contract::{Block, BlockKind, ChangeSet, Event, Item, PageModel, STATE_ORDER, TabId},
 };
 
 pub(super) struct Recording {
@@ -55,6 +55,19 @@ impl Recording {
 
     pub fn verifying(&self) -> bool {
         self.verify.is_some()
+    }
+
+    pub fn verify_unavailable(&self, tab: &TabId, version: u64) -> Result<(), AppError> {
+        if let Some(path) = &self.verify {
+            append(
+                path,
+                &json!({
+                    "tab": tab, "version": version,
+                    "missed": ["legacy outline unavailable"], "extra": [], "shadow_gaps": 0,
+                }),
+            )?;
+        }
+        Ok(())
     }
 
     pub fn verify(

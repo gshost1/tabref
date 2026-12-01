@@ -2,9 +2,14 @@ use std::collections::VecDeque;
 
 use serde::Deserialize;
 use tabref_cdp::{CdpConnection, PageSession};
-use tabref_core::{AppError, Deadline, contract::TabId};
+use tabref_core::{AppError, Deadline, ErrorCode, contract::TabId};
 
-use crate::mirror::{Mirror, MirrorEvent, MirrorEventKind, NodeId, OBSERVER};
+use crate::mirror::{
+    FrameWorld, Mirror, MirrorEvent, MirrorEventKind, NodeId, OBSERVER, VisibilityFact,
+    missing_context,
+};
+
+const MAX_SEED_ATTEMPTS: u8 = 3;
 
 use super::{
     MirrorEngine, MirrorModelStore,
@@ -51,9 +56,14 @@ impl MirrorEngine {
                         if let Some(frame) = state.frames.get_mut(key)
                             && mirror.frames().any(|world| world == &frame.world)
                         {
-                            frame.resume((conn, mirror, deadline), work, ids, tab)?;
-                            let uncovered = work.impact.uncovered;
-                            state.mark_dirty(uncovered);
+                            match frame.resume((conn, mirror, deadline), work, ids, tab) {
+                                Ok(()) => {
+                                    let uncovered = work.impact.uncovered;
+                                    state.mark_dirty(uncovered);
+                                }
+                                Err(error) if missing_context(&error) => {}
+                                Err(error) => return Err(error),
+                            }
                         }
                         state.refresh = None;
                     }
@@ -67,16 +77,19 @@ impl MirrorEngine {
                     .filter(|world| !state.frames.contains_key(&world.frame_id))
                     .cloned()
                     .collect();
-                let changed = !missing.is_empty();
                 for world in missing {
-                    state.seed((conn, page, mirror), Some(world), ids, (budget, deadline))?;
-                    state.mark_dirty(0);
+                    state.seed_frame((conn, page, mirror), world, ids, (budget, deadline))?;
                 }
                 for (key, frame) in &mut state.frames {
                     let next: Environment =
-                        frame
+                        match frame
                             .world
-                            .read(conn, &format!("{OBSERVER}.environment()"), deadline)?;
+                            .read(conn, &format!("{OBSERVER}.environment()"), deadline)
+                        {
+                            Ok(next) => next,
+                            Err(error) if missing_context(&error) => continue,
+                            Err(error) => return Err(error),
+                        };
                     let mut impact = Impact::default();
                     if frame
                         .environment
@@ -103,10 +116,7 @@ impl MirrorEngine {
                         state.publish_pending.get_or_insert(0);
                     }
                 }
-                if state.refresh_rows(conn, mirror, deadline)?
-                    || changed
-                    || state.publish_pending.is_some()
-                {
+                if state.refresh_rows(conn, mirror, deadline)? || state.publish_pending.is_some() {
                     state.publish(tab, ids, recording, state.publish_pending.unwrap_or(0))?;
                 }
                 state.publish_pending = None;
@@ -117,7 +127,62 @@ impl MirrorEngine {
 }
 
 impl Tab {
-    fn mark_dirty(&mut self, uncovered: u32) {
+    fn seed_frame(
+        &mut self,
+        (conn, page, mirror): (&mut CdpConnection, &PageSession, &mut Mirror),
+        world: FrameWorld,
+        ids: &mut MirrorModelStore,
+        (budget, deadline): (usize, Deadline),
+    ) -> Result<(), AppError> {
+        let key = world.frame_id.clone();
+        let attempts = self
+            .seed_failures
+            .get(&key)
+            .filter(|(last, _)| last == &world)
+            .map_or(0, |(_, count)| *count);
+        if attempts == MAX_SEED_ATTEMPTS {
+            return Ok(());
+        }
+        match self.seed(
+            (conn, page, mirror),
+            Some(world.clone()),
+            ids,
+            (budget, deadline),
+        ) {
+            Ok(()) => {
+                self.seed_failures.remove(&key);
+                self.mark_dirty(0);
+            }
+            Err(error) => {
+                if error.code == ErrorCode::Timeout {
+                    return Err(error);
+                }
+                let attempts = attempts + 1;
+                if attempts < MAX_SEED_ATTEMPTS {
+                    self.seed_failures.insert(key, (world, attempts));
+                    return if missing_context(&error) {
+                        Ok(())
+                    } else {
+                        Err(error)
+                    };
+                }
+                self.frames.remove(&key);
+                ids.forget_frame(&page.target_id, &key);
+                if key == page.target_id {
+                    self.roots = None;
+                }
+                self.events.push_back(MirrorEvent {
+                    session_id: world.session_id.clone(),
+                    frame_id: key.clone(),
+                    kind: MirrorEventKind::SeedCoverage,
+                });
+                self.seed_failures.insert(key, (world, attempts));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn mark_dirty(&mut self, uncovered: u32) {
         let pending = self.publish_pending.get_or_insert(0);
         *pending = pending.saturating_add(uncovered);
     }
@@ -133,24 +198,24 @@ impl Tab {
         let key = event.frame_id.clone();
         let current = mirror.frames().find(|world| world.frame_id == key).cloned();
         match &event.kind {
-            MirrorEventKind::Hello(hello) if current.is_some() => {
+            MirrorEventKind::Hello(hello) => {
                 if self
                     .frames
                     .get(&key)
                     .is_none_or(|frame| frame.dom.doc != hello.doc)
+                    && let Some(world) = current
                 {
-                    self.seed((conn, page, mirror), current, ids, (budget, deadline))?;
-                    self.mark_dirty(0);
+                    self.seed_frame((conn, page, mirror), world, ids, (budget, deadline))?;
                 }
             }
-            MirrorEventKind::Resync(resync) if current.is_some() => {
+            MirrorEventKind::Resync(resync) => {
                 if self
                     .frames
                     .get(&key)
                     .is_none_or(|frame| frame.dom.doc != resync.doc || frame.dom.seq < resync.seq)
+                    && let Some(world) = current
                 {
-                    self.seed((conn, page, mirror), current, ids, (budget, deadline))?;
-                    self.mark_dirty(0);
+                    self.seed_frame((conn, page, mirror), world, ids, (budget, deadline))?;
                 }
             }
             MirrorEventKind::Batch(_) => {
@@ -178,6 +243,7 @@ impl Tab {
                 return Ok(());
             }
             MirrorEventKind::FrameGone if current.is_none() => {
+                self.seed_failures.remove(&key);
                 self.frames.remove(&key);
                 ids.forget_frame(&page.target_id, &key);
                 self.mark_dirty(0);
@@ -188,6 +254,7 @@ impl Tab {
                     self.mark_dirty(0);
                 }
             }
+            MirrorEventKind::SeedCoverage => self.mark_dirty(1),
             _ => {}
         }
         self.events.pop_front();
@@ -207,7 +274,7 @@ impl Frame {
         for id in &impact.removed {
             self.facts.remove(id);
         }
-        let facts = impact
+        let mut facts: VecDeque<_> = impact
             .touched
             .union(&impact.added)
             .copied()
@@ -218,6 +285,20 @@ impl Frame {
                     .is_some_and(|node| node.tag.is_some())
             })
             .collect();
+        for VisibilityFact(id, display, visibility, content_visibility, hidden) in
+            std::mem::take(&mut impact.visibility)
+        {
+            if let Some(fact) = self.facts.get_mut(&id) {
+                fact.display = display;
+                fact.visibility = visibility;
+                fact.content_visibility = content_visibility;
+                fact.hidden = hidden;
+                if self.dom.nodes[&id].tag.as_deref() == Some("iframe") {
+                    facts.push_back(id);
+                }
+                impact.touched.insert(id);
+            }
+        }
         let ax = self.ax.begin_refresh(&self.dom, &impact);
         Refresh { impact, facts, ax }
     }
@@ -239,12 +320,8 @@ impl Frame {
             )?);
             refresh.facts.clear();
         }
-        self.ax.resume_refresh(
-            (conn, mirror, &self.world),
-            &self.dom,
-            &mut refresh.ax,
-            deadline,
-        )?;
+        self.ax
+            .resume_refresh((conn, &self.world), &self.dom, &mut refresh.ax, deadline)?;
         self.projection.invalidate(
             &Input {
                 tab,

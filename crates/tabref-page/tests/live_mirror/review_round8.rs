@@ -298,6 +298,9 @@ fn run(name: &str, steps: &[(&str, bool)]) -> String {
                             notes.push_str(&format!("[edit on detached {id}]"));
                         }
                     }
+                    Record::Facts { changed } => {
+                        assert!(changed.iter().all(|fact| live.contains_key(&fact.0)));
+                    }
                 }
                 replay.apply(record);
             }

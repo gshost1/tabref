@@ -287,6 +287,7 @@ fn measures_mirror_and_legacy_look_after_change_on_5k_elements() {
 }
 
 #[test]
+#[ignore = "20k-element performance measurement; run in isolation"]
 fn measures_mirror_and_legacy_look_after_change_on_20k_elements() {
     if std::env::var_os("TABREF_MIRROR_VERIFY").is_none() {
         measure_look(20_000);
@@ -343,4 +344,47 @@ fn measure_look(elements: usize) {
         std::env::var_os("TABREF_MIRROR_VERIFY").is_some()
     );
     engine.shutdown(deadline());
+    if std::env::var_os("TABREF_MIRROR_VERIFY").is_none() {
+        measure_flush(elements, &mut command, &tab);
+    }
+}
+
+fn measure_flush(
+    elements: usize,
+    conn: &mut tabref_cdp::CdpConnection,
+    tab: &tabref_cdp::PageSession,
+) {
+    let mut observer = Mirror::install(conn, tab, deadline()).unwrap();
+    let dump = observer
+        .dump(conn, &tab.target_id, Some(elements * 2 + 4), deadline())
+        .unwrap();
+    let ids: Vec<_> = dump
+        .nodes
+        .iter()
+        .filter(|node| node.tag.is_some())
+        .map(|node| node.id)
+        .collect();
+    observer
+        .facts(conn, &tab.target_id, &ids, deadline())
+        .unwrap();
+    let world = observer
+        .frames()
+        .find(|world| world.frame_id == tab.target_id)
+        .unwrap();
+    let reply = conn.call(
+        "Runtime.evaluate",
+        json!({
+            "contextId": world.context_id, "returnByValue": true,
+            "expression": "(() => { const observer = globalThis[Symbol.for('tabref.mirror.v1')]; return Array.from({length: 7}, (_, n) => { document.querySelector('#tick').firstChild.data = 'flush ' + n; const start = performance.now(); observer.flush(); return performance.now() - start; }); })()"
+        }),
+        Some(&world.session_id),
+        deadline(),
+    ).unwrap();
+    let mut samples: Vec<f64> = serde_json::from_value(reply["result"]["value"].clone()).unwrap();
+    samples.sort_by(f64::total_cmp);
+    eprintln!(
+        "{}k-element in-page flush median ms (n=7): {:.2}",
+        elements / 1_000,
+        samples[3]
+    );
 }

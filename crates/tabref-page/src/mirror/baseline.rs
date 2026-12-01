@@ -50,6 +50,11 @@ impl Baseline {
                         return false;
                     }
                 }
+                Record::Facts { changed } => {
+                    if !changed.iter().all(|fact| known(fact.0)) {
+                        return false;
+                    }
+                }
             }
         }
         self.ids.extend(introduced);

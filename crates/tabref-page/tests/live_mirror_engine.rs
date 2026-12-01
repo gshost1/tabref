@@ -90,12 +90,20 @@ fn link_burst_survives_background_tick_deadline() {
         "document.querySelector('main').innerHTML = Array.from({length: 1500}, (_, i) => '<a href=\"#' + i + '\">Link ' + i + '</a>').join('')",
     );
     std::thread::sleep(std::time::Duration::from_millis(500));
+    let start = std::time::Instant::now();
     engine.tick(Deadline::after(50).unwrap());
     assert!(matches!(
         engine.changes_since(tab, first.version).unwrap(),
         Since::Changes(_)
     ));
-    let after = engine.look(tab, None, None, deadline()).unwrap().model;
+    let after = engine
+        .look(tab, None, None, Deadline::after(60_000).unwrap())
+        .unwrap()
+        .model;
+    eprintln!(
+        "1,500 new controls: {:.3} ms/control including tick, catch-up and look",
+        start.elapsed().as_secs_f64() * 1000.0 / 1500.0,
+    );
     assert_eq!(after.body.id, first.body.id);
     assert_eq!(after.dialogs.id, first.dialogs.id);
     assert_eq!(after.ref_order[0].id, keep);

@@ -80,6 +80,11 @@ fn text(block: &Block) -> String {
         .join(" ")
 }
 
+#[path = "review_round2.rs"]
+mod round2;
+#[path = "visibility.rs"]
+mod visibility;
+
 #[test]
 fn css_class_toggle() {
     check(

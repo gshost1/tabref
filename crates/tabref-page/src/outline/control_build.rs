@@ -23,12 +23,18 @@ const TYPED_INPUTS: &[&str] = &[
     "color",
 ];
 
-pub(crate) fn is_printed_control_state(state: &str) -> bool {
+pub(crate) fn printed_ax_state(state: &str) -> bool {
     SHOWN_STATES.contains(&state)
+}
+
+pub(crate) fn printed_input_type(kind: &str) -> bool {
+    TYPED_INPUTS.contains(&kind)
+}
+
+pub(crate) fn is_printed_control_state(state: &str) -> bool {
+    printed_ax_state(state)
         || state == "collapsed"
-        || state
-            .strip_prefix("type=")
-            .is_some_and(|kind| TYPED_INPUTS.contains(&kind))
+        || state.strip_prefix("type=").is_some_and(printed_input_type)
 }
 
 const NOT_CONTROLS: &[&str] = &[
@@ -139,7 +145,7 @@ fn base_of(tree: &DomTree) -> &str {
     }
 }
 
-fn dom_role(node: &DomNode) -> Option<&'static str> {
+pub(crate) fn dom_role(node: &DomNode) -> Option<&'static str> {
     if let Some(role) = role_of(node) {
         if let Some(known) = CONTROL_ROLES.iter().find(|known| **known == role) {
             return Some(known);
@@ -275,7 +281,7 @@ fn control_states(tree: &DomTree, index: usize, label: Option<&RefLabel>) -> Vec
             label
                 .states
                 .iter()
-                .filter(|state| SHOWN_STATES.contains(&state.as_str()))
+                .filter(|state| printed_ax_state(state))
                 .cloned()
                 .collect()
         })
@@ -299,7 +305,7 @@ fn control_states(tree: &DomTree, index: usize, label: Option<&RefLabel>) -> Vec
     }
     if node.tag() == "INPUT" {
         let kind = input_type(node);
-        if TYPED_INPUTS.contains(&kind.as_str()) {
+        if printed_input_type(&kind) {
             add(&format!("type={kind}"));
         }
     }

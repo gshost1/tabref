@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use tabref_cdp::{PageSession, current_loader};
 use tabref_core::{AppError, contract::*};
 
@@ -9,10 +7,10 @@ use super::super::{
     LegacyEngine,
     shared::refusals::{refusal, uncertain, with_fresh_marker},
 };
-use super::{MirrorEngine, live::count};
+use super::MirrorEngine;
 
 impl MirrorEngine {
-    fn legacy(&mut self) -> LegacyEngine<'_> {
+    pub(super) fn legacy(&mut self) -> LegacyEngine<'_> {
         let mut legacy = LegacyEngine::new(self.connection.connection(), self.config.clone(), None);
         legacy.protect_password_readback = true;
         if let Some(tab) = &self.current {
@@ -88,66 +86,6 @@ impl MirrorEngine {
             })
             .ok_or_else(|| with_fresh_marker(AppError::stale_ref("{ref}")))?
     }
-
-    fn verify(
-        &mut self,
-        tab: &TabId,
-        before: Option<&PageModel>,
-        deadline: Deadline,
-    ) -> Result<(), AppError> {
-        if !self.recording.verifying() {
-            return Ok(());
-        }
-        let mut opaque = HashSet::new();
-        if let Some(state) = self.tabs.get_mut(tab) {
-            self.connection
-                .with_tab(tab, |conn, _, mirror, _| {
-                    for frame in state.frames.values_mut() {
-                        for &id in &frame.dom.opaque {
-                            if let Some(backend) =
-                                frame
-                                    .ax
-                                    .backend((conn, mirror, &frame.world), id, deadline)?
-                            {
-                                opaque.insert((frame.world.frame_id.clone(), backend));
-                            }
-                        }
-                    }
-                    Ok::<_, AppError>(())
-                })
-                .transpose()?;
-        }
-        let legacy = self.legacy().verify_model(tab, &opaque, deadline)?;
-        let state = self.tabs.get(tab).ok_or_else(|| AppError::stale_ref(tab))?;
-        let model = state
-            .history
-            .current()
-            .ok_or_else(|| AppError::stale_ref(tab))?;
-        let gaps = state
-            .frames
-            .values()
-            .map(|frame| {
-                count(frame.dom.opaque.len())
-                    .saturating_add(u32::from(frame.shadow_gap))
-                    .saturating_add(u32::from(frame.dom.nodes_left != 0))
-            })
-            .fold(0u32, u32::saturating_add);
-        let replayed =
-            before.is_none_or(|before| match state.history.changes_since(before.version) {
-                Since::Changes(set) if !set.navigated && !set.overflow => {
-                    apply(before, &set).as_ref() == Ok(model)
-                }
-                _ => true,
-            });
-        self.recording.verify(model, &legacy, gaps, replayed)
-    }
-
-    fn before_verify(&self, tab: &TabId) -> Option<PageModel> {
-        self.recording
-            .verifying()
-            .then(|| self.tabs.get(tab)?.history.current().cloned())
-            .flatten()
-    }
 }
 
 impl Engine for MirrorEngine {
@@ -159,8 +97,7 @@ impl Engine for MirrorEngine {
         deadline: Deadline,
     ) -> Result<Look, AppError> {
         let before = self.before_verify(tab);
-        self.sync(tab, deadline)?;
-        self.verify(tab, before.as_ref(), deadline)?;
+        self.sync_and_verify(tab, before.as_ref(), deadline)?;
         self.model_look(tab, root, since)
     }
 
@@ -183,7 +120,10 @@ impl Engine for MirrorEngine {
             legacy: None,
             ..refusal(error)
         };
-        self.sync(tab, deadline).map_err(refuse)?;
+        if let Err(error) = self.sync(tab, deadline) {
+            let _ = self.verify_settle(tab, None, deadline);
+            return Err(refuse(error));
+        }
         let before = self.before_verify(tab);
         let version = self
             .tabs
@@ -198,29 +138,38 @@ impl Engine for MirrorEngine {
             Action::Scroll(ScrollTo::Into(id)) => Some(*id),
             _ => None,
         };
-        let mut bindings = Vec::new();
-        for id in direct.into_iter().chain(scroll) {
-            if let Err(code) = self.ids.check_id(tab, id) {
-                return Err(Refusal {
-                    code,
-                    details: serde_json::json!({"node_id": id}),
-                    candidates: vec![],
-                    legacy: None,
-                });
+        let acted = (|| {
+            let mut bindings = Vec::new();
+            for id in direct.into_iter().chain(scroll) {
+                if let Err(code) = self.ids.check_id(tab, id) {
+                    return Err(Refusal {
+                        code,
+                        details: serde_json::json!({"node_id": id}),
+                        candidates: vec![],
+                        legacy: None,
+                    });
+                }
+                bindings.push((id, self.token(tab, id, deadline).map_err(refuse)?));
             }
-            bindings.push((id, self.token(tab, id, deadline).map_err(refuse)?));
-        }
-        let mut legacy = self.legacy();
-        for (id, (page, token)) in bindings {
-            legacy.bind_mirror_token(tab, id, page, token);
-        }
-        let mut result = legacy
-            .act(tab, target, action, ActOptions::default(), deadline)
-            .map_err(|error| Refusal {
-                legacy: None,
-                ..error
-            })?;
-        let acted = legacy.acted_token.clone();
+            let mut legacy = self.legacy();
+            for (id, (page, token)) in bindings {
+                legacy.bind_mirror_token(tab, id, page, token);
+            }
+            let result = legacy
+                .act(tab, target, action, ActOptions::default(), deadline)
+                .map_err(|error| Refusal {
+                    legacy: None,
+                    ..error
+                })?;
+            Ok((result, legacy.acted_token.clone()))
+        })();
+        let (mut result, acted) = match acted {
+            Ok(acted) => acted,
+            Err(error) => {
+                let _ = self.sync_and_verify(tab, before.as_ref(), deadline);
+                return Err(error);
+            }
+        };
         if let Some(token) = acted
             && direct.is_none()
             && scroll.is_none()
@@ -238,8 +187,7 @@ impl Engine for MirrorEngine {
             }
         }
         let synced = self
-            .sync(tab, deadline)
-            .and_then(|()| self.verify(tab, before.as_ref(), deadline))
+            .sync_and_verify(tab, before.as_ref(), deadline)
             .and_then(|()| self.recording.events(&result.events));
         if let Err(error) = synced {
             result.delivery = uncertain(&error);
@@ -302,17 +250,23 @@ impl Engine for MirrorEngine {
             state,
         } = &condition
         {
-            self.sync(tab, deadline)?;
+            if let Err(error) = self.sync(tab, deadline) {
+                let _ = self.verify_settle(tab, before.as_ref(), deadline);
+                return Err(error);
+            }
             match self.token(tab, *id, deadline) {
                 Ok(token) => Some((*id, token)),
                 Err(error) if state.absent() && error.code == tabref_core::ErrorCode::StaleRef => {
-                    self.verify(tab, before.as_ref(), deadline)?;
+                    self.verify_settle(tab, before.as_ref(), deadline)?;
                     return Ok(WaitOutcome::Element(StateWait {
                         held: true,
                         now: "gone".into(),
                     }));
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    let _ = self.verify_settle(tab, before.as_ref(), deadline);
+                    return Err(error);
+                }
             }
         } else {
             None
@@ -321,10 +275,9 @@ impl Engine for MirrorEngine {
         if let Some((id, (page, token))) = binding {
             legacy.bind_mirror_token(tab, id, page, token);
         }
-        let result = legacy.wait(tab, condition, deadline)?;
-        self.sync(tab, deadline)?;
-        self.verify(tab, before.as_ref(), deadline)?;
-        Ok(result)
+        let result = legacy.wait(tab, condition, deadline);
+        let settled = self.sync_and_verify(tab, before.as_ref(), deadline);
+        result.and_then(|outcome| settled.map(|()| outcome))
     }
 
     fn eval(&mut self, tab: &TabId, expr: &str, deadline: Deadline) -> Result<Json, AppError> {
