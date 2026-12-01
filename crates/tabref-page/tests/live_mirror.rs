@@ -9,6 +9,8 @@ mod review_round2;
 mod review_round3;
 #[path = "live_mirror/review_round7.rs"]
 mod review_round7;
+#[path = "live_mirror/review_round8.rs"]
+mod review_round8;
 
 use serde_json::json;
 use tabref_cdp::{CdpConnection, PageSession, navigate};

@@ -314,7 +314,6 @@
       if (record) yield record;
     }
     for (const root of fresh) {
-      if (!root.host.isConnected) continue;
       let ancestor = root.host.getRootNode();
       while (ancestor instanceof ShadowRoot && !fresh.has(ancestor)) {
         ancestor = ancestor.host.getRootNode();

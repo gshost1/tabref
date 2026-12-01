@@ -243,8 +243,8 @@ pub fn assert_replays_frames(port: u16) {
 }
 
 pub struct Replay {
-    roots: Vec<NodeId>,
-    nodes: BTreeMap<NodeId, Node>,
+    pub roots: Vec<NodeId>,
+    pub nodes: BTreeMap<NodeId, Node>,
 }
 
 impl Replay {
