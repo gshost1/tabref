@@ -8,6 +8,7 @@ import argparse
 import contextlib
 import datetime
 import difflib
+import hashlib
 import importlib.util
 import json
 import os
@@ -46,12 +47,12 @@ MUTATE = """(() => {
 })()"""
 
 
-def action(step, expect=None, *waits):
-    return ("do", step), expect, waits
+def action(step, expect=None, *waits, pause=0):
+    return ("do", step), expect, waits, pause
 
 
 def js(expression, expect=None, *waits):
-    return ("js", expression), expect, waits
+    return ("js", expression), expect, waits, 0
 
 
 def wait_text(text):
@@ -101,7 +102,7 @@ PAGES = {
     "ticker": ("/__mirror_ticker", (
         action('click "Start ticker"\nwait text "Ticker tick 3"', "Ticker tick 3"),
         action('click "Start long poll"', "Poll pending"),
-        action('click "Schedule late change"\nwait text "Late change applied"', "Late change applied"),
+        action('click "Schedule late change"', "Late change applied", pause=1),
         action('click "Release long poll"\nwait text "Poll completed"', "Poll completed"),
     )),
 }
@@ -179,6 +180,14 @@ def baseline_binary(path):
     return executable(target / "debug/tabref", "v0.2.1 baseline")
 
 
+def binary_sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def command(binary, args, env=None, check=True):
     started = time.perf_counter_ns()
     with subprocess.Popen(
@@ -206,7 +215,7 @@ def command(binary, args, env=None, check=True):
 
 
 @contextlib.contextmanager
-def browser(binary, temp, engine, verify, record, baseline):
+def browser(binary, temp, engine, record, baseline):
     env = os.environ.copy()
     for name in ("TABREF_CDP", "TABREF_NO_DAEMON", "TABREF_REFS", "TABREF_MIRROR_VERIFY", "TABREF_ENGINE_RECORD",
                  "TABREF_DAEMON", "TABREF_DAEMON_CDP", "TABREF_DAEMON_IDLE_MS"):
@@ -219,15 +228,14 @@ def browser(binary, temp, engine, verify, record, baseline):
         env.get("TABREF_CHROME_ARGS", "")
         + " --disable-background-networking --proxy-server=http://127.0.0.1:9"
     )
-    if verify:
-        env["TABREF_MIRROR_VERIFY"] = "1"
     if record is not None:
         record.mkdir()
         env["TABREF_ENGINE_RECORD"] = str(record)
     try:
         yield env
     finally:
-        previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        original = sys.exc_info()[1]
+        previous = {sig: signal.signal(sig, signal.SIG_IGN) for sig in (signal.SIGINT, signal.SIGTERM)}
         try:
             failures = []
             quit_browser = ["close", "--browser"] if baseline else ["tabs", "--quit"]
@@ -237,15 +245,23 @@ def browser(binary, temp, engine, verify, record, baseline):
                     if code:
                         if args != quit_browser or "(no_launched_browser)" not in err:
                             failures.append(f"tabref {shlex.join(args)} (exit {code})\n{out}{err}")
-                except subprocess.TimeoutExpired:
-                    failures.append(f"timed out: tabref {shlex.join(args)}")
-            status, _, _, _ = command(binary, ("--json", "daemon", "status"), env)
-            if json.loads(status).get("data", {}).get("running") is not False:
-                failures.append(f"daemon still running: {status}")
+                except (OSError, subprocess.SubprocessError) as error:
+                    failures.append(f"tabref {shlex.join(args)}: {error}")
+            try:
+                status, _, _, _ = command(binary, ("--json", "daemon", "status"), env)
+                if json.loads(status).get("data", {}).get("running") is not False:
+                    failures.append(f"daemon still running: {status}")
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                failures.append(str(error))
             if failures:
-                raise ValueError("cleanup failed:\n" + "\n".join(failures))
+                message = "cleanup failed:\n" + "\n".join(failures)
+                if original is not None:
+                    print(message, file=sys.stderr)
+                else:
+                    raise ValueError(message)
         finally:
-            signal.signal(signal.SIGINT, previous)
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
 
 
 def normalize(view):
@@ -273,7 +289,7 @@ def view_misses(legacy, mirror):
 
 
 def read_mirror_verify(_outputs, _record_dir):
-    """TODO: count verifier misses once the engine defines its output format."""
+    """TODO: count verifier misses; return None unless the verifier reported on every step."""
     return None
 
 
@@ -286,7 +302,6 @@ def save_records(record, destination):
 class Arm:
     views: dict
     tokens: float
-    verification: int | None
     engine: str = "unreported"
     pid: int | None = None
 
@@ -310,7 +325,7 @@ def check_daemon(binary, env, requested, name, arm):
 
 
 @contextlib.contextmanager
-def run_arm(binary, root, origin, page, name, engine, *, verify=False, records=None, baseline=False):
+def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=False):
     route, steps = PAGES[page]
     temp = root / f"{page.replace('/', '-')}-{name}"
     record = temp / "record" if records is not None else None
@@ -320,7 +335,7 @@ def run_arm(binary, root, origin, page, name, engine, *, verify=False, records=N
 
     with HTTP.open(f"{origin}/__reset?seed={SEED}", timeout=5) as response:
         response.read()
-    with browser(binary, temp, engine, verify, record, baseline) as env:
+    with browser(binary, temp, engine, record, baseline) as env:
         def run(*args):
             out, err, _, _ = command(binary, args, env)
             outputs.append((out, err))
@@ -335,8 +350,10 @@ def run_arm(binary, root, origin, page, name, engine, *, verify=False, records=N
         actual_engine, pid = daemon_status(binary, env, engine, f"{page} {name}")
         run(*wait_text(OPEN_READY[page]))
         view("initial snap", run(snap), 1)
-        for index, (args, expect, waits) in enumerate(steps, 2):
+        for index, (args, expect, waits, pause) in enumerate(steps, 2):
             run(*args)
+            if pause:
+                time.sleep(pause)
             for wait in waits:
                 run(*wait)
             snapshot = run(snap)
@@ -344,8 +361,7 @@ def run_arm(binary, root, origin, page, name, engine, *, verify=False, records=N
             if (name == "legacy" or baseline) and expect is not None and expect not in snapshot:
                 raise ValueError(f"{page} {label}: expected {expect!r} in snap\n{snapshot}")
             view(label, snapshot, index)
-        verification = read_mirror_verify(outputs, record) if verify else None
-        arm = Arm(views, sum(len(out) + len(err) for out, err in outputs) / 4, verification, actual_engine, pid)
+        arm = Arm(views, sum(len(out) + len(err) for out, err in outputs) / 4, actual_engine, pid)
         yield arm, env
         check_daemon(binary, env, engine, f"{page} {name}", arm)
 
@@ -388,8 +404,11 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None):
     ratio = changed["ratio"] if changed else None
     return {
         "page": page, "diagnostic": diagnostic,
-        "engines": {"legacy": legacy.engine, "mirror": None if smoke else mirror.engine,
-                    "v0.2.1": None if baseline is None else baseline.engine},
+        "arms": {
+            "legacy": {"engine": legacy.engine},
+            "legacy_repeat" if smoke else "mirror": {"engine": mirror.engine},
+            **({"v0.2.1": {"engine": baseline.engine}} if baseline else {}),
+        },
         "a_changed": changed, "a_unchanged": timings.get("a_unchanged"),
         "tokens_v0_2_1": None if baseline is None else baseline.tokens,
         "tokens_legacy": legacy.tokens, "tokens_mirror": None if smoke else mirror.tokens,
@@ -405,7 +424,12 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None):
     }
 
 
+def handle_termination(_signum, _frame):
+    raise KeyboardInterrupt
+
+
 def main():
+    signal.signal(signal.SIGTERM, handle_termination)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path)
     parser.add_argument("--baseline-bin", type=Path)
@@ -417,6 +441,15 @@ def main():
         "tabref (--bin or TABREF_BIN)",
     )
     baseline = None if args.smoke else baseline_binary(args.baseline_bin)
+    binary_hash = binary_sha256(binary)
+    baseline_hash = binary_sha256(baseline) if baseline is not None else None
+    if binary_hash == baseline_hash:
+        raise ValueError("tabref and v0.2.1 baseline binaries have identical SHA-256; supply a distinct baseline")
+    baseline_source = None
+    if baseline is not None:
+        baseline_source = "unverified (--baseline-bin)" if args.baseline_bin is not None else f"v0.2.1 ({TAG_COMMIT})"
+        if args.baseline_bin is not None:
+            print(f"Baseline provenance: {baseline_source}", flush=True)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
     out = Path(os.environ.get("BENCH_RUNS") or BENCH / "runs") / "mirror" / f"{stamp}.json"
     records = out.with_suffix(".records") if os.environ.get("TABREF_ENGINE_RECORD") else None
@@ -439,7 +472,8 @@ def main():
 
                 legacy, legacy_env = arm("legacy", "legacy")
                 if args.smoke:
-                    result = row(page, legacy, legacy, None, None, True)
+                    repeat, _ = arm("legacy-repeat", "legacy")
+                    result = row(page, legacy, repeat, None, None, True)
                 else:
                     mirror, mirror_env = arm("mirror", args.mirror_engine)
                     timings = measure_views(binary, legacy_env, mirror_env) if measure else None
@@ -454,21 +488,19 @@ def main():
                               f"5x requires <= {target:.3f} ms ({note} spawn floor)", flush=True)
                     with run_arm(baseline, root, origin, page, "v0.2.1", "legacy", baseline=True) as (old, _):
                         pass
-                    with run_arm(binary, root, origin, page, "verify", args.mirror_engine,
-                                 verify=True, records=records) as (verified, _):
-                        pass
-                    result = row(page, legacy, mirror, old, verified.verification, False, timings)
+                    result = row(page, legacy, mirror, old, read_mirror_verify(None, None), False, timings)
             rows.append(result)
             for miss in result["misses"]:
                 print(f"{page} {miss['step']}\n" + "\n".join(miss["diff"]), flush=True)
-            suffix = " (self-diff)" if args.smoke else ""
+            suffix = " (two legacy runs)" if args.smoke else ""
             print(f"{page}: c1 {len(result['misses'])} misses{suffix}; c2 {result['verdict']['c2']}", flush=True)
     summary = {
         "seed": SEED, "smoke": args.smoke, "mirror_engine": None if args.smoke else args.mirror_engine,
         "legacy_vs_legacy": not args.smoke and args.mirror_engine == "legacy",
+        "binary_sha256": binary_hash, "baseline_sha256": baseline_hash, "baseline_source": baseline_source,
         "spawn_floor_ms": floor, "warmups": None if args.smoke else WARMUPS,
         "samples": None if args.smoke else SAMPLES,
-        "rows": rows, "misses": [{"page": r["page"], **m} for r in rows for m in r["misses"]],
+        "rows": rows, "misses": [{"page": r["page"], **m} for r in rows if not r["diagnostic"] for m in r["misses"]],
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -27,9 +27,9 @@ class GoNoGoTest(unittest.TestCase):
         self.assertEqual(misses[0]["diff"][-2:], ["-Before", "+After"])
 
     def test_gate_thresholds_and_unmeasured_verifier(self):
-        legacy = gonogo.Arm({"open": "Same"}, 12, None)
-        mirror = gonogo.Arm({"open": "Same"}, 10, None)
-        baseline = gonogo.Arm({}, 10, None)
+        legacy = gonogo.Arm({"open": "Same"}, 12)
+        mirror = gonogo.Arm({"open": "Same"}, 10)
+        baseline = gonogo.Arm({}, 10)
         timings = {"a_changed": {"ratio": 5}, "a_unchanged": {"ratio": 1}}
         result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings)
         self.assertEqual(result["verdict"], {"a_changed": "pass", "b": "pass", "c1": "pass", "c2": "not measured"})
