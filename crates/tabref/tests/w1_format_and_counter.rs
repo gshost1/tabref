@@ -39,6 +39,14 @@ fn format_02_is_default_and_global() {
     }
 }
 
+/// Help and usage text as the base prints it on Linux: clap names the binary
+/// after argv[0], so Windows prints `tabref.exe`; line ends are LF.
+fn normalized(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .replace("\r\n", "\n")
+        .replace("tabref.exe", "tabref")
+}
+
 #[test]
 fn help_matches_the_02_base() {
     let expected = concat!(
@@ -88,14 +96,14 @@ fn help_matches_the_02_base() {
         .unwrap();
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
-    assert_eq!(output.stdout, expected.as_bytes());
+    assert_eq!(normalized(&output.stdout), expected);
     for args in [["open", "-h"], ["open", "--help"]] {
         let output = Command::new(env!("CARGO_BIN_EXE_tabref"))
             .args(args)
             .output()
             .unwrap();
         assert!(output.status.success());
-        let help = String::from_utf8(output.stdout).unwrap();
+        let help = normalized(&output.stdout);
         assert!(!help.contains("--format"));
         assert!(help.find("--dialog").unwrap() < help.find("--download-dir").unwrap());
     }
@@ -122,7 +130,7 @@ fn help_matches_the_02_base() {
             "error: unexpected argument '--forma' found\n\n{usage}\n\nFor more information, try '--help'.\n"
         );
         assert_eq!(output.status.code(), Some(2));
-        assert_eq!(output.stderr, expected.as_bytes());
+        assert_eq!(normalized(&output.stderr), expected);
     }
 }
 
