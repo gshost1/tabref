@@ -79,7 +79,7 @@
     "exit": 0,
     "name": "page-screenshot",
     "stderr": "",
-    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nsaved a screenshot of the page: <scratch>/page.png (1280x813 px, 5.9 KB)\n"
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nsaved a screenshot of the page: <scratch>/page.png (<width>x<height> px, <size>)\n"
   },
   {
     "attached": [

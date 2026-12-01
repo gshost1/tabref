@@ -163,12 +163,17 @@ fn adopted_page_calls_keep_the_direct_trace_and_do_not_leak_during_frame_churn()
             } else {
                 Vec::new()
             };
-            samples.push(proof.sample(workload, &output, &trace, attached));
+            let sample = proof.sample(workload, &output, &trace, attached);
             if name == "direct" {
-                control_images.push(image);
+                control_images.push((sample["stdout"].clone(), image));
             } else if direct.is_some() {
-                assert_eq!(image, control_images[index], "{args:?}");
+                let (stdout, expected) = &control_images[index];
+                assert_eq!(&image, expected, "{args:?}: PNG bytes");
+                if !image.is_empty() {
+                    assert_eq!(&sample["stdout"], stdout, "{args:?}: screenshot output");
+                }
             }
+            samples.push(sample);
         }
         proof.check(name == "direct", &samples);
         if warm != 0 {
@@ -316,12 +321,17 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
             } else {
                 Vec::new()
             };
-            samples.push(proof.sample(names[index], &output, &trace, attached));
+            let sample = proof.sample(names[index], &output, &trace, attached);
             if name == "direct" {
-                control_images.push(image);
+                control_images.push((sample["stdout"].clone(), image));
             } else if direct.is_some() {
-                assert_eq!(image, control_images[index], "{args:?}");
+                let (stdout, expected) = &control_images[index];
+                assert_eq!(&image, expected, "{args:?}: PNG bytes");
+                if !image.is_empty() {
+                    assert_eq!(&sample["stdout"], stdout, "{args:?}: screenshot output");
+                }
             }
+            samples.push(sample);
         }
         let js = |expression| {
             checked(

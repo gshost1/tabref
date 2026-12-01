@@ -125,7 +125,7 @@
     "exit": 0,
     "name": "short-screenshot",
     "stderr": "",
-    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nsaved a screenshot of e1 textfield \"Field\": <scratch>/element.png (177x21 px, 798 bytes)\n"
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nsaved a screenshot of e1 textfield \"Field\": <scratch>/element.png (<width>x<height> px, <size>)\n"
   },
   {
     "attached": [

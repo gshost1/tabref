@@ -62,19 +62,23 @@ impl Proof {
     }
 
     pub(super) fn check(&self, direct: bool, samples: &[Value]) {
+        let mut samples = samples.to_vec();
+        for sample in &mut samples {
+            normalize_screenshot(sample);
+        }
         let recording = std::env::var_os("TABREF_RECORD_DIRECT_02").is_some();
         let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
             "tests/live_action_reuse/fixtures/{}-{}.json",
             self.name, self.mode
         ));
         if recording && direct {
-            let data = serde_json::to_string_pretty(samples).unwrap();
+            let data = serde_json::to_string_pretty(&samples).unwrap();
             std::fs::write(&fixture, format!("{data}\n")).unwrap();
         }
         let expected: Vec<Value> =
             serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
         assert_eq!(samples.len(), expected.len(), "{}", fixture.display());
-        for (mut actual, mut expected) in samples.iter().cloned().zip(expected) {
+        for (mut actual, mut expected) in samples.into_iter().zip(expected) {
             if matches!(
                 expected["name"].as_str(),
                 Some("hidden-upload" | "hidden-screenshot")
@@ -91,6 +95,37 @@ impl Proof {
             );
         }
     }
+}
+
+fn normalize_screenshot(sample: &mut Value) {
+    if !matches!(
+        sample["name"].as_str(),
+        Some("page-screenshot" | "short-screenshot")
+    ) {
+        return;
+    }
+    let stdout = sample["stdout"].as_str().unwrap();
+    let (prefix, facts) = stdout.rsplit_once(" (").unwrap();
+    let (geometry, size) = facts
+        .strip_suffix(")\n")
+        .unwrap()
+        .rsplit_once(", ")
+        .unwrap();
+    let (dimensions, scale) = geometry.split_once(" px").unwrap();
+    let (width, height) = dimensions.split_once('x').unwrap();
+    assert!(
+        [width, height]
+            .into_iter()
+            .all(|n| n.parse::<u32>().is_ok_and(|n| n > 0))
+    );
+    let (number, unit) = size.split_once(' ').unwrap();
+    assert!(
+        number
+            .parse::<f64>()
+            .is_ok_and(|n| n.is_finite() && n > 0.0)
+    );
+    assert!(matches!(unit, "bytes" | "KB" | "MB"));
+    sample["stdout"] = json!(format!("{prefix} (<width>x<height> px{scale}, <size>)\n"));
 }
 
 /// The actionability loop polls until its wall-clock budget expires. Keep
