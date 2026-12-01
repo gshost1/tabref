@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::process::Command;
 
 use serde_json::{Value, json};
 use tabref_core::contract::{
@@ -16,24 +15,14 @@ pub(super) fn upload_file() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/conformance/live/actions.html")
 }
 
-#[test]
-#[ignore = "needs a fault-inject hook (engine)"]
-fn c14_transport_fault_after_dispatch_is_uncertain() {
-    fault_after_dispatch();
-}
-
-fn fault_after_dispatch() {
+#[cfg(feature = "fault-inject")]
+fn fault_after_dispatch(name: &str, fault: &str) {
     run(&[("/", HTML)], config(), |page| {
-        const FAULT: &str = "after_dispatch:drop_socket";
-        if std::env::var("TABREF_FAULT").as_deref() != Ok(FAULT) {
-            let output = Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "actions::c14_transport_fault_after_dispatch_is_uncertain",
-                    "--ignored",
-                    "--nocapture",
-                ])
-                .env("TABREF_FAULT", FAULT)
+        if std::env::var_os("TABREF_CONFORMANCE_FAULT_CHILD").is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name, "--ignored", "--nocapture"])
+                .env("TABREF_CONFORMANCE_FAULT_CHILD", "1")
+                .env("TABREF_FAULT", fault)
                 .output()
                 .unwrap();
             assert!(
@@ -60,6 +49,29 @@ fn fault_after_dispatch() {
         );
     });
 }
+
+#[cfg(feature = "fault-inject")]
+macro_rules! fault_test {
+    ($name:ident, $point:literal) => {
+        #[test]
+        #[ignore = "fault points land with E3b"]
+        fn $name() {
+            fault_after_dispatch(
+                concat!("actions::", stringify!($name)),
+                concat!("after_dispatch:", $point),
+            );
+        }
+    };
+}
+
+#[cfg(feature = "fault-inject")]
+fault_test!(c14_close_tab_after_dispatch_is_uncertain, "close_tab");
+#[cfg(feature = "fault-inject")]
+fault_test!(c14_detach_after_dispatch_is_uncertain, "detach");
+#[cfg(feature = "fault-inject")]
+fault_test!(c14_navigate_after_dispatch_is_uncertain, "navigate");
+#[cfg(feature = "fault-inject")]
+fault_test!(c14_drop_socket_after_dispatch_is_uncertain, "drop_socket");
 
 #[test]
 fn c15_every_action_uses_trusted_input() {
@@ -155,11 +167,13 @@ fn receipt(page: &mut Page<'_>, name: &str, navigated: bool) {
     if page.records && !navigated {
         let after = page.look();
         assert_eq!(apply(&before, &set).as_ref(), Ok(&after));
+    } else if !page.records {
+        page.legacy_gone(before.version);
     }
 }
 
 #[test]
-fn c17_fill_type_and_select_read_back_the_field() {
+fn c17_exact_readback_set_and_written_values() {
     run(&[("/", HTML)], config(), |page| {
         for (action, expected) in [
             (Action::Fill { text: "Ada".into() }, "Ada"),
@@ -168,6 +182,12 @@ fn c17_fill_type_and_select_read_back_the_field() {
                     text: " Lovelace".into(),
                 },
                 "Ada Lovelace",
+            ),
+            (
+                Action::Append {
+                    text: " Jr.".into(),
+                },
+                "Ada Lovelace Jr.",
             ),
         ] {
             let outcome = page.act(named("Field"), action);
@@ -194,6 +214,24 @@ fn c17_fill_type_and_select_read_back_the_field() {
                 value: "two".into()
             })
         );
+        let upload = page.act(
+            Target::Css("#upload".into()),
+            Action::Upload {
+                files: vec![upload_file()],
+            },
+        );
+        let file = page.eval("document.querySelector('#upload').files[0].name");
+        assert!(
+            matches!(upload.readback, Some(Readback::Files { names, .. }) if names == [file.as_str().unwrap()])
+        );
+        let focus = page.act(named("Field"), Action::Focus);
+        assert_eq!(focus.readback, Some(Readback::Focus { focused: true }));
+        assert_eq!(page.eval("document.activeElement.id"), "field");
+        let scroll = page.act(
+            Target::Page,
+            Action::Scroll(ScrollTo::By { dx: 0.0, dy: 120.0 }),
+        );
+        assert!(matches!(scroll.readback, Some(Readback::Scroll { .. })));
         for (target, action) in [
             (named("Operate"), Action::Click { count: 1 }),
             (named("Check"), Action::SetChecked(true)),

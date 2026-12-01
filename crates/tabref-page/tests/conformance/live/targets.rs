@@ -4,7 +4,7 @@ use std::time::Duration;
 use tabref_core::contract::{Action, Deadline, Locator, NodeId, RefusalCode, ScrollTo, Target};
 
 use super::actions::{HTML, no_input, refuse, upload_file};
-use super::harness::{config, named, run};
+use super::harness::{config, named, run, run_with_issuer};
 use crate::common::deadline;
 
 fn click() -> Action {
@@ -25,96 +25,127 @@ fn upload() -> Action {
 fn c13_refusals_deliver_no_input() {
     use RefusalCode::*;
 
-    run(&[("/", HTML)], config(), |page| {
-        let model = page.look();
-        let tab = page.tab.clone();
-        let mut failures = Vec::new();
-        for (target, action, expected) in [
-            (named("Nobody"), click(), LocateNotFound),
-            (named("Duplicate"), click(), LocateAmbiguous),
-            (
-                Target::Locate(Locator {
-                    name: Some("Duplicate".into()),
-                    nth: Some(3),
-                    ..Locator::default()
-                }),
+    run_with_issuer(
+        config(),
+        || format!("http://127.0.0.1:{}/", crate::common::serve(&[("/", HTML)])),
+        false,
+        Some(|issuer: &mut super::harness::Page<'_>| {
+            issuer
+                .look()
+                .ref_order
+                .iter()
+                .find(|node| node.name.as_deref() == Some("Foreign id"))
+                .unwrap()
+                .id
+        }),
+        |page, foreign| {
+            let foreign = foreign.unwrap();
+            let mut failures = Vec::new();
+            let actual = refuse(
+                page,
+                &page.tab.clone(),
+                Target::Id(foreign),
                 click(),
-                LocateNthOutOfRange,
-            ),
-            (
-                Target::Locate(Locator {
-                    name: Some("Operate".into()),
-                    scope: Some("Missing scope".into()),
-                    ..Locator::default()
-                }),
-                click(),
-                LocateScopeNotFound,
-            ),
-            (named("Disabled"), click(), ElementDisabled),
-            (named("Readonly"), fill(), ElementReadonly),
-            (
-                named("Choice"),
-                Action::Select {
-                    option: "Absent".into(),
-                },
-                CdpOptionUnavailable,
-            ),
-            (
-                named("Choice"),
-                Action::Select {
-                    option: "Ambiguous".into(),
-                },
-                CdpOptionAmbiguous,
-            ),
-            (named("Operate"), Action::Click { count: 0 }, InvalidArgs),
-            (Target::Id(NodeId(0)), click(), StaleRef),
-            (Target::Page, click(), TargetKind),
-            (Target::Css("[".into()), upload(), UploadCssInvalidSelector),
-            (Target::Css("#no-match".into()), upload(), UploadCssNoMatch),
-            (
-                Target::Css("input[type=file]".into()),
-                upload(),
-                UploadCssMultipleMatches,
-            ),
-            (
-                Target::Css("#operate".into()),
-                upload(),
-                UploadCssNotFileInput,
-            ),
-        ] {
-            let actual = refuse(page, &tab, target.clone(), action.clone(), deadline()).0;
-            if actual != Some(expected) {
+                deadline(),
+            )
+            .0;
+            let foreign_input = no_input(page);
+            if actual != Some(StaleRef) || foreign_input != 0 {
+                failures.push(format!("Id issued by another engine: expected StaleRef and zero input, got {actual:?} and {foreign_input} input events"));
+            }
+            let model = page.look();
+            let tab = page.tab.clone();
+            for (target, action, expected) in [
+                (named("Nobody"), click(), LocateNotFound),
+                (named("Duplicate"), click(), LocateAmbiguous),
+                (
+                    Target::Locate(Locator {
+                        name: Some("Duplicate".into()),
+                        nth: Some(3),
+                        ..Locator::default()
+                    }),
+                    click(),
+                    LocateNthOutOfRange,
+                ),
+                (
+                    Target::Locate(Locator {
+                        name: Some("Operate".into()),
+                        scope: Some("Missing scope".into()),
+                        ..Locator::default()
+                    }),
+                    click(),
+                    LocateScopeNotFound,
+                ),
+                (named("Disabled"), click(), ElementDisabled),
+                (named("Readonly"), fill(), ElementReadonly),
+                (
+                    named("Choice"),
+                    Action::Select {
+                        option: "Absent".into(),
+                    },
+                    CdpOptionUnavailable,
+                ),
+                (
+                    named("Choice"),
+                    Action::Select {
+                        option: "Ambiguous".into(),
+                    },
+                    CdpOptionAmbiguous,
+                ),
+                (named("Operate"), Action::Click { count: 0 }, InvalidArgs),
+                (Target::Id(NodeId(0)), click(), StaleRef),
+                (Target::Page, click(), TargetKind),
+                (Target::Css("[".into()), upload(), UploadCssInvalidSelector),
+                (Target::Css("#no-match".into()), upload(), UploadCssNoMatch),
+                (
+                    Target::Css("input[type=file]".into()),
+                    upload(),
+                    UploadCssMultipleMatches,
+                ),
+                (
+                    Target::Css("#operate".into()),
+                    upload(),
+                    UploadCssNotFileInput,
+                ),
+            ] {
+                let actual = refuse(page, &tab, target.clone(), action.clone(), deadline()).0;
+                if actual != Some(expected) {
+                    failures.push(format!(
+                        "{target:?} {action:?}: expected {expected:?}, got {actual:?}"
+                    ));
+                }
+            }
+            let elapsed = Deadline::after(1).unwrap();
+            while !elapsed.is_expired() {
+                thread::sleep(Duration::from_millis(1));
+            }
+            let actual = refuse(page, &tab, named("Operate"), click(), elapsed).0;
+            if actual != Some(DeadlineBeforeSend) {
                 failures.push(format!(
-                    "{target:?} {action:?}: expected {expected:?}, got {actual:?}"
+                    "expired before send: expected DeadlineBeforeSend, got {actual:?}"
                 ));
             }
-        }
-        let elapsed = Deadline::after(1).unwrap();
-        while !elapsed.is_expired() {
-            thread::sleep(Duration::from_millis(1));
-        }
-        let actual = refuse(page, &tab, named("Operate"), click(), elapsed).0;
-        if actual != Some(DeadlineBeforeSend) {
-            failures.push(format!(
-                "expired before send: expected DeadlineBeforeSend, got {actual:?}"
-            ));
-        }
-        let id = model
-            .ref_order
-            .iter()
-            .find(|node| node.name.as_deref() == Some("Operate"))
-            .unwrap()
-            .id;
-        page.eval("document.querySelector('#operate').remove()");
-        let actual = refuse(page, &tab, Target::Id(id), click(), deadline()).0;
-        if actual != Some(CdpNodeGone) {
-            failures.push(format!(
-                "removed advertised Id: expected CdpNodeGone, got {actual:?}"
-            ));
-        }
-        assert_eq!(no_input(page), 0);
-        assert!(failures.is_empty(), "{}", failures.join("\n"));
-    });
+            let id = model
+                .ref_order
+                .iter()
+                .find(|node| node.name.as_deref() == Some("Operate"))
+                .unwrap()
+                .id;
+            page.eval("document.querySelector('#operate').remove()");
+            assert!(!page.look().ref_order.iter().any(|node| node.id == id));
+            let actual = refuse(page, &tab, Target::Id(id), click(), deadline()).0;
+            let input = no_input(page);
+            if actual != Some(CdpNodeGone) || input != foreign_input {
+                failures.push(format!(
+                    "removed advertised Id: expected CdpNodeGone and no new input; got {actual:?}, input counter {foreign_input} -> {input}"
+                ));
+            }
+            if input != 0 {
+                failures.push(format!("refusal probes caused {input} input events"));
+            }
+            assert!(failures.is_empty(), "{}", failures.join("\n"));
+        },
+    );
 }
 
 fn accepts(action: &Action, target: &Target) -> bool {
@@ -239,14 +270,20 @@ fn target_block_exact_label_and_scroll_directions() {
             scroll,
             deadline(),
         );
+        assert_eq!(missing, (Some(RefusalCode::LocateNotFound), 0));
+        assert_eq!(ambiguous, (Some(RefusalCode::LocateAmbiguous), 2));
+        let mut failures = Vec::new();
         for (axis, dx, dy, marker) in [
             ("scrollLeft", 160.0, 0.0, "Horizontal marker"),
             ("scrollTop", 0.0, 160.0, "Vertical marker"),
         ] {
             let position = format!("document.querySelector('#scrollbox').{axis}");
+            page.eval(&format!("window.directionMarker = [...document.querySelectorAll('#scrollbox p')].find(p => p.textContent === '{marker}'); window.originMarker = document.querySelector('#scrollbox p'); document.querySelector('#scrollbox').onscroll = () => {{ const value = {position}; directionMarker.hidden = value < 160; originMarker.hidden = value > 160; }};"));
             page.eval("document.querySelector('#scrollbox').scrollTo(0, 0)");
             for until in [true, false] {
                 for sign in [1.0, -1.0] {
+                    let start = if sign > 0.0 { 0 } else { 1000 };
+                    page.eval(&format!("{position} = {start}; directionMarker.hidden = {sign} > 0; originMarker.hidden = {sign} < 0;"));
                     let before = page.eval(&position).as_f64().unwrap();
                     let (dx, dy) = (dx * sign, dy * sign);
                     let action = if until {
@@ -260,14 +297,12 @@ fn target_block_exact_label_and_scroll_directions() {
                     };
                     page.act(panel.clone(), Action::Scroll(action.clone()));
                     let after = page.eval(&position).as_f64().unwrap();
-                    assert!(
-                        (after - before) * sign > 0.0,
-                        "{axis}, {action:?}: {before} -> {after}"
-                    );
+                    if (after - before) * sign <= 0.0 {
+                        failures.push(format!("{axis}, {action:?}: {before} -> {after}"));
+                    }
                 }
             }
         }
-        assert_eq!(missing, (Some(RefusalCode::LocateNotFound), 0));
-        assert_eq!(ambiguous, (Some(RefusalCode::LocateAmbiguous), 2));
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
     });
 }

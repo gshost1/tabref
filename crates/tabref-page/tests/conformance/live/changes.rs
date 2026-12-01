@@ -7,11 +7,11 @@ const EDITS: &str = include_str!("edits.html");
 const DOCUMENT: &str = "<!doctype html><title>Next</title><p>Different document</p>";
 
 fn records(page: &mut Page<'_>, version: u64) -> Option<ChangeSet> {
-    let actual = page.since(version);
     if !page.records {
-        assert_eq!(actual, Since::Gone, "legacy changes_since({version})");
+        page.legacy_gone(version);
         return None;
     }
+    let actual = page.since(version);
     let Since::Changes(set) = actual else {
         panic!("expected recorded changes from {version}, got {actual:?}");
     };

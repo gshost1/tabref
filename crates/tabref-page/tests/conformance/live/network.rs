@@ -11,7 +11,7 @@ fn c19_waits_for_fetch_but_bounds_dom_churn() {
         page.eval("onRun = () => fetch('/delay/400').then(r => r.text()).then(text => statusNode().textContent = text); window.statusNode = () => document.querySelector('#status'); true");
         let fetched = page.click("Run").settle;
         assert_eq!(page.eval("statusNode().textContent"), "Finished");
-        page.eval("onRun = () => setInterval(() => ticker.textContent += '.', 20); true");
+        assert_eq!(page.eval("new Promise(resolve => { onRun = () => {}; const ticker = document.querySelector('#ticker'); setInterval(() => { ticker.textContent += '.'; resolve(true); }, 20); })"), true);
         let busy = page.click("Run").settle;
         assert_eq!(fetched.end, SettleEnd::Quiet, "{fetched:?}");
         assert!((400..=730).contains(&fetched.ms), "{fetched:?}");
@@ -78,8 +78,8 @@ fn c22_click_navigation_differs_from_push_state() {
             "{pushed:?}"
         );
         assert_eq!(page.eval("location.pathname"), "/pushed");
-        let since = page.since(before.version);
         if page.records {
+            let since = page.since(before.version);
             let Since::Changes(set) = since else {
                 panic!("{since:?}")
             };
@@ -92,7 +92,7 @@ fn c22_click_navigation_differs_from_push_state() {
                 "{set:?}"
             );
         } else {
-            assert_eq!(since, Since::Gone);
+            page.legacy_gone(before.version);
         }
         page.eval("onRun = () => { location.href = '/next'; }; true");
         let navigated = page.click("Run");

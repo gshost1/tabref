@@ -76,6 +76,22 @@ pub(super) fn run_at(
     downloads: bool,
     test: impl FnOnce(&mut Page<'_>),
 ) {
+    run_with_issuer(
+        config,
+        url,
+        downloads,
+        None::<fn(&mut Page<'_>)>,
+        |page, _| test(page),
+    );
+}
+
+pub(super) fn run_with_issuer<T>(
+    config: EngineConfig,
+    url: impl FnOnce() -> String,
+    downloads: bool,
+    issue: Option<impl FnOnce(&mut Page<'_>) -> T>,
+    test: impl FnOnce(&mut Page<'_>, Option<T>),
+) {
     if !live() {
         return;
     }
@@ -99,9 +115,17 @@ pub(super) fn run_at(
             _chrome: chrome,
         }
     };
-    if let Some(mut page) = engine_under_test(&mut session, setup, config) {
-        test(&mut page);
-    }
+    let Some(mut issuer) = engine_under_test(&mut session, setup, config.clone()) else {
+        return;
+    };
+    let Some(issue) = issue else {
+        test(&mut issuer, None);
+        return;
+    };
+    let issued = issue(&mut issuer);
+    drop(issuer);
+    let mut page = engine_under_test(&mut session, || unreachable!(), config).unwrap();
+    test(&mut page, Some(issued));
 }
 
 impl Page<'_> {
@@ -128,6 +152,14 @@ impl Page<'_> {
 
     pub fn since(&mut self, version: u64) -> Since {
         self.engine.changes_since(&self.tab, version).unwrap()
+    }
+
+    pub fn legacy_gone(&mut self, version: u64) {
+        assert_eq!(
+            self.since(version),
+            Since::Gone,
+            "legacy changes_since({version})"
+        );
     }
 }
 

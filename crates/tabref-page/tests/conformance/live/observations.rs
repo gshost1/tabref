@@ -53,12 +53,15 @@ fn c24_console_and_request_rings_have_separate_caps() {
                 |event| matches!(event, Event::Request { url, .. } if url.contains("/request?i=")),
             )
             .count();
-        assert_eq!(
-            console,
-            (10..event_cap + 10)
-                .map(|i| format!("ring-{i}"))
-                .collect::<Vec<_>>(),
-            "retained console events; separately retained requests: {requests}"
+        assert!(
+            console
+                .iter()
+                .cloned()
+                .eq((10..event_cap + 10).map(|i| format!("ring-{i}"))),
+            "expected {event_cap} console events in order from ring-10; got {} (first {:?}, last {:?}); expected {request_cap} separate requests, got {requests}",
+            console.len(),
+            console.first(),
+            console.last()
         );
         assert_eq!(console_slice.lost, 10);
         assert!(console_slice.cursor > cursor);
@@ -163,9 +166,13 @@ fn c27_cross_origin_frames_are_captured_and_truncated_per_frame() {
     run_at(
         config(),
         || {
-            let frame = crate::common::serve(&[("/", "<p>Cross origin marker</p>")]);
-            let outer =
-                format!("<p>Outer marker</p><iframe src='http://127.0.0.1:{frame}/'></iframe>");
+            let frame = crate::common::serve(&[(
+                "/",
+                "<p>Cross origin marker</p><button>Frame control</button>",
+            )]);
+            let outer = format!(
+                "<p>Outer marker</p><iframe width='900' height='550' src='http://localhost:{frame}/'></iframe>"
+            );
             format!(
                 "http://127.0.0.1:{}/",
                 crate::common::serve(&[("/", &outer)])
@@ -174,15 +181,17 @@ fn c27_cross_origin_frames_are_captured_and_truncated_per_frame() {
         false,
         |page| {
             let model = page.look();
-            assert!(items(&model.body).iter().any(|item| matches!(item, tabref_core::contract::Item::Text { text, .. } if text.contains("Cross origin marker"))), "{:?}", model.frames);
-            page.eval("document.body.append(Object.assign(document.createElement('iframe'), {srcdoc: '<p>Budget frame marker</p>' + '<p>Overflow item</p>'.repeat(22000)})); true");
+            let frame_captured = items(&model.body).iter().any(|item| matches!(item, tabref_core::contract::Item::Text { text, .. } if text.contains("Cross origin marker")));
+            page.eval("new Promise(resolve => { const frame = document.createElement('iframe'); frame.width = 900; frame.height = 550; frame.onload = () => resolve(true); frame.srcdoc = '<button>Budget frame marker</button>' + '<p>Overflow item</p>'.repeat(22000); document.body.append(frame); })");
             let model = page.look();
             assert!(
-                model
-                    .truncated
-                    .as_ref()
-                    .is_some_and(|truncation| !truncation.frames.is_empty()),
-                "{:?}",
+                frame_captured
+                    && model
+                        .truncated
+                        .as_ref()
+                        .is_some_and(|truncation| !truncation.frames.is_empty()),
+                "cross-origin marker captured: {frame_captured}; frame stats: {:?}; expected per-frame truncation, got {:?}",
+                model.frames,
                 model.truncated
             );
             assert!(items(&model.body).iter().any(|item| matches!(item, tabref_core::contract::Item::Text { text, .. } if text.contains("Outer marker"))));
