@@ -64,7 +64,7 @@ fn modal_has_only_dialog_refs_and_keeps_frame_dom_fallback_names() {
     let port = serve(&[
         (
             "/",
-            "<a href='/'>Background</a><iframe src='/form'></iframe><dialog><button>Dismiss</button></dialog>",
+            "<a href='/'>Background</a><iframe src='/form'></iframe><dialog><h2 hidden>Hidden</h2><h2>Ticket <em>status</em></h2><button>Dismiss</button></dialog>",
         ),
         ("/form", "<label>Message <input name='body'></label>"),
     ]);
@@ -98,6 +98,10 @@ fn modal_has_only_dialog_refs_and_keeps_frame_dom_fallback_names() {
         assert!(has_frame_label(&open.body, &format!("127.0.0.1:{port}")));
         assert!(visible(&open.body, "body"));
         assert!(visible(&open.dialogs, "Dismiss"));
+        let [Item::Block(dialog)] = open.dialogs.items.as_slice() else {
+            panic!("expected one dialog: {:?}", open.dialogs);
+        };
+        assert_eq!(dialog.label.as_deref(), Some("Ticket status"));
     }
     eval(
         &mut command,

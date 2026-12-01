@@ -312,7 +312,7 @@ impl Projection {
             let mut block = empty_block(self.id(dom, Kind::Block, input, ids)?, kind);
             block.items = std::mem::take(&mut result.items);
             if is_dialog || matches!(block.kind, BlockKind::Landmark(_)) {
-                block.label = super::block_kind::label(node, input.dom);
+                block.label = super::block_kind::block_label(node, input, is_dialog);
             }
             if is_dialog {
                 block.stable = block

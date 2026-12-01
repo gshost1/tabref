@@ -85,7 +85,51 @@ pub(super) fn block_kind(node: &Node, facts: Option<&Facts>) -> Option<BlockKind
     })
 }
 
-pub(super) fn label(node: &Node, dom: &FrameDom) -> Option<String> {
+pub(super) fn block_label(
+    node: &Node,
+    input: &super::project::Input<'_>,
+    dialog: bool,
+) -> Option<String> {
+    label(node, input.dom).or_else(|| dialog.then(|| heading(node, input)).flatten())
+}
+
+fn heading(node: &Node, input: &super::project::Input<'_>) -> Option<String> {
+    use crate::outline::text_runs::{cut_chars, squash};
+
+    let mut pending = flat_children(node);
+    pending.reverse();
+    while let Some(child) = pending.pop().and_then(|id| input.dom.nodes.get(&id)) {
+        if matches!(
+            block_kind(child, input.facts.get(&child.id)),
+            Some(BlockKind::Heading(_))
+        ) && input
+            .facts
+            .get(&child.id)
+            .is_some_and(|facts| facts.visibility == "visible" && facts.display != "none")
+        {
+            let mut text = String::new();
+            let mut content = vec![child.id];
+            while let Some(node) = content.pop().and_then(|id| input.dom.nodes.get(&id)) {
+                match node.tag.as_deref() {
+                    Some("script" | "style" | "template") => {}
+                    Some("br") => text.push(' '),
+                    _ => {
+                        text.push_str(node.text.as_deref().unwrap_or_default());
+                        content.extend(flat_children(node).into_iter().rev());
+                    }
+                }
+            }
+            let text = squash(&text);
+            if !text.is_empty() {
+                return Some(cut_chars(&text, 80));
+            }
+        }
+        pending.extend(flat_children(child).into_iter().rev());
+    }
+    None
+}
+
+fn label(node: &Node, dom: &FrameDom) -> Option<String> {
     use crate::outline::text_runs::{cut_chars, squash};
 
     let name = node
