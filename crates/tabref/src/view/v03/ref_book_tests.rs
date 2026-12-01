@@ -312,7 +312,7 @@ fn malformed_entries_and_duplicate_numbers_past_the_cap_are_discarded() {
     let state = State::new();
     let store = state.store();
     write_next_number(&store, 6_003).unwrap();
-    let mut rows: Vec<_> = (1..=6_001)
+    let mut rows: Vec<_> = (1_u32..=6_001)
         .map(|n| (i128::from(n), (NodeId(u64::from(n)), None::<String>)))
         .collect();
     rows.extend([
