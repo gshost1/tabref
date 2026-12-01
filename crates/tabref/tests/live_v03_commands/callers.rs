@@ -1,12 +1,20 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use super::{harness, live, serve};
 use crate::common::Harness;
 
 fn detached(harness: &Harness, args: &[&str]) -> serde_json::Value {
-    let output = Command::new("setsid")
+    let output = detached_command(harness, args).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn detached_command(harness: &Harness, args: &[&str]) -> Command {
+    let mut command = Command::new("setsid");
+    command
         .args([
             "--wait",
             env!("CARGO_BIN_EXE_tabref"),
@@ -18,11 +26,8 @@ fn detached(harness: &Harness, args: &[&str]) -> serde_json::Value {
         .arg(harness.browser.port.to_string())
         .args(args)
         .env("TABREF_HOME", &harness.home)
-        .env_remove("TABREF_CALLER")
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    serde_json::from_slice(&output.stdout).unwrap()
+        .env_remove("TABREF_CALLER");
+    command
 }
 
 fn generation(harness: &Harness) -> PathBuf {
@@ -97,4 +102,78 @@ fn forty_five_detached_sees_keep_caller_state_io_flat() {
         samples.iter().map(|sample| sample.1).max().unwrap(),
         samples.iter().map(|sample| sample.2).max().unwrap()
     );
+}
+
+#[test]
+fn a_wait_on_one_tab_does_not_block_the_same_callers_see_on_another() {
+    if !live() {
+        return;
+    }
+    let harness = harness("v03-parallel-caller-tabs");
+    let port = serve(&[("/", "<title>Parallel tabs</title><p>Hello</p>")]);
+    let url = format!("http://127.0.0.1:{port}/");
+    detached(&harness, &["open", &url]);
+    detached(&harness, &["open", "--new-tab", &url]);
+    let mut waiting = detached_command(
+        &harness,
+        &[
+            "--timeout",
+            "5000",
+            "--tab",
+            "0",
+            "do",
+            "wait --text absent",
+        ],
+    )
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null())
+    .spawn()
+    .unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    let start = Instant::now();
+    let seen = detached_command(&harness, &["--tab", "1", "see"])
+        .output()
+        .unwrap();
+    let elapsed = start.elapsed();
+    let still_waiting = waiting.try_wait().unwrap().is_none();
+    waiting.wait().unwrap();
+    assert!(seen.status.success(), "{seen:?}");
+    assert!(
+        still_waiting && elapsed < Duration::from_secs(2),
+        "see took {elapsed:?}"
+    );
+}
+
+#[test]
+fn a_blocked_caller_file_lock_respects_the_command_timeout() {
+    if !live() {
+        return;
+    }
+    let harness = harness("v03-caller-lock-timeout");
+    let port = serve(&[("/", "<p>Hello</p>")]);
+    detached(&harness, &["open", &format!("http://127.0.0.1:{port}/")]);
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(only_caller_file(&harness).with_extension("lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let start = Instant::now();
+    let run = detached_command(&harness, &["--timeout", "1000", "do", "note held"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let releaser = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        drop(lock);
+    });
+    let output = run.wait_with_output().unwrap();
+    let elapsed = start.elapsed();
+    releaser.join().unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(body["error"]["code"], "TIMEOUT", "{body}");
+    assert_eq!(body["error"]["details"]["timeout_ms"], 1000, "{body}");
+    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
 }

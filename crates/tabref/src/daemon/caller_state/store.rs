@@ -1,9 +1,10 @@
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
-use tabref_core::{AppError, RefStore, create_private_dir, write_atomic};
+use tabref_core::{AppError, Deadline, RefStore, create_private_dir, write_atomic};
 
 use super::{CallerId, CallerState, caller_hash};
 
@@ -53,6 +54,30 @@ pub(crate) struct CallerStore {
     pub(super) store: RefStore,
 }
 
+#[derive(PartialEq, Eq)]
+struct Stamp {
+    modified: SystemTime,
+    len: u64,
+}
+
+pub(crate) struct CallerSnapshot {
+    stamp: Option<Stamp>,
+    pub(crate) state: CallerState,
+    pub(crate) changed: bool,
+    repair: bool,
+}
+
+fn stamp(path: &Path) -> io::Result<Option<Stamp>> {
+    match path.metadata() {
+        Ok(meta) => Ok(Some(Stamp {
+            modified: meta.modified()?,
+            len: meta.len(),
+        })),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 impl CallerStore {
     pub(crate) fn new(store: RefStore) -> Self {
         Self { store }
@@ -76,16 +101,70 @@ impl CallerStore {
         caller: &CallerId,
         apply: impl FnOnce(&mut CallerState) -> (T, bool),
     ) -> Result<T, AppError> {
+        self.update_locked(caller, None, |path| read_state(path, caller), apply)
+    }
+
+    pub(crate) fn snapshot(&self, caller: &CallerId) -> Result<CallerSnapshot, AppError> {
+        let path = self.path(caller);
+        let stamp = stamp(&path)?;
+        let (state, repair) = CallerFile::read(&path, caller)?.unwrap_or_default();
+        Ok(CallerSnapshot {
+            stamp,
+            state,
+            changed: false,
+            repair,
+        })
+    }
+
+    pub(crate) fn save(
+        &self,
+        caller: &CallerId,
+        deadline: Deadline,
+        snapshot: CallerSnapshot,
+        replay: impl FnOnce(&mut CallerState) -> bool,
+    ) -> Result<(), AppError> {
+        if !snapshot.changed && !snapshot.repair {
+            return Ok(());
+        }
+        self.update_locked(
+            caller,
+            Some(deadline),
+            |path| {
+                let current = stamp(path)?;
+                if current == snapshot.stamp {
+                    return Ok(LockedState {
+                        exists: current.is_some(),
+                        state: snapshot.state,
+                        repair: snapshot.changed || snapshot.repair,
+                    });
+                }
+                let mut fresh = read_state(path, caller)?;
+                fresh.repair |= replay(&mut fresh.state);
+                Ok(fresh)
+            },
+            |_| ((), false),
+        )
+    }
+
+    fn update_locked<T>(
+        &self,
+        caller: &CallerId,
+        deadline: Option<Deadline>,
+        read: impl FnOnce(&Path) -> Result<LockedState, AppError>,
+        apply: impl FnOnce(&mut CallerState) -> (T, bool),
+    ) -> Result<T, AppError> {
         remove_if_exists(&self.store.base_dir().join(OLD_STATE))?;
         let folder = self.folder();
         create_private_dir(&folder)?;
         let path = self.path(caller);
         let lock_path = path.with_extension("lock");
         let directory = lock_file(&folder.join("directory.lock"))?;
-        let _caller_lock = lock_caller(&directory, &lock_path)?;
-        let previous = CallerFile::read(&path, caller)?;
-        let exists = previous.is_some();
-        let (mut state, repair) = previous.unwrap_or_default();
+        let _caller_lock = lock_caller(&directory, &lock_path, deadline)?;
+        let LockedState {
+            exists,
+            mut state,
+            repair,
+        } = read(&path)?;
         let (result, changed) = apply(&mut state);
         if changed || repair {
             let bytes = CallerFile {
@@ -96,14 +175,31 @@ impl CallerStore {
             if exists {
                 write_atomic(&path, &bytes)?;
             } else {
-                write_new_caller(&directory, &folder, &path, &bytes)?;
+                write_new_caller(&directory, &folder, &path, &bytes, deadline)?;
             }
         } else if !exists {
-            directory.lock()?;
+            lock_until(&directory, deadline, false)?;
             remove_if_exists(&lock_path)?;
         }
         Ok(result)
     }
+}
+
+#[derive(Default)]
+struct LockedState {
+    exists: bool,
+    state: CallerState,
+    repair: bool,
+}
+
+fn read_state(path: &Path, caller: &CallerId) -> Result<LockedState, AppError> {
+    Ok(CallerFile::read(path, caller)?
+        .map(|(state, repair)| LockedState {
+            exists: true,
+            state,
+            repair,
+        })
+        .unwrap_or_default())
 }
 
 fn read_caller_bytes(path: &Path) -> io::Result<Vec<u8>> {
@@ -120,16 +216,49 @@ fn read_caller_bytes(path: &Path) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn lock_caller(directory: &File, path: &Path) -> io::Result<File> {
+fn lock_caller(
+    directory: &File,
+    path: &Path,
+    deadline: Option<Deadline>,
+) -> Result<File, AppError> {
     loop {
-        directory.lock_shared()?;
+        lock_until(directory, deadline, true)?;
         let caller = lock_file(path)?;
         let acquired = caller.try_lock();
         directory.unlock()?;
         match acquired {
             Ok(()) => return Ok(caller),
-            Err(TryLockError::WouldBlock) => caller.lock()?,
-            Err(TryLockError::Error(error)) => return Err(error),
+            Err(TryLockError::WouldBlock) => lock_until(&caller, deadline, false)?,
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
+}
+
+fn lock_until(file: &File, deadline: Option<Deadline>, shared: bool) -> Result<(), AppError> {
+    let Some(deadline) = deadline else {
+        return if shared {
+            file.lock_shared().map_err(Into::into)
+        } else {
+            file.lock().map_err(Into::into)
+        };
+    };
+    loop {
+        match if shared {
+            file.try_lock_shared()
+        } else {
+            file.try_lock()
+        } {
+            Ok(()) => return Ok(()),
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+            Err(TryLockError::WouldBlock) if deadline.is_expired() => {
+                return Err(deadline.timeout_error());
+            }
+            Err(TryLockError::WouldBlock) => {
+                std::thread::sleep(deadline.remaining().min(Duration::from_millis(5)));
+                if deadline.is_expired() {
+                    return Err(deadline.timeout_error());
+                }
+            }
         }
     }
 }
@@ -152,14 +281,20 @@ fn remove_if_exists(path: &Path) -> io::Result<()> {
     }
 }
 
-fn write_new_caller(directory: &File, folder: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn write_new_caller(
+    directory: &File,
+    folder: &Path,
+    path: &Path,
+    bytes: &[u8],
+    deadline: Option<Deadline>,
+) -> Result<(), AppError> {
     loop {
-        directory.lock()?;
+        lock_until(directory, deadline, false)?;
         if let Some(wait) = evict_for_new_caller(folder)? {
             directory.unlock()?;
-            wait.lock()?;
+            lock_until(&wait, deadline, false)?;
         } else {
-            return write_atomic(path, bytes);
+            return Ok(write_atomic(path, bytes)?);
         }
     }
 }
