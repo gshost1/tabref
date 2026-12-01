@@ -1,5 +1,4 @@
 use serde_json::json;
-use tabref_core::contract::legacy::SelectOutcome;
 use tabref_core::{AppError, Deadline};
 use tabref_page::{ActionNeed, LocateIntent, read_element, select_option};
 
@@ -49,29 +48,14 @@ pub(crate) fn act(
     let verified = reading
         .as_ref()
         .is_ok_and(|reading| reading.value.as_deref() == Some(chosen.value.as_str()));
-    let (summary, data) = receipt(&target.label, &chosen, verified);
-    Ok(Acted {
-        verb: "select",
-        summary,
-        data,
-        effects: Some(effects),
-        known: target.known,
-    })
-}
-
-pub(super) fn receipt(
-    label: &str,
-    chosen: &SelectOutcome,
-    verified: bool,
-) -> (String, serde_json::Value) {
     let mut summary = match &chosen.previous {
         Some(previous) => format!(
             "{} {} -> {}",
-            label,
+            target.label,
             quote_text(previous),
             quote_text(&chosen.label)
         ),
-        None => format!("{label} = {}", quote_text(&chosen.label)),
+        None => format!("{} = {}", target.label, quote_text(&chosen.label)),
     };
     if chosen.value != chosen.label {
         summary.push_str(&format!(" (value {})", quote_text(&chosen.value)));
@@ -79,15 +63,18 @@ pub(super) fn receipt(
     if !verified {
         summary.push_str(" (the select did not keep it)");
     }
-    (
+    Ok(Acted {
+        verb: "select",
         summary,
-        json!({
+        data: json!({
             "action": "select",
-            "target": label,
+            "target": target.label,
             "value": chosen.value,
             "label": chosen.label,
             "previous": chosen.previous,
             "verified": verified,
         }),
-    )
+        effects: Some(effects),
+        known: target.known,
+    })
 }

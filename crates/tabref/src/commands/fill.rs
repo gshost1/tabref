@@ -1,5 +1,4 @@
 use serde_json::json;
-use tabref_core::contract::legacy::FillOutcome;
 use tabref_core::{AppError, Deadline};
 use tabref_page::{ActionNeed, LocateIntent, fill, shown_value};
 
@@ -42,46 +41,34 @@ pub(crate) fn act(
         deadline,
     )?;
     let effects = session.finish_action(&watched, deadline)?;
-    let (summary, data) = receipt(&target.label, &filled, text);
-    Ok(Acted {
-        verb: "fill",
-        summary,
-        data,
-        effects: Some(effects),
-        known: target.known,
-    })
-}
-
-pub(super) fn receipt(
-    label: &str,
-    filled: &FillOutcome,
-    text: &str,
-) -> (String, serde_json::Value) {
     let observed = filled.observed.as_deref().unwrap_or_default();
     let mut summary = match &filled.previous {
         Some(previous) => format!(
             "{} {} -> {}",
-            label,
+            target.label,
             quote_value(previous),
             quote_value(observed)
         ),
-        None => format!("{label} = {}", quote_value(observed)),
+        None => format!("{} = {}", target.label, quote_value(observed)),
     };
     if !filled.verified {
         let asked = shown_value(filled.secret, text);
         summary.push_str(&format!(" (asked for {})", quote_value(&asked)));
     }
-    (
+    Ok(Acted {
+        verb: "fill",
         summary,
-        json!({
+        data: json!({
             "action": "fill",
-            "target": label,
+            "target": target.label,
             "previous": filled.previous,
             "observed": filled.observed,
             "verified": filled.verified,
             "input_type": filled.assigned.as_ref().map(|input| input.input_type.clone()),
         }),
-    )
+        effects: Some(effects),
+        known: target.known,
+    })
 }
 
 fn quote_value(text: &str) -> String {

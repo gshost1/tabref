@@ -1,5 +1,4 @@
 use serde_json::json;
-use tabref_core::contract::legacy::AppendOutcome;
 use tabref_core::{AppError, Deadline};
 use tabref_page::{ActionNeed, LocateIntent, append_text, shown_value};
 
@@ -43,38 +42,24 @@ pub(crate) fn act(
         deadline,
     )?;
     let effects = session.finish_action(&watched, deadline)?;
-    let (summary, data) = receipt(&target.label, &typed, text);
-    Ok(Acted {
-        verb: "type",
-        summary,
-        data,
-        effects: Some(effects),
-        known: target.known,
-    })
-}
-
-pub(super) fn receipt(
-    label: &str,
-    typed: &AppendOutcome,
-    text: &str,
-) -> (String, serde_json::Value) {
     let previous = tail(&typed.previous);
     let observed = tail(&typed.observed);
     let asked = shown_value(typed.secret, text);
     let mut summary = format!(
         "{} {} -> {}",
-        label,
+        target.label,
         quote_text(&previous),
         quote_text(&observed)
     );
     if !typed.verified {
         summary.push_str(&format!(" (asked to add {})", quote_text(&asked)));
     }
-    (
+    Ok(Acted {
+        verb: "type",
         summary,
-        json!({
+        data: json!({
             "action": "type",
-            "target": label,
+            "target": target.label,
             "previous": previous,
             "observed": observed,
             "previous_chars": typed.previous.chars().count(),
@@ -82,7 +67,9 @@ pub(super) fn receipt(
             "typed": asked,
             "verified": typed.verified,
         }),
-    )
+        effects: Some(effects),
+        known: target.known,
+    })
 }
 
 /// The last 40 characters of `text`, after an ellipsis when it is longer.

@@ -478,6 +478,52 @@
       "Input.dispatchMouseEvent",
       "Input.dispatchMouseEvent",
       "Runtime.evaluate",
+      "Runtime.evaluate",
+      "Runtime.evaluate",
+      "Network.disable",
+      "Runtime.evaluate",
+      "Target.setAutoAttach",
+      "Page.getFrameTree",
+      "DOMSnapshot.captureSnapshot",
+      "Accessibility.getFullAXTree",
+      "Target.setAutoAttach",
+      "Target.getTargetInfo"
+    ],
+    "exit": 0,
+    "name": "same-document-click",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nclicked e7 button \"Navigate\"\n-> /actions#moved\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject",
+      "Browser.setDownloadBehavior",
+      "Network.enable",
+      "Page.getFrameTree",
+      "Runtime.evaluate",
+      "Target.setDiscoverTargets",
+      "Page.getFrameTree",
+      "DOM.scrollIntoViewIfNeeded",
+      "Page.getLayoutMetrics",
+      "DOM.getContentQuads",
+      "DOM.getNodeForLocation",
+      "Input.dispatchMouseEvent",
+      "Input.dispatchMouseEvent",
+      "Runtime.evaluate",
       "Network.disable",
       "Runtime.evaluate",
       "Target.attachToTarget",
@@ -496,7 +542,7 @@
     "exit": 0,
     "name": "popup-click",
     "stderr": "",
-    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nclicked e7 button \"Popup\"\nopened a new tab, now the current tab\npage \"about:blank\" about:blank\n-- 0 lines, 0 chars, all shown\n"
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nclicked e8 button \"Popup\"\nopened a new tab, now the current tab\npage \"about:blank\" about:blank\n-- 0 lines, 0 chars, all shown\n"
   },
   {
     "attached": [
@@ -544,6 +590,6 @@
     "exit": 0,
     "name": "popup-fill",
     "stderr": "",
-    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nfilled e8 textfield \"Popup field\" \"\" -> \"new\"\nopened a new tab, now the current tab\npage \"about:blank\" about:blank\n-- 0 lines, 0 chars, all shown\n"
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nfilled e9 textfield \"Popup field\" \"\" -> \"new\"\nopened a new tab, now the current tab\npage \"about:blank\" about:blank\n-- 0 lines, 0 chars, all shown\n"
   }
 ]

@@ -4,11 +4,12 @@ const PAGE: &str = r#"<label>Field <input value=stored></label>
 <label>Choice <select><option>First</option><option>Second</option></select></label>
 <label>Flag <input type=checkbox></label>
 <button>Button</button>
+<button onclick="history.pushState(null, '', '#moved')">Navigate</button>
 <button onclick="window.open('about:blank')">Popup</button>
 <label>Popup field <input oninput="window.open('about:blank')"></label>"#;
 
 #[test]
-fn adopted_ref_actions_keep_the_direct_trace() {
+fn ref_actions_keep_the_direct_trace() {
     if !live() {
         return;
     }
@@ -55,6 +56,7 @@ fn adopted_ref_actions_keep_the_direct_trace() {
         let field_full = reference("Field", 2);
         let choice = reference("Choice", 0);
         let flag = reference("Flag", 1);
+        let navigate = reference("Navigate", 0);
         proof.replace(snapshot.clone(), "<snapshot>");
         let batch = format!("click {button_at}\njs true\n");
         let workloads: &[(&str, &[&str], &str)] = &[
@@ -69,6 +71,7 @@ fn adopted_ref_actions_keep_the_direct_trace() {
             ("already-checked", &["check", &flag], ""),
             ("focus", &["focus", &field_full], ""),
             ("batch", &["do"], &batch),
+            ("same-document-click", &["click", &navigate], ""),
         ];
         let mut samples = Vec::new();
         for &(workload, args, stdin) in workloads {

@@ -30,18 +30,6 @@ pub(crate) fn run_step(
     deadline: Deadline,
 ) -> Result<StepDone, AppError> {
     let args = step.args();
-    let options = act_options(&step.verb(), last);
-    if let Some((acted, late)) = super::legacy_action::step(session, step, options, deadline)? {
-        let before = acted
-            .effects
-            .as_ref()
-            .map(|effects| effects.url_before.clone());
-        let (mut text, mut data) = step_report(session, acted, last)?;
-        if let (Some(before), Some(late)) = (before, late) {
-            render_late(&mut text, &mut data, &before, late);
-        }
-        return Ok(StepDone { text, data });
-    }
     let acted = match step.verb().as_str() {
         "open" | "goto" => return open_step(session, args, last, deadline),
         "wait" | "expect" => return expect_step(session, step, deadline),
@@ -105,6 +93,7 @@ pub(crate) fn run_step(
             )));
         }
     };
+    let options = act_options(&step.verb(), last);
     let late = if let Some(effects) = &acted.effects
         && options.follow_late_navigation
     {
