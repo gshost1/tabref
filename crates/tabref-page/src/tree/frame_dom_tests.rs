@@ -39,7 +39,7 @@ fn a_dom_too_deep_for_a_nested_reply_is_read_from_one_flat_capture() {
     let sent = sent.lock().unwrap();
     assert_eq!(
         sent[0]["params"],
-        json!({ "computedStyles": ["display", "visibility", "position"] })
+        json!({ "computedStyles": ["display", "visibility", "position", "-webkit-text-security"] })
     );
     assert!(connection.take_events().is_empty());
 }

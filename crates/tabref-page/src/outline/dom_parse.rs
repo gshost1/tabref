@@ -5,13 +5,16 @@ use serde_json::Value;
 use super::capture_strings::Strings;
 use super::dom_node::DomNode;
 use super::dom_tree::DomTree;
+use super::form_state::FormState;
 use super::node_kind::NodeKind;
 use super::node_layout::NodeLayout;
 use super::rare_data::RareData;
+use crate::secret_value::{HIDDEN_VALUE, is_secret_field};
 
 /// The computed styles a capture asks for, in the order its layout reports
 /// them.
-pub(crate) const CAPTURED_STYLES: [&str; 3] = ["display", "visibility", "position"];
+pub(crate) const CAPTURED_STYLES: [&str; 4] =
+    ["display", "visibility", "position", "-webkit-text-security"];
 
 /// Reads a `DOMSnapshot.captureSnapshot` reply into one tree per document.
 /// Names, values and attributes are indexes into the reply's shared string
@@ -70,8 +73,13 @@ fn parse_document(document: &Value, strings: &Strings<'_>, target_id: &str) -> D
                 kind,
                 backend_id: backends.get(index).and_then(Value::as_i64).unwrap_or(0),
                 attrs: read_attributes(attributes.get(index), strings),
-                layout: layouts.get(&index).cloned(),
-                form: rare.form(index),
+                layout: layouts.get(&index).map(|(layout, _)| layout.clone()),
+                form: FormState {
+                    text_security: layouts
+                        .get(&index)
+                        .and_then(|(_, security)| security.clone()),
+                    ..rare.form(index)
+                },
             }
         })
         .collect();
@@ -80,12 +88,34 @@ fn parse_document(document: &Value, strings: &Strings<'_>, target_id: &str) -> D
             built[parent].children.push(index);
         }
     }
+    hide_secret_text(&mut built);
     DomTree {
         target_id: target_id.to_owned(),
         frame_id: strings.text(document.get("frameId")),
         url: strings.text(document.get("documentURL")),
         base_url: strings.text(document.get("baseURL")),
         nodes: built,
+    }
+}
+
+/// Puts [`HIDDEN_VALUE`] in place of the text a secret field holds (the
+/// text of a `<textarea>` whose text is drawn masked) and of text the page
+/// draws masked itself, so no view or search of the tree reads it.
+fn hide_secret_text(nodes: &mut [DomNode]) {
+    for index in 0..nodes.len() {
+        let NodeKind::Text(text) = &nodes[index].kind else {
+            continue;
+        };
+        if text.trim().is_empty() {
+            continue;
+        }
+        let in_secret = nodes[index]
+            .parent
+            .and_then(|parent| nodes.get(parent))
+            .is_some_and(is_secret_field);
+        if in_secret || is_secret_field(&nodes[index]) {
+            nodes[index].kind = NodeKind::Text(HIDDEN_VALUE.to_owned());
+        }
     }
 }
 
@@ -106,7 +136,10 @@ fn read_attributes(pairs: Option<&Value>, strings: &Strings<'_>) -> Vec<(String,
         .collect()
 }
 
-fn read_layouts(layout: &Value, strings: &Strings<'_>) -> HashMap<usize, NodeLayout> {
+fn read_layouts(
+    layout: &Value,
+    strings: &Strings<'_>,
+) -> HashMap<usize, (NodeLayout, Option<String>)> {
     let empty = Vec::new();
     let array = |name: &str| layout.get(name).and_then(Value::as_array).unwrap_or(&empty);
     let (indexes, styles, bounds) = (array("nodeIndex"), array("styles"), array("bounds"));
@@ -133,14 +166,18 @@ fn read_layouts(layout: &Value, strings: &Strings<'_>) -> HashMap<usize, NodeLay
             }
         }
         let visibility = style_at(1);
+        let security = Some(style_at(3)).filter(|security| !security.is_empty());
         layouts.insert(
             node,
-            NodeLayout {
-                display: style_at(0),
-                position: style_at(2),
-                visible: visibility != "hidden" && visibility != "collapse",
-                bounds: rect,
-            },
+            (
+                NodeLayout {
+                    display: style_at(0),
+                    position: style_at(2),
+                    visible: visibility != "hidden" && visibility != "collapse",
+                    bounds: rect,
+                },
+                security,
+            ),
         );
     }
     layouts

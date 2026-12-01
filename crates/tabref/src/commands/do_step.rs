@@ -1,6 +1,6 @@
 use serde_json::json;
 use tabref_core::{AppError, Deadline};
-use tabref_page::{LocateIntent, Word, scroll_into_view};
+use tabref_page::{HIDDEN_VALUE, LocateIntent, Word, scroll_into_view};
 
 use super::act_target::{ActTarget, resolve_target};
 use super::action_report::step_report;
@@ -163,6 +163,53 @@ pub(crate) fn split_value(step: &BatchStep) -> Result<(&[Word], String), AppErro
 }
 
 const SCOPES: &[&str] = &["in", "after", "before", "nth"];
+
+/// The step with the text a `fill` or `type` step writes hidden in its
+/// source, which every result line and error of the batch echoes: `fill
+/// "Password" ••••••••`. The text is hidden whatever the field turns out to
+/// be, since the step can fail before tabref reads the field. A step whose
+/// target and text cannot be told apart keeps only its verb.
+pub(crate) fn with_hidden_text(mut step: BatchStep) -> BatchStep {
+    let verb = step.verb();
+    if !matches!(verb.as_str(), "fill" | "type") {
+        return step;
+    }
+    let aim = split_value(&step).map_or_else(|_| Vec::new(), |(aim, _)| aim.to_vec());
+    let mut shown: Vec<String> = step.words.first().map(echo_word).into_iter().collect();
+    shown.extend(aim.iter().map(echo_word));
+    shown.push(HIDDEN_VALUE.to_owned());
+    step.source = shown.join(" ");
+    step
+}
+
+/// The step's source with the value an element condition waits for
+/// hidden: `expect "Password" is value=••••••••`, for a wait refused on a
+/// secret field.
+pub(crate) fn without_wanted_value(step: &BatchStep) -> String {
+    step.words
+        .iter()
+        .map(|word| {
+            if word
+                .text
+                .get(..6)
+                .is_some_and(|name| name.eq_ignore_ascii_case("value="))
+            {
+                format!("value={HIDDEN_VALUE}")
+            } else {
+                echo_word(word)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn echo_word(word: &Word) -> String {
+    if word.quoted {
+        quote_text(&word.text)
+    } else {
+        word.text.clone()
+    }
+}
 
 fn ends_target(aim: &[Word]) -> bool {
     let Some(last) = aim.last() else {

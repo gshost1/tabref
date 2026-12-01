@@ -1,6 +1,8 @@
 //! The one rule for the field values tabref never prints: what a password
-//! input holds. Every view, receipt, reading, wait and search of a page
+//! field holds. Every view, receipt, reading, wait and search of a page
 //! takes its value through here, so no output path can decide it alone.
+
+use serde_json::Value;
 
 use crate::outline::dom_node::DomNode;
 
@@ -10,27 +12,98 @@ pub const HIDDEN_VALUE: &str = "••••••••";
 
 const SECRET_INPUT_TYPES: &[&str] = &["password"];
 
-/// Whether an `<input>` of this type holds a value tabref must not print.
-pub(crate) fn is_secret_input_type(input_type: &str) -> bool {
-    let input_type = input_type.trim();
-    SECRET_INPUT_TYPES
-        .iter()
-        .any(|secret| input_type.eq_ignore_ascii_case(secret))
+const SECRET_AUTOCOMPLETE: &[&str] = &["current-password", "new-password"];
+
+const MASK_BULLET: char = '\u{2022}';
+
+/// What says an element holds a secret: its `type` when it is an
+/// `<input>`, its `autocomplete` attribute, and its computed
+/// `-webkit-text-security`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct SecretFacts<'a> {
+    pub(crate) input_type: Option<&'a str>,
+    pub(crate) autocomplete: Option<&'a str>,
+    pub(crate) text_security: Option<&'a str>,
 }
 
-/// Whether a captured DOM node is an input whose value tabref must not
-/// print.
+impl SecretFacts<'_> {
+    /// Whether the element's value must not be printed: a password input,
+    /// an input the page marks for a password manager (`autocomplete`
+    /// `current-password` or `new-password`, which a show-password toggle
+    /// keeps), or text the page draws masked (`-webkit-text-security` other
+    /// than `none`).
+    pub(crate) fn is_secret(&self) -> bool {
+        let typed = self.input_type.is_some_and(|kind| {
+            let kind = kind.trim();
+            SECRET_INPUT_TYPES
+                .iter()
+                .any(|secret| kind.eq_ignore_ascii_case(secret))
+        });
+        let completed = self.input_type.is_some()
+            && self.autocomplete.is_some_and(|tokens| {
+                tokens.split_ascii_whitespace().any(|token| {
+                    SECRET_AUTOCOMPLETE
+                        .iter()
+                        .any(|secret| token.eq_ignore_ascii_case(secret))
+                })
+            });
+        let drawn_masked = self.text_security.is_some_and(|style| {
+            let style = style.trim();
+            !style.is_empty() && !style.eq_ignore_ascii_case("none")
+        });
+        typed || completed || drawn_masked
+    }
+}
+
+/// Whether a captured DOM node holds a value tabref must not print.
 pub(crate) fn is_secret_field(node: &DomNode) -> bool {
-    node.tag() == "INPUT" && is_secret_input_type(node.attr("type").unwrap_or("text"))
+    SecretFacts {
+        input_type: (node.tag() == "INPUT").then(|| node.attr("type").unwrap_or("text")),
+        autocomplete: node.attr("autocomplete"),
+        text_security: node.form.text_security.as_deref(),
+    }
+    .is_secret()
 }
 
-/// Whether the `inputType` a page script reported (the element's `type`
-/// when it is an `<input>`) names a secret input.
-pub(crate) fn reported_secret(reply: &serde_json::Value) -> bool {
-    reply
-        .get("inputType")
-        .and_then(serde_json::Value::as_str)
-        .is_some_and(is_secret_input_type)
+/// The in-page function that reports an element's [`SecretFacts`], as
+/// `{ inputType, autocomplete, textSecurity }`. Page scripts embed it in
+/// place of `__SECRET_FACTS__` and return what it gives as `secret`.
+pub(crate) const SECRET_FACTS_JS: &str = r"(el => {
+  if (!el || el.nodeType !== 1) return null;
+  const view = el.ownerDocument && el.ownerDocument.defaultView;
+  const style = view ? view.getComputedStyle(el) : null;
+  const security = style ? (style.getPropertyValue('-webkit-text-security') || style.webkitTextSecurity || null) : null;
+  return {
+    inputType: el.localName === 'input' ? String(el.type) : null,
+    autocomplete: el.getAttribute('autocomplete'),
+    textSecurity: security,
+  };
+})";
+
+/// `script` with the [`SECRET_FACTS_JS`] function in place of
+/// `__SECRET_FACTS__`.
+pub(crate) fn with_secret_facts(script: &str) -> String {
+    script.replace("__SECRET_FACTS__", SECRET_FACTS_JS)
+}
+
+/// Whether the facts a page script reported under `secret` name a secret.
+pub(crate) fn reported_secret(reply: &Value) -> bool {
+    let Some(facts) = reply.get("secret") else {
+        return false;
+    };
+    let text = |name: &str| facts.get(name).and_then(Value::as_str);
+    SecretFacts {
+        input_type: text("inputType"),
+        autocomplete: text("autocomplete"),
+        text_security: text("textSecurity"),
+    }
+    .is_secret()
+}
+
+/// Whether `value` is what the browser shows for a masked field: bullets
+/// only, one per character, as Chrome reports a password's value.
+pub(crate) fn is_browser_masked(value: &str) -> bool {
+    !value.is_empty() && value.chars().all(|c| c == MASK_BULLET)
 }
 
 /// `value` as tabref may print it: [`HIDDEN_VALUE`] when it is secret and

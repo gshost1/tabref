@@ -6,7 +6,7 @@ use tabref_core::{AppError, DeliverySemantics};
 
 use super::app_guard::refuse_in_app;
 use super::do_expand::expand;
-use super::do_step::run_step;
+use super::do_step::{run_step, with_hidden_text, without_wanted_value};
 use super::downloads;
 use super::page_view::current_page_view;
 use super::step_words::split_steps;
@@ -32,7 +32,10 @@ pub(crate) fn run(
         Some(text) if text != "-" => text.to_owned(),
         _ => session.command_stdin()?,
     };
-    let steps = expand(&split_steps(&source)?)?;
+    let steps: Vec<_> = expand(&split_steps(&source)?)?
+        .into_iter()
+        .map(with_hidden_text)
+        .collect();
     if steps.is_empty() {
         return Err(AppError::invalid_args(
             "no steps: pass them as one quoted argument or on stdin (tabref do <<'EOF' ... EOF)",
@@ -65,13 +68,12 @@ pub(crate) fn run(
                     lines: &lines,
                     data: done,
                 };
-                return Err(failed(
-                    session,
-                    error,
-                    (index, steps.len()),
-                    &step.source,
-                    ran,
-                ));
+                let source = if refused_secret_wait(&error) {
+                    without_wanted_value(step)
+                } else {
+                    step.source.clone()
+                };
+                return Err(failed(session, error, (index, steps.len()), &source, ran));
             }
         }
     }
@@ -79,6 +81,15 @@ pub(crate) fn run(
         lines.join("\n"),
         json!({ "steps": done, "count": steps.len() }),
     ))
+}
+
+fn refused_secret_wait(error: &AppError) -> bool {
+    error
+        .details
+        .as_ref()
+        .and_then(|details| details.get("kind"))
+        .and_then(Value::as_str)
+        == Some("secret_value_wait")
 }
 
 struct Ran<'a> {

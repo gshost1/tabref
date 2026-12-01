@@ -1,13 +1,16 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use crate::secret_value::is_secret_input_type;
+use crate::secret_value::SecretFacts;
 
-/// The backend node ids of the inputs whose value tabref must not print,
-/// by their node name and `type` attribute in a `DOMSnapshot.captureSnapshot`.
-/// Names and attributes are indexes into the capture's shared `strings`
-/// table.
+const TEXT_SECURITY_SLOT: usize = 3;
+
+/// The backend node ids of the elements whose value tabref must not print,
+/// by the [`SecretFacts`] a `DOMSnapshot.captureSnapshot` holds: node
+/// name, `type` and `autocomplete` attributes, and the computed
+/// `-webkit-text-security` its layout reports. Names, attributes and
+/// styles are indexes into the capture's shared `strings` table.
 pub(crate) fn collect_secret_fields(capture: &Value) -> HashSet<i64> {
     let empty = Vec::new();
     let strings = capture
@@ -26,37 +29,69 @@ pub(crate) fn collect_secret_fields(capture: &Value) -> HashSet<i64> {
         .and_then(Value::as_array)
         .unwrap_or(&empty);
     let mut secret = HashSet::new();
-    for nodes in documents
-        .iter()
-        .filter_map(|document| document.get("nodes"))
-    {
-        let backends = nodes.get("backendNodeId").and_then(Value::as_array);
-        let names = nodes.get("nodeName").and_then(Value::as_array);
-        let attributes = nodes.get("attributes").and_then(Value::as_array);
-        let (Some(backends), Some(names), Some(attributes)) = (backends, names, attributes) else {
+    for document in documents {
+        let Some(nodes) = document.get("nodes") else {
             continue;
         };
-        for ((backend, name), pairs) in backends.iter().zip(names).zip(attributes) {
-            if !string(name).is_some_and(|name| name.eq_ignore_ascii_case("input")) {
-                continue;
-            }
-            let input_type = pairs.as_array().and_then(|pairs| {
-                pairs
+        let column = |name: &str| nodes.get(name).and_then(Value::as_array).unwrap_or(&empty);
+        let (backends, names, attributes) = (
+            column("backendNodeId"),
+            column("nodeName"),
+            column("attributes"),
+        );
+        let security = text_security(document, &string);
+        for (index, backend) in backends.iter().enumerate() {
+            let attribute = |wanted: &str| {
+                attributes
+                    .get(index)
+                    .and_then(Value::as_array)?
                     .chunks(2)
                     .find(|pair| {
                         pair.first()
                             .and_then(string)
-                            .is_some_and(|key| key.eq_ignore_ascii_case("type"))
+                            .is_some_and(|key| key.eq_ignore_ascii_case(wanted))
                     })
                     .and_then(|pair| pair.get(1))
                     .and_then(string)
-            });
-            if input_type.is_some_and(is_secret_input_type) {
+            };
+            let input = names
+                .get(index)
+                .and_then(string)
+                .is_some_and(|name| name.eq_ignore_ascii_case("input"));
+            let facts = SecretFacts {
+                input_type: input.then(|| attribute("type").unwrap_or("text")),
+                autocomplete: attribute("autocomplete"),
+                text_security: security.get(&index).copied(),
+            };
+            if facts.is_secret() {
                 secret.extend(backend.as_i64());
             }
         }
     }
     secret
+}
+
+fn text_security<'a>(
+    document: &Value,
+    string: &impl Fn(&Value) -> Option<&'a str>,
+) -> HashMap<usize, &'a str> {
+    let column = |name: &str| {
+        document
+            .pointer(&format!("/layout/{name}"))
+            .and_then(Value::as_array)
+    };
+    let (Some(indexes), Some(styles)) = (column("nodeIndex"), column("styles")) else {
+        return HashMap::new();
+    };
+    indexes
+        .iter()
+        .zip(styles)
+        .filter_map(|(index, style)| {
+            let index = usize::try_from(index.as_u64()?).ok()?;
+            let security = string(style.as_array()?.get(TEXT_SECURITY_SLOT)?)?;
+            Some((index, security))
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -165,3 +165,18 @@ fn the_value_of_a_password_input_is_hidden_at_a_fixed_length() {
         Some(crate::HIDDEN_VALUE)
     );
 }
+
+#[test]
+fn a_value_of_bullets_only_is_hidden_without_dom_facts() {
+    let raw = json!([
+        { "nodeId": "1", "role": role("RootWebArea"), "name": text("Page"), "childIds": ["2"], "backendDOMNodeId": 1 },
+        { "nodeId": "2", "role": role("textbox"), "name": text("PIN"),
+          "value": { "type": "string", "value": "••••••••••" }, "backendDOMNodeId": 2 },
+    ]);
+    let roots = build(raw, &HashMap::new());
+    let field = &roots[0].children[0];
+    assert_eq!(
+        field.node.identity.value.as_deref(),
+        Some(crate::HIDDEN_VALUE)
+    );
+}
