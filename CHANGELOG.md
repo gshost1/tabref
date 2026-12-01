@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.2
+
+### Passwords are never printed
+- A password field's value prints as a fixed `"••••••••"` whatever its length, in every view, receipt, `read`, `find`, `wait` detail and `--json` field; an empty field still prints as empty (#166).
+- A field counts as a password when it is `type=password` or its `autocomplete` asks for a current or new password, so a show-password toggle doesn't reveal it (#166).
+- `do` hides the text of `fill` and `type` steps in every echo of the step; the step still types the real text (#166).
+
+### Secrets in page addresses are hidden
+- Printed addresses show `REDACTED` for the values of secret query keys (`token`, `code`, `password`, `api_key`, `session`, signature keys and the like, and keys that end in `token`, `secret`, `signature` or `password`), for `user:pass@` logins, and drop fragments that carry a token or code, such as OAuth `#access_token=` (#214, #217).
+- This covers the page header, `open`, `tabs`, action receipts, `do` steps and echoes, `wait --url`, `find`, dialogs, skipped frames, downloads and navigation errors, in text and `--json`. An untitled page's title, which Chrome sets to its address, is hidden the same way (#214, #217).
+- Only what is printed changes: tabref still navigates, matches `wait --url` and `expect url`, and compares pages with the real address (#214).
+
 ## 0.2.1
 
 ### Your own browser asks less
