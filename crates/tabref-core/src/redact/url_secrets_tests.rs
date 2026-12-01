@@ -51,8 +51,7 @@ fn additional_credential_keys_match_across_spellings() {
 }
 
 #[test]
-#[cfg_attr(debug_assertions, ignore = "release timing bound")]
-fn redacting_a_two_megabyte_query_stays_under_the_release_budget() {
+fn redacting_a_two_megabyte_query_stays_under_the_budget() {
     let pair = "filter[sort]=date&";
     let query = pair.repeat(2_000_000 / pair.len());
     let url = format!("https://a.test/?{query}token=synthetic");
@@ -60,7 +59,50 @@ fn redacting_a_two_megabyte_query_stays_under_the_release_budget() {
     let redacted = redact_url(&url);
     let elapsed = started.elapsed();
     assert_eq!(redacted, format!("https://a.test/?{query}token=REDACTED"));
-    assert!(elapsed < Duration::from_millis(200), "{elapsed:?}");
+    let budget = Duration::from_millis(if cfg!(debug_assertions) { 2_000 } else { 200 });
+    assert!(elapsed < budget, "{elapsed:?} exceeded {budget:?}");
+}
+
+#[test]
+fn compound_and_legacy_credential_keys_are_secret_in_queries_and_fragments() {
+    for key in [
+        "authcode",
+        "auth_code",
+        "privatekey",
+        "sessionkey",
+        "x-api-key",
+        "passwd",
+        "passphrase",
+        "phpsessid",
+    ] {
+        assert_eq!(
+            shown(&format!("https://a.test/?{key}=value")),
+            format!("https://a.test/?{key}=REDACTED")
+        );
+        assert_eq!(
+            shown(&format!("https://a.test/#{key}=value")),
+            "https://a.test/"
+        );
+    }
+}
+
+#[test]
+fn similar_non_secret_keys_stay_raw() {
+    for key in [
+        "passenger",
+        "bypass",
+        "compass",
+        "ticketId",
+        "ticket_id",
+        "service_ticket",
+        "otpauth",
+        "totp",
+    ] {
+        let url = format!("https://a.test/?{key}=value#{key}=value");
+        let redacted = redact_url(&url);
+        assert!(matches!(redacted, std::borrow::Cow::Borrowed(_)), "{key}");
+        assert_eq!(redacted, url);
+    }
 }
 
 #[test]
@@ -249,6 +291,28 @@ fn any_other_fragment_is_kept() {
 }
 
 #[test]
+fn a_secret_fragment_key_can_follow_punctuation_or_another_equals_sign() {
+    for fragment in [
+        "!code=abc",
+        "state:code=abc",
+        "a,code=abc",
+        "a=b|code=x",
+        "a=1 token=abc",
+        "a+code=x",
+        "\"code=x\"",
+        "x==token=y",
+        "=token=x",
+        "a%7Couter%5Bcode%5D%3Dx",
+    ] {
+        assert_eq!(
+            shown(&format!("https://a.test/#{fragment}")),
+            "https://a.test/",
+            "{fragment}"
+        );
+    }
+}
+
+#[test]
 fn userinfo_is_redacted() {
     assert_eq!(
         shown("http://user:pa55@a.test/p?x=1"),
@@ -312,11 +376,25 @@ fn a_title_is_kept_even_when_it_looks_like_a_query() {
 }
 
 #[test]
-fn a_host_prefixed_title_is_kept_unless_its_url_needs_redaction() {
+fn a_host_prefixed_title_needs_an_address_boundary_to_be_redacted() {
     let title = "a.test — Home #1 key=foo";
     assert_eq!(shown_title(title, "https://a.test/"), title);
+    assert_eq!(shown_title(title, "https://a.test/?key=foo"), title);
     assert_eq!(
         shown_title("a.test/?key=foo", "https://a.test/?key=foo"),
         "a.test/?key=REDACTED"
     );
+    assert_eq!(
+        shown_title("a.test/?token=x", "https://a.test/"),
+        "a.test/?token=REDACTED"
+    );
+    assert_eq!(
+        shown_title("https://a.test/old?token=x", "https://a.test/new"),
+        "https://a.test/old?token=REDACTED"
+    );
+    for title in ["a.test/old?view=list", "a.testing — Home #1 key=foo"] {
+        assert!(
+            matches!(shown_title(title, "https://a.test/new"), std::borrow::Cow::Borrowed(value) if value == title)
+        );
+    }
 }
