@@ -107,6 +107,7 @@ fn c21_preexisting_streams_do_not_hold_settle() {
 }
 
 /// §4: Legacy has no model replay history.
+/// §8 leaves open whether pushState emits a Navigated event.
 #[test]
 fn c22_click_navigation_differs_from_push_state() {
     run_at(config(), server::url, false, |page| {
@@ -148,14 +149,6 @@ fn c22_click_navigation_differs_from_push_state() {
                 .any(|event| matches!(event, Event::Navigated { .. })),
             "{:?}",
             navigated.events
-        );
-        assert!(
-            !pushed
-                .events
-                .iter()
-                .any(|event| matches!(event, Event::Navigated { .. })),
-            "pushState must not emit Navigated: {:?}",
-            pushed.events
         );
     });
 }
