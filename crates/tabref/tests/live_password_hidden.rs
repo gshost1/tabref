@@ -146,7 +146,11 @@ fn fill_and_type_receipts_hide_the_password_before_and_after() {
     let refilled = tabref.ok(&["--json", "fill", "Password", "hunter4"]);
     assert_hidden("fill --json", &refilled);
     assert_eq!(refilled.json()["data"]["previous"], HIDDEN);
-    let batch_ok = batch(&tabref, false, "type Password typedsecret7\nfill User bob\n");
+    let batch_ok = batch(
+        &tabref,
+        false,
+        "type Password typedsecret7\nfill User bob\n",
+    );
     assert!(batch_ok.ok, "{}", printed(&batch_ok));
     assert_hidden("do receipts", &batch_ok);
 }
