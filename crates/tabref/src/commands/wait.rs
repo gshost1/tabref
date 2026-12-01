@@ -14,6 +14,7 @@ use super::legacy_engine_call::{BoundRef, on_current_page};
 use super::target_spec::TargetSpec;
 use super::wait_condition::Condition;
 use crate::output::outcome::Outcome;
+use crate::output::url_secrets::redact_url;
 use crate::session::Session;
 use crate::view::find_matches::find_matches;
 
@@ -80,7 +81,7 @@ pub(crate) fn wait_for(
             else {
                 return Err(AppError::internal("Legacy URL wait returned no address"));
             };
-            Ok((reached, Value::Null))
+            Ok((redact_url(&reached).into_owned(), Value::Null))
         }
         Condition::Idle => {
             let page = session.page()?;
@@ -107,15 +108,7 @@ pub(crate) fn wait_for(
                             },
                             deadline,
                         )
-                        .map_err(|mut error| {
-                            if error.kind() == Some("wait_timeout")
-                                && let Some((prefix, suffix)) =
-                                    error.message.split_once(" ms for {ref} to be ")
-                            {
-                                error.message = format!("{prefix} ms for {label} to be {suffix}");
-                            }
-                            error
-                        })
+                        .map_err(|error| relabel_ref_timeout(error, label))
                 })?;
                 let WaitOutcome::Element(waited) = waited else {
                     return Err(AppError::internal("Legacy element wait returned no state"));
@@ -143,6 +136,16 @@ pub(crate) fn wait_for(
             ))
         }
     }
+}
+
+/// Keeps the caller's ref spelling in the 0.2 timeout receipt.
+fn relabel_ref_timeout(mut error: AppError, label: &str) -> AppError {
+    if error.kind() == Some("wait_timeout")
+        && let Some((prefix, suffix)) = error.message.split_once(" ms for {ref} to be ")
+    {
+        error.message = format!("{prefix} ms for {label} to be {suffix}");
+    }
+    error
 }
 
 fn wait_idle(

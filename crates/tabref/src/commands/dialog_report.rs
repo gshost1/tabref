@@ -11,6 +11,7 @@ use tabref_page::{PageInfo, drain_dialogs, mark_other_tab};
 
 use super::action_report::dialog_lines;
 use crate::output::outcome::Outcome;
+use crate::output::url_secrets::{redact_url, shown_title};
 use crate::session::Session;
 
 /// The dialogs the connection answered that no report took yet, each
@@ -30,15 +31,16 @@ pub(crate) fn kept_page(dialogs: &[Value], url: &str, info: &PageInfo) -> Option
     }
     let mut lines: Vec<String> = dialog_lines(dialogs);
     lines.push(format!(
-        "stayed on the page: its beforeunload dialog was dismissed, so {url} was not opened"
+        "stayed on the page: its beforeunload dialog was dismissed, so {} was not opened",
+        redact_url(url)
     ));
     Some(Outcome::new(
         lines.join("\n"),
         json!({
             "navigated": false,
             "kept_page": true,
-            "url": info.url,
-            "title": info.title,
+            "url": redact_url(&info.url),
+            "title": shown_title(&info.title, &info.url),
             "load_finished": true,
             "dialogs": dialogs,
         }),

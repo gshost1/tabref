@@ -10,6 +10,11 @@
 
 ## 1. Popup handoff: ref click and fill
 
+**Popup-only parity was demonstrated in W1d for adopted sessions without a download directory.** The
+actual 0.2 CLI adapter, unlike the raw driver below, matches the ordered trace,
+attachment counts, and receipts for click and fill in both daemon modes.
+The actions are direct again because they can also navigate the opener; see section 4.
+
 Page HTML (loaded as one line):
 
 ```html
@@ -261,6 +266,10 @@ Page.setLifecycleEventsEnabled
 
 ## 2. Scroll into view: delivery status and hint
 
+**Resolved in W1d for adopted main-target refs.** The CLI renders the legacy
+error and hint for a node without a rendered box; both daemon modes match
+the direct receipt and CDP trace.
+
 Same page HTML as section 1, with this replacement for the anchor (no popup handler):
 
 ```html
@@ -338,6 +347,16 @@ Runtime.releaseObject
 ```
 
 ## 3. Scroll until: cap versus end of scroll
+
+**Cap receipt resolved by E1h; CLI routing remains direct.** On a normal
+element-container run, the experimental adapter printed the same receipt
+but omitted one `Page.getFrameTree → DOM.resolveNode →
+Runtime.callFunctionOn → Runtime.releaseObject` group before
+`Network.disable`. The same difference occurred for `--to-end`.
+In the removed-anchor cap probe the candidate instead added
+`Runtime.callFunctionOn → Runtime.releaseObject → Page.getFrameTree →
+DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject` before
+`Network.disable`, with the same receipt.
 
 Use the page HTML in section 1 unchanged (no popup handler). Before each side, reinsert the anchor if the previous run removed it, reset `box.scrollTop` to 0, and install the following override via `tabref --cdp "$WS" js`:
 
@@ -511,3 +530,110 @@ Runtime.callFunctionOn
 Runtime.releaseObject
 Network.disable
 ```
+
+## 4. Watched actions: duplicate navigation lookup
+
+**Engine ask:** expose a public option to suppress engine navigation event
+reporting *and the CDP read used only to build that event*. Preserve
+`LegacyReport.settle`, `page`, `new_tab`, and `late` (including the page
+read used for a followed late navigation). The 0.2 surface renders navigation
+from these receipt fields and does not consume `ActionOutcome.events`.
+Ignoring the navigation event already prevents a duplicate line, but cannot
+undo the extra browser call made before the outcome is returned.
+
+Repro: use the page HTML and reset procedure in section 1. Instead of opening
+a popup, the capturing handler removes itself and calls
+`history.pushState(null, '', '#moved')`. The event/selector pairs are
+click/button, dblclick/button, mousemove/button, keydown/input, input/input
+(type and fill), change/select, change/input[type=checkbox], and focus/input.
+Use `--cdp "$WS" --timeout 5000`, a fresh no-daemon connection, and the same
+snapshot for both commands. Left: direct 0.2 build from `25a02fb4`. Right:
+`a3f2be6` CLI with the W1d adapter and the untouched base engine. Run
+`click e6`, `double-click e6`, `hover e6`, `press Enter e1`,
+`type e1 new`, `fill e1 new`, `select e2 Second`, `check e5`,
+and `focus e1` with the respective handler.
+
+In every pair, both exit **0** and produce empty stderr. Stdout is byte-identical:
+the shared proxy-owner warning, then the command-specific line below, then
+`-> <page-url>#moved` (where `<page-url>` is section 1's data URL), each with a
+newline. Both traces have one explicit attach and no explicit detach. From the
+engine code, the extra lookup feeds one internal `Event::Navigated`
+(the event URL has its fragment stripped by `redact_url`); the direct path
+does not produce that engine event. The event is not printed by the candidate
+CLI. The browser transition and method lists, not the internal event payload,
+were measured in this probe. Non-final batch click, double-click and press
+with the same handler also reproduced the one-lookup delta without a receipt
+delta. The same-document case does not require late follow, so limiting the
+fallback to non-final batch steps would leave a regression in single commands.
+
+### `click`
+
+`clicked e6 button "Button"`
+
+Direct: Target.getTargets → Target.attachToTarget → Runtime.runIfWaitingForDebugger → Page.enable → Page.setLifecycleEventsEnabled → Page.getFrameTree → Accessibility.getPartialAXTree → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Browser.setDownloadBehavior → Network.enable → Page.getFrameTree → Runtime.evaluate → Target.setDiscoverTargets → Page.getFrameTree → DOM.scrollIntoViewIfNeeded → Page.getLayoutMetrics → DOM.getContentQuads → DOM.getNodeForLocation → Input.dispatchMouseEvent → Input.dispatchMouseEvent → Runtime.evaluate → Runtime.evaluate → Runtime.evaluate → Network.disable → Runtime.evaluate → Target.setAutoAttach → Page.getFrameTree → DOMSnapshot.captureSnapshot → Accessibility.getFullAXTree → Target.setAutoAttach → Target.getTargetInfo
+
+Engine-backed CLI: same list with `Target.getTargetInfo` inserted after call 28 (`Runtime.evaluate`) and before call 29 (`Target.setAutoAttach`).
+
+### `double-click`
+
+`double-clicked e6 button "Button"`
+
+Direct: Target.getTargets → Target.attachToTarget → Runtime.runIfWaitingForDebugger → Page.enable → Page.setLifecycleEventsEnabled → Page.getFrameTree → Accessibility.getPartialAXTree → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Browser.setDownloadBehavior → Network.enable → Page.getFrameTree → Runtime.evaluate → Target.setDiscoverTargets → Page.getFrameTree → DOM.scrollIntoViewIfNeeded → Page.getLayoutMetrics → DOM.getContentQuads → DOM.getNodeForLocation → Input.dispatchMouseEvent → Input.dispatchMouseEvent → Input.dispatchMouseEvent → Input.dispatchMouseEvent → Runtime.evaluate → Runtime.evaluate → Runtime.evaluate → Network.disable → Runtime.evaluate → Target.setAutoAttach → Page.getFrameTree → DOMSnapshot.captureSnapshot → Accessibility.getFullAXTree → Target.setAutoAttach → Target.getTargetInfo
+
+Engine-backed CLI: same list with `Target.getTargetInfo` inserted after call 30 (`Runtime.evaluate`) and before call 31 (`Target.setAutoAttach`).
+
+### `hover`
+
+`hovered e6 button "Button"`
+
+Direct: Target.getTargets → Target.attachToTarget → Runtime.runIfWaitingForDebugger → Page.enable → Page.setLifecycleEventsEnabled → Page.getFrameTree → Accessibility.getPartialAXTree → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Browser.setDownloadBehavior → Network.enable → Page.getFrameTree → Runtime.evaluate → Target.setDiscoverTargets → Page.getFrameTree → DOM.scrollIntoViewIfNeeded → Page.getLayoutMetrics → DOM.getContentQuads → DOM.getNodeForLocation → Input.dispatchMouseEvent → Runtime.evaluate → Runtime.evaluate → Runtime.evaluate → Network.disable → Runtime.evaluate → Target.setAutoAttach → Page.getFrameTree → DOMSnapshot.captureSnapshot → Accessibility.getFullAXTree → Target.setAutoAttach → Target.getTargetInfo
+
+Engine-backed CLI: same list with `Target.getTargetInfo` inserted after call 27 (`Runtime.evaluate`) and before call 28 (`Target.setAutoAttach`).
+
+### `press`
+
+`pressed Enter in e1 textfield "Field"`
+
+Direct: Target.getTargets → Target.attachToTarget → Runtime.runIfWaitingForDebugger → Page.enable → Page.setLifecycleEventsEnabled → Page.getFrameTree → Accessibility.getPartialAXTree → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Page.getFrameTree → DOM.focus → Browser.setDownloadBehavior → Network.enable → Page.getFrameTree → Runtime.evaluate → Target.setDiscoverTargets → Input.dispatchKeyEvent → Input.dispatchKeyEvent → Input.dispatchKeyEvent → Runtime.evaluate → Runtime.evaluate → Runtime.evaluate → Network.disable → Runtime.evaluate → Target.setAutoAttach → Page.getFrameTree → DOMSnapshot.captureSnapshot → Accessibility.getFullAXTree → Target.setAutoAttach → Target.getTargetInfo
+
+Engine-backed CLI: same list with `Target.getTargetInfo` inserted after call 26 (`Runtime.evaluate`) and before call 27 (`Target.setAutoAttach`).
+
+### `type`
+
+`typed e1 textfield "Field" "stored" -> "storednew"`
+
+Direct: Target.getTargets → Target.attachToTarget → Runtime.runIfWaitingForDebugger → Page.enable → Page.setLifecycleEventsEnabled → Page.getFrameTree → Accessibility.getPartialAXTree → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Browser.setDownloadBehavior → Network.enable → Page.getFrameTree → Runtime.evaluate → Target.setDiscoverTargets → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Input.insertText → Runtime.callFunctionOn → Runtime.releaseObject → Runtime.evaluate → Runtime.evaluate → Runtime.evaluate → Network.disable → Runtime.evaluate → Target.setAutoAttach → Page.getFrameTree → DOMSnapshot.captureSnapshot → Accessibility.getFullAXTree → Target.setAutoAttach → Target.getTargetInfo
+
+Engine-backed CLI: same list with `Target.getTargetInfo` inserted after call 27 (`Runtime.evaluate`) and before call 28 (`Target.setAutoAttach`).
+
+### `fill`
+
+`filled e1 textfield "Field" "stored" -> "new"`
+
+Direct: Target.getTargets → Target.attachToTarget → Runtime.runIfWaitingForDebugger → Page.enable → Page.setLifecycleEventsEnabled → Page.getFrameTree → Accessibility.getPartialAXTree → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Browser.setDownloadBehavior → Network.enable → Page.getFrameTree → Runtime.evaluate → Target.setDiscoverTargets → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Input.insertText → Runtime.callFunctionOn → Runtime.releaseObject → Runtime.evaluate → Runtime.evaluate → Runtime.evaluate → Network.disable → Runtime.evaluate → Target.setAutoAttach → Page.getFrameTree → DOMSnapshot.captureSnapshot → Accessibility.getFullAXTree → Target.setAutoAttach → Target.getTargetInfo
+
+Engine-backed CLI: same list with `Target.getTargetInfo` inserted after call 27 (`Runtime.evaluate`) and before call 28 (`Target.setAutoAttach`).
+
+### `select`
+
+`selected e2 combobox "Choice" "First" -> "Second"`
+
+Direct: Target.getTargets → Target.attachToTarget → Runtime.runIfWaitingForDebugger → Page.enable → Page.setLifecycleEventsEnabled → Page.getFrameTree → Accessibility.getPartialAXTree → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Browser.setDownloadBehavior → Network.enable → Page.getFrameTree → Runtime.evaluate → Target.setDiscoverTargets → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Runtime.evaluate → Runtime.evaluate → Runtime.evaluate → Network.disable → Runtime.evaluate → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Target.setAutoAttach → Page.getFrameTree → DOMSnapshot.captureSnapshot → Accessibility.getFullAXTree → Target.setAutoAttach → Target.getTargetInfo
+
+Engine-backed CLI: same list with `Target.getTargetInfo` inserted after call 29 (`Runtime.evaluate`) and before call 30 (`Page.getFrameTree`).
+
+### `check`
+
+`checked e5 checkbox "Flag"`
+
+Direct: Target.getTargets → Target.attachToTarget → Runtime.runIfWaitingForDebugger → Page.enable → Page.setLifecycleEventsEnabled → Page.getFrameTree → Accessibility.getPartialAXTree → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Browser.setDownloadBehavior → Network.enable → Page.getFrameTree → Runtime.evaluate → Target.setDiscoverTargets → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → DOM.scrollIntoViewIfNeeded → Page.getLayoutMetrics → DOM.getContentQuads → DOM.getNodeForLocation → Input.dispatchMouseEvent → Input.dispatchMouseEvent → Runtime.callFunctionOn → Runtime.releaseObject → Runtime.evaluate → Runtime.evaluate → Runtime.evaluate → Network.disable → Runtime.evaluate → Target.setAutoAttach → Page.getFrameTree → DOMSnapshot.captureSnapshot → Accessibility.getFullAXTree → Target.setAutoAttach → Target.getTargetInfo
+
+Engine-backed CLI: same list with `Target.getTargetInfo` inserted after call 36 (`Runtime.evaluate`) and before call 37 (`Target.setAutoAttach`).
+
+### `focus`
+
+`focused e1 textfield "Field"`
+
+Direct: Target.getTargets → Target.attachToTarget → Runtime.runIfWaitingForDebugger → Page.enable → Page.setLifecycleEventsEnabled → Page.getFrameTree → Accessibility.getPartialAXTree → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Page.getFrameTree → DOM.describeNode → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Runtime.evaluate → Browser.setDownloadBehavior → Network.enable → Page.getFrameTree → Runtime.evaluate → Target.setDiscoverTargets → Page.getFrameTree → DOM.focus → Runtime.releaseObjectGroup → Runtime.evaluate → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Runtime.releaseObject → Runtime.evaluate → Runtime.evaluate → Runtime.evaluate → Network.disable → Runtime.evaluate → Page.getFrameTree → DOM.resolveNode → Runtime.callFunctionOn → Runtime.releaseObject → Runtime.releaseObjectGroup → Target.setAutoAttach → Page.getFrameTree → DOMSnapshot.captureSnapshot → Accessibility.getFullAXTree → Target.setAutoAttach → Target.getTargetInfo
+
+Engine-backed CLI: same list with `Target.getTargetInfo` inserted after call 41 (`Runtime.evaluate`) and before call 42 (`Page.getFrameTree`).

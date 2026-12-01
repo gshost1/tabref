@@ -1,5 +1,6 @@
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{ExitStatus, Output};
 
 use serde_json::{Value, json};
 
@@ -46,10 +47,15 @@ impl Proof {
                     text = text.replace(line, "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it");
                 }
             }
-            if let Ok(json) = serde_json::from_str::<Value>(&text)
-                && let Some(warnings) = json["data"]["warnings"].as_array()
-            {
-                for warning in warnings {
+            if let Ok(json) = serde_json::from_str::<Value>(&text) {
+                for warning in [
+                    &json["data"]["warnings"],
+                    &json["error"]["details"]["warnings"],
+                ]
+                .into_iter()
+                .filter_map(Value::as_array)
+                .flatten()
+                {
                     if warning.as_str().is_some_and(|warning| {
                         warning.starts_with("port ")
                             && warning.ends_with("not by a Chrome of this user; tabref attached only because --cdp names it")
@@ -61,17 +67,27 @@ impl Proof {
                     }
                 }
             }
+            if let Ok(json) = serde_json::from_str::<Value>(&text)
+                && json["command"] == "wait"
+                && let Some(elapsed) = json["data"]["elapsed_ms"].as_u64()
+            {
+                text = text.replacen(
+                    &format!(r#""elapsed_ms":{elapsed},"#),
+                    r#""elapsed_ms":"<elapsed>","#,
+                    1,
+                );
+            }
             if let Some((prefix, rest)) = text.split_once("ok after ")
                 && let Some((elapsed, suffix)) = rest.split_once(" ms waiting for ")
-                && !elapsed.is_empty()
-                && elapsed.bytes().all(|b| b.is_ascii_digit())
+                && elapsed.parse::<u64>().is_ok()
             {
                 text = format!("{prefix}ok after <elapsed> ms waiting for {suffix}");
             }
-            if let Some((prefix, rest)) = text.split_once("error TIMEOUT (wait_timeout): waited ")
+            if name == "short-value-timeout"
+                && let Some((prefix, rest)) =
+                    text.split_once("error TIMEOUT (wait_timeout): waited ")
                 && let Some((elapsed, suffix)) = rest.split_once(" ms for ")
-                && !elapsed.is_empty()
-                && elapsed.bytes().all(|b| b.is_ascii_digit())
+                && elapsed.parse::<u64>().is_ok()
             {
                 text = format!(
                     "{prefix}error TIMEOUT (wait_timeout): waited <elapsed> ms for {suffix}"
@@ -168,4 +184,29 @@ fn collapse_hidden_polls(sample: &mut Value) {
         .count();
     assert!(count > 1, "expected actionability polling");
     methods.drain(start + 1..start + count);
+}
+
+#[test]
+fn immediate_wait_receipts_normalize_zero_elapsed() {
+    let proof = Proof::new("wait", 0, Path::new("/scratch"), 1);
+    for (raw, normalized) in [
+        (
+            "ok after 0 ms waiting for the address to contain \"/ready\"\n",
+            "ok after <elapsed> ms waiting for the address to contain \"/ready\"\n",
+        ),
+        (
+            r#"{"command":"wait","data":{"elapsed_ms":0,"now":"visible"}}"#,
+            r#"{"command":"wait","data":{"elapsed_ms":"<elapsed>","now":"visible"}}"#,
+        ),
+    ] {
+        let output = Output {
+            status: ExitStatus::from_raw(0),
+            stdout: raw.as_bytes().to_vec(),
+            stderr: Vec::new(),
+        };
+        assert_eq!(
+            proof.sample("wait", &output, &[], [0, 0])["stdout"],
+            normalized
+        );
+    }
 }
