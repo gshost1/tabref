@@ -1,6 +1,6 @@
 # Output format 0.2 (`--format 0.2`)
 
-Status: DRAFT 1 (2026-11-30). Owner: the tabref 0.3 surface lead. Source of truth for the types:
+Status: DRAFT 2 (2026-12-01). Owner: the tabref 0.3 surface lead. Source of truth for the types:
 `spec/engine-contract-0.3.md` (contract v2), §2 and §10.3.
 
 `--format 0.2` keeps tabref 0.2.1's text and `--json` output for tools and training data built on it. It exists
@@ -19,6 +19,12 @@ binary prints for the same command on the same page, after only these normalizat
 The goldens under `crates/tabref/tests/golden/0.2.1/` are captured by running the v0.2.1 binary on
 `bench/golden/script-0.2.txt` (gates lead; never blessed from new code). Where this file and a golden differ, the
 golden wins and this file is fixed.
+
+**One deliberate difference (security fix, #166):** a password or other secret field's value prints as
+`"••••••••"` (`""` when empty) everywhere 0.2.1 printed the value: `snap`, action receipts, `read`, wait details,
+`find` and `--json`. 0.2.1 printed it in plain text. The masking point is `tabref_page::secret_value` (the 0.3
+format uses the same string). Goldens whose fixture has a secret field take those lines from the fixed build, not
+from v0.2.1; every other line still comes from v0.2.1.
 
 ## 2. Engines
 
