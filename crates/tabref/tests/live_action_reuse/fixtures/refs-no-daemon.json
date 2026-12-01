@@ -17,7 +17,8 @@
       "Runtime.callFunctionOn",
       "Runtime.releaseObject",
       "Target.getTargetInfo",
-      "DOMSnapshot.captureSnapshot"
+      "DOMSnapshot.captureSnapshot",
+      "Page.getFrameTree"
     ],
     "exit": 0,
     "name": "short-field",
@@ -41,7 +42,8 @@
       "Runtime.callFunctionOn",
       "Runtime.releaseObject",
       "Target.getTargetInfo",
-      "DOMSnapshot.captureSnapshot"
+      "DOMSnapshot.captureSnapshot",
+      "Page.getFrameTree"
     ],
     "exit": 0,
     "name": "frame-field",
