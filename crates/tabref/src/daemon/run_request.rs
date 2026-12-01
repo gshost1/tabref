@@ -47,7 +47,7 @@ pub(crate) fn run_request(
         Command::Connect {
             user_chrome: true, ..
         } => commands::connect::report(&mut session),
-        _ => commands::dispatch_cli(&mut session, &cli, caller),
+        _ => commands::dispatch_cli(&mut session, &cli, Some(request_caller(caller))),
     };
     if !reads {
         state.captures.clear();
@@ -56,4 +56,22 @@ pub(crate) fn run_request(
     state.checkin(session);
     drop(turn);
     outcome
+}
+
+fn request_caller(caller: Option<CallerId>) -> CallerId {
+    caller.unwrap_or_else(|| CallerId::resolved(None))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn daemon_keeps_client_caller_or_uses_local_for_missing_caller() {
+        assert_eq!(request_caller(None), CallerId("local".into()));
+        assert_eq!(
+            request_caller(Some(CallerId("client".into()))),
+            CallerId("client".into())
+        );
+    }
 }
