@@ -85,6 +85,16 @@ fn help_matches_the_02_base() {
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
     assert_eq!(output.stdout, expected.as_bytes());
+    for args in [["open", "-h"], ["open", "--help"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_tabref"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let help = String::from_utf8(output.stdout).unwrap();
+        assert!(!help.contains("--format"));
+        assert!(help.find("--dialog").unwrap() < help.find("--download-dir").unwrap());
+    }
     for (args, usage) in [
         (&["--forma"][..], "Usage: tabref [OPTIONS] <COMMAND>"),
         (

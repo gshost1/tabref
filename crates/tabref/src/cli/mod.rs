@@ -48,16 +48,6 @@ pub(crate) struct Globals {
     /// Print the JSON envelope {version, ok, command, data|error}
     #[arg(long, global = true)]
     pub(crate) json: bool,
-    /// Output format
-    #[arg(
-        long,
-        global = true,
-        value_name = "FORMAT",
-        default_value = "0.2",
-        hide = true,
-        allow_hyphen_values = true
-    )]
-    pub(crate) format: OutputFormat,
     /// Deadline for the whole command, in milliseconds (default 10000, and
     /// 120000 for a `do` batch)
     #[arg(long, global = true, value_name = "MS")]
@@ -71,6 +61,16 @@ pub(crate) struct Globals {
     /// answered in the browser
     #[arg(long, global = true, value_name = "ANSWER", value_parser = dialog_choice)]
     pub(crate) dialog: Option<DialogChoice>,
+    /// Output format
+    #[arg(
+        long,
+        global = true,
+        value_name = "FORMAT",
+        default_value = "0.2",
+        hide = true,
+        allow_hyphen_values = true
+    )]
+    pub(crate) format: OutputFormat,
 }
 
 #[derive(Debug, Clone, Copy, Default, clap::ValueEnum)]
