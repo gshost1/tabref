@@ -8,7 +8,7 @@ use crate::commands::tabs::short_id;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
 use crate::view::node_line::quote_text;
-use crate::view::v03::{ViewOptions, redact_title};
+use crate::view::v03::{ViewOptions, is_untitled, redact_title};
 
 use super::engine_call::with_engine;
 use super::report::success;
@@ -140,10 +140,14 @@ fn listing(tabs: &[TabInfo], current: Option<&str>) -> (String, serde_json::Valu
         let mark = if active { '*' } else { ' ' };
         let url = redact_url(&tab.url);
         let title = redact_title(&tab.title, &tab.url);
+        let shown_title = if is_untitled(&tab.title, &tab.url) {
+            "(untitled)".to_owned()
+        } else {
+            quote_text(&title)
+        };
         lines.push(format!(
-            "{mark}[{}] {} {url} id={}",
+            "{mark}[{}] {shown_title} {url} id={}",
             tab.index,
-            quote_text(&title),
             short_id(&tab.id)
         ));
         values.push(json!({

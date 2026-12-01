@@ -4,19 +4,30 @@ use super::{body::quantity, tokens::quote_label};
 
 pub(super) const FIND_HINT: &str = "tabref see --find <text>";
 
+pub(crate) fn is_untitled(title: &str, url: &str) -> bool {
+    title.is_empty() || url_title(title, url).is_some()
+}
+
 pub(crate) fn redact_title(title: &str, url: &str) -> String {
+    match url_title(title, url) {
+        Some((original, true)) => percent_decoded(&redact_url(original)),
+        Some((original, false)) => redact_url(original),
+        None => title.to_owned(),
+    }
+}
+
+fn url_title<'a>(title: &str, url: &'a str) -> Option<(&'a str, bool)> {
     let short_url = url.split_once("://").map_or(url, |(_, rest)| rest);
-    if title == url || title == short_url {
-        return redact_url(title);
-    }
-    if url.contains('%') {
-        let decoded = percent_decoded(url);
-        if title == decoded || title == percent_decoded(short_url) {
-            let original = if title == decoded { url } else { short_url };
-            return percent_decoded(&redact_url(original));
-        }
-    }
-    title.to_owned()
+    [url, short_url]
+        .into_iter()
+        .find(|&original| title == original)
+        .map(|original| (original, false))
+        .or_else(|| {
+            [url, short_url]
+                .into_iter()
+                .find(|&original| original.contains('%') && title == percent_decoded(original))
+                .map(|original| (original, true))
+        })
 }
 
 fn percent_decoded(url: &str) -> String {
@@ -38,11 +49,10 @@ fn percent_decoded(url: &str) -> String {
 }
 
 pub(super) fn header(model: &PageModel) -> String {
-    let title = quote_label(&redact_title(&model.title, &model.url)).text;
-    let title = if title == "\"\"" {
+    let title = if is_untitled(&model.title, &model.url) {
         "(untitled)".to_owned()
     } else {
-        title
+        quote_label(&model.title).text
     };
     format!("page {title} {}", redact_url(&model.url))
         .trim_end()
@@ -110,7 +120,22 @@ pub(super) fn size(lines: usize, chars: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::redact_title;
+    use super::{is_untitled, redact_title};
+
+    #[test]
+    fn empty_and_url_fallback_titles_are_untitled() {
+        let url = "https://example.test/?token=se%20cret%E2%9C%93";
+        for title in [
+            "",
+            url,
+            "example.test/?token=se%20cret%E2%9C%93",
+            "https://example.test/?token=se cret✓",
+            "example.test/?token=se cret✓",
+        ] {
+            assert!(is_untitled(title, url), "{title}");
+        }
+        assert!(!is_untitled("Help for https://example.test/", url));
+    }
 
     #[test]
     fn masks_raw_and_decoded_url_fallback_titles() {

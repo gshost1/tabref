@@ -1,5 +1,45 @@
 use super::{harness, live, serve};
 
+pub(super) fn assert_retired_ref(reply: &serde_json::Value) {
+    let code = reply["error"]["code"].as_str().unwrap();
+    assert!(matches!(code, "stale_ref" | "cdp_node_gone"), "{reply}");
+    let message = reply["error"]["message"].as_str().unwrap();
+    assert!(
+        reply["text"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("error {code}: {message}")),
+        "{reply}"
+    );
+}
+
+pub(super) fn assert_delta_or_view(reply: &serde_json::Value) -> bool {
+    let mut lines = reply["text"].as_str().unwrap().lines();
+    assert!(lines.next().unwrap().starts_with("error "), "{reply}");
+    let effect = lines
+        .find(|line| !line.starts_with("hint: ") && !line.starts_with("notes: "))
+        .unwrap_or_default();
+    if matches!(
+        effect,
+        "page changed: full view" | "first look: full view" | "too many changes: full view"
+    ) {
+        assert!(
+            lines.next().is_some_and(|line| line.starts_with("page ")),
+            "{reply}"
+        );
+        return true;
+    }
+    assert!(
+        effect == "no visible page change"
+            || effect.starts_with("no visible page change; not checked: ")
+            || ["+ ", "- ", "~ ", "opened ", "closed "]
+                .iter()
+                .any(|prefix| effect.starts_with(prefix)),
+        "{reply}"
+    );
+    false
+}
+
 #[test]
 fn see_prefers_exact_block_labels_then_heading_sections() {
     if !live() {
@@ -226,11 +266,28 @@ fn url_fallback_titles_are_redacted_in_view_and_tab_replies() {
     };
     let base = format!("http://127.0.0.1:{port}");
     run(&["open", &base]);
-    let url = format!("{base}/untitled?token=secret123");
-    let opened = run(&["open", "--new-tab", &url]);
+    let url = format!("{base}/untitled?token=REDACTED");
+    let opened = run(&[
+        "open",
+        "--new-tab",
+        &format!("{base}/untitled?token=secret123"),
+    ]);
     let seen = run(&["see"]);
     let tabs = run(&["tabs"]);
-    for (reply, prefix) in [(&opened, "-> new tab 1"), (&seen, "page "), (&tabs, "*[1]")] {
+    let tab_id = tabs["data"]["tabs"][1]["id"].as_str().unwrap();
+    for (reply, prefix, expected) in [
+        (
+            &opened,
+            "-> new tab 1",
+            "-> new tab 1 (untitled), now the current tab".to_owned(),
+        ),
+        (&seen, "page ", format!("page (untitled) {url}")),
+        (
+            &tabs,
+            "*[1]",
+            format!("*[1] (untitled) {url} id={}", &tab_id[..8]),
+        ),
+    ] {
         assert!(!reply.to_string().contains("secret123"), "{reply}");
         let line = reply["text"]
             .as_str()
@@ -238,7 +295,7 @@ fn url_fallback_titles_are_redacted_in_view_and_tab_replies() {
             .lines()
             .find(|line| line.starts_with(prefix))
             .unwrap();
-        let title = line.split('"').nth(1).unwrap();
-        assert!(title.ends_with("/untitled?token=REDACTED"), "{line}");
+        assert_eq!(line, expected);
+        println!("{line}");
     }
 }
