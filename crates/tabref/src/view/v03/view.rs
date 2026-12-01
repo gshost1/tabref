@@ -5,10 +5,10 @@ use tabref_core::contract::{BlockKind, NodeId, PageModel};
 
 use super::RefBook;
 use super::body::{Layout, Node, find, main_block, quantity};
+use super::escaped::Escaped;
 use super::lines::{Line, Output, WindowKind};
 use super::metadata::{FIND_HINT, frames_line, header, size, truncation_line};
 use super::ref_book::Numbering;
-use super::tokens::quote;
 
 const VIEW_BUDGET: usize = 12_000;
 const ALL_BUDGET: usize = 80_000;
@@ -88,7 +88,11 @@ fn render(
     } else {
         "tabref see --all"
     };
-    let body = fit(&layout.lines, &mut numbers, &model.url, budget, budget_hint);
+    let site = RenderSite {
+        url: &model.url,
+        full: opts.full,
+    };
+    let body = fit(&layout.lines, &mut numbers, &site, budget, budget_hint);
     numbers.finish();
     let mut output = vec![header(model)];
     let mut printed = Vec::new();
@@ -161,10 +165,15 @@ pub(super) struct Fitted {
     paragraph_cut: usize,
 }
 
+pub(super) struct RenderSite<'a> {
+    pub(super) url: &'a str,
+    pub(super) full: bool,
+}
+
 pub(super) fn fit(
     lines: &[Line<'_>],
     numbers: &mut Numbering<'_>,
-    url: &str,
+    site: &RenderSite<'_>,
     budget: usize,
     budget_hint: &str,
 ) -> Fitted {
@@ -173,11 +182,11 @@ pub(super) fn fit(
     let mut reserve = 0;
     let mut last_ref = None;
     for (index, line) in lines.iter().enumerate() {
-        render_line(line, numbers, url, last_ref, |output, _| {
+        render_line(line, numbers, site, last_ref, |output, _| {
             if let Some(reference) = output.last_ref() {
                 last_ref = Some((index, reference));
             }
-            let cost = output.cost();
+            let cost = output.budget_cost();
             size += cost;
             if line.keep {
                 reserve += cost;
@@ -194,8 +203,8 @@ pub(super) fn fit(
     let mut cut_at = None;
     for (index, line) in lines.iter().enumerate() {
         let mut complete = true;
-        render_line(line, numbers, url, last_ref, |mut output, before| {
-            let cost = output.cost();
+        render_line(line, numbers, site, last_ref, |mut output, before| {
+            let cost = output.budget_cost();
             if cost > budget {
                 output.clip(budget - 1, before);
                 fitted.clipped += 1;
@@ -212,7 +221,7 @@ pub(super) fn fit(
             if line.keep {
                 reserve = reserve.saturating_sub(cost);
             }
-            spent += output.cost();
+            spent += output.budget_cost();
             if let Some(reference) = output.last_ref() {
                 last_ref = Some((index, reference));
             }
@@ -253,19 +262,20 @@ pub(super) fn fit(
 fn render_line(
     line: &Line<'_>,
     numbers: &mut Numbering<'_>,
-    url: &str,
+    site: &RenderSite<'_>,
     last_ref: Option<(usize, u32)>,
     mut emit: impl FnMut(Output, u32) -> u32,
 ) {
     let Some(unloaded) = &line.unloaded else {
-        line.render(numbers, url, emit);
+        line.render(numbers, site.url, site.full, emit);
         return;
     };
     let noun = unloaded.kind.noun();
     let plural = if unloaded.count == 1 { "" } else { "s" };
-    let mut text = format!("… {} more {noun}{plural} below", unloaded.count);
+    let mut text = Escaped::from(format!("… {} more {noun}{plural} below", unloaded.count));
     if let Some(label) = &unloaded.label {
-        text.push_str(&format!(": tabref do scroll down in {}", quote(label)));
+        text.push_str(": tabref do scroll down in ");
+        text.push_quoted(label, false);
     } else if let Some((index, reference)) = last_ref
         && index >= unloaded.start
     {

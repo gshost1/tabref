@@ -2,8 +2,9 @@ use tabref_core::contract::{Block, BlockKind, Control, Item, NodeId};
 use tabref_page::{cut_chars, squash};
 
 use super::ViewOptions;
+use super::escaped::Escaped;
 use super::lines::{Line, Part, Title};
-use super::tokens::{escape_brackets, has_token, quote_label};
+use super::tokens::{has_token, quote_label};
 
 const PROSE_MAX: usize = 700;
 const PRE_LINES: usize = 40;
@@ -36,7 +37,7 @@ impl<'a> Layout<'a> {
             BlockKind::Heading(level) => {
                 let mut parts = inline_parts(block);
                 if parts.is_empty() {
-                    let Some(label) = block.label.as_deref().map(plain).filter(|s| !s.is_empty())
+                    let Some(label) = block.label.as_deref().map(squash).filter(|s| !s.is_empty())
                     else {
                         return;
                     };
@@ -58,8 +59,13 @@ impl<'a> Layout<'a> {
                     .as_deref()
                     .filter(|label| !label.is_empty())
                     .map_or_else(
-                        || format!("{kind}:"),
-                        |label| format!("{kind} {}:", quote_label(label)),
+                        || format!("{kind}:").into(),
+                        |label| {
+                            let mut title = Escaped::from(format!("{kind} "));
+                            title.append(&quote_label(label));
+                            title.push_str(":");
+                            title
+                        },
                     );
                 let line = label_line(block, title, depth);
                 self.lines.push(line);
@@ -99,30 +105,39 @@ impl<'a> Layout<'a> {
         let label = block.label.as_deref().filter(|label| !label.is_empty());
         let from_page = label.is_some() && block.kind != BlockKind::Frame;
         let label = match (&block.kind, label) {
-            (BlockKind::Frame, Some(label)) => Some(format!("frame {}", quote_label(label))),
-            (BlockKind::Frame, None) => Some("frame".to_owned()),
-            (_, Some(label)) => Some(plain(label)),
-            (BlockKind::Landmark(kind), None) => Some(plain(kind)),
-            (BlockKind::Details, None) => Some("details".to_owned()),
-            (BlockKind::Term, None) => Some("term".to_owned()),
-            (BlockKind::Description, None) => Some("description".to_owned()),
-            (BlockKind::Quote, None) => Some("quote".to_owned()),
+            (BlockKind::Frame, Some(label)) => {
+                let mut title = Escaped::from("frame ".to_owned());
+                title.append(&quote_label(label));
+                Some(title)
+            }
+            (BlockKind::Frame, None) => Some("frame".to_owned().into()),
+            (_, Some(label)) => Some(squash(label).into()),
+            (BlockKind::Landmark(kind), None) => {
+                let mut title = Escaped::default();
+                title.push_page_text(&squash(kind), false);
+                Some(title)
+            }
+            (BlockKind::Details, None) => Some("details".to_owned().into()),
+            (BlockKind::Term, None) => Some("term".to_owned().into()),
+            (BlockKind::Description, None) => Some("description".to_owned().into()),
+            (BlockKind::Quote, None) => Some("quote".to_owned().into()),
             _ => None,
         };
-        let Some(label) = label else {
+        let Some(mut label) = label else {
             self.children(block, depth);
             return;
         };
+        label.push_str(":");
         let title = Title {
             id: block.id,
-            text: format!("{label}:"),
+            text: label,
             from_page,
         };
         let before = self.lines.len();
         self.children(block, depth + 1);
         if let [line] = &mut self.lines[before..]
             && line.title.is_none()
-            && line.prefix.is_empty()
+            && line.prefix.text.is_empty()
             && line.window.is_none()
             && (!matches!(block.kind, BlockKind::Frame) || block.label.is_none())
         {
@@ -151,7 +166,7 @@ impl<'a> Layout<'a> {
                                 .filter(|line| !line.trim().is_empty())
                                 .map(|line| Line {
                                     depth,
-                                    parts: vec![Part::Text(*id, escape_brackets(line))],
+                                    parts: vec![Part::Text(*id, line.to_owned())],
                                     ..Line::default()
                                 }),
                         );
@@ -169,7 +184,8 @@ impl<'a> Layout<'a> {
                 prefix: format!(
                     "… {}: tabref see --full",
                     quantity(added - PRE_LINES, "more line")
-                ),
+                )
+                .into(),
                 code_cut: added - PRE_LINES,
                 ..Line::default()
             });
@@ -185,7 +201,7 @@ impl<'a> Layout<'a> {
         for item in items {
             match item {
                 Flow::Text(id, text) => {
-                    let mut text = plain(text);
+                    let mut text = squash(text);
                     if text.is_empty() {
                         continue;
                     }
@@ -208,10 +224,10 @@ impl<'a> Layout<'a> {
     }
 }
 
-pub(super) fn label_line<'a>(block: &Block, label: String, depth: usize) -> Line<'a> {
+pub(super) fn label_line<'a>(block: &Block, label: impl Into<Escaped>, depth: usize) -> Line<'a> {
     Line {
         depth,
-        prefix: label,
+        prefix: label.into(),
         ids: vec![block.id],
         ..Line::default()
     }
@@ -222,7 +238,7 @@ pub(super) fn inline_parts(block: &Block) -> Vec<Part<'_>> {
     for item in &block.items {
         match item {
             Item::Text { id, text } => {
-                let text = plain(text);
+                let text = squash(text);
                 if !text.is_empty() {
                     parts.push(Part::Text(*id, text));
                 }
@@ -292,10 +308,6 @@ fn text_size(block: &Block) -> usize {
 enum Flow<'a> {
     Text(NodeId, &'a str),
     Control(&'a Control),
-}
-
-pub(super) fn plain(text: &str) -> String {
-    escape_brackets(&squash(text))
 }
 
 pub(super) fn quantity(count: usize, noun: &str) -> String {

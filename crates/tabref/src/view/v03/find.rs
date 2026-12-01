@@ -72,5 +72,5 @@ fn token(control: &Control, page_url: &str, numbers: &mut Numbering<'_>) -> Stri
         .addressable
         .then(|| numbers.number(control.id))
         .flatten();
-    control_token(control, number, page_url)
+    control_token(control, number, page_url, false).text
 }

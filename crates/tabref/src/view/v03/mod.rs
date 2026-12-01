@@ -2,6 +2,7 @@
 
 mod body;
 pub(crate) mod counter;
+mod escaped;
 mod find;
 mod json;
 mod lines;

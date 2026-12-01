@@ -1,5 +1,6 @@
 use tabref_core::contract::{Control, NodeId};
 
+use super::escaped::Escaped;
 use super::ref_book::Numbering;
 use super::tokens::control_token;
 
@@ -16,9 +17,10 @@ impl Part<'_> {
         &self,
         numbers: &mut Numbering<'_>,
         url: &str,
-    ) -> (String, Option<NodeId>, Option<u32>) {
+        full: bool,
+    ) -> (Escaped, Option<NodeId>, Option<u32>) {
         match self {
-            Self::Text(id, text) => (text.clone(), Some(*id), None),
+            Self::Text(id, text) => (text.clone().into(), Some(*id), None),
             Self::Control(control) => {
                 let number = if control.addressable {
                     numbers.number(control.id)
@@ -26,12 +28,12 @@ impl Part<'_> {
                     None
                 };
                 (
-                    control_token(control, number, url),
+                    control_token(control, number, url, full),
                     Some(control.id),
                     number,
                 )
             }
-            Self::Separator(text) => ((*text).to_owned(), None, None),
+            Self::Separator(text) => ((*text).to_owned().into(), None, None),
         }
     }
 }
@@ -39,7 +41,7 @@ impl Part<'_> {
 #[derive(Default)]
 pub(super) struct Line<'a> {
     pub depth: usize,
-    pub prefix: String,
+    pub prefix: Escaped,
     pub ids: Vec<NodeId>,
     pub parts: Vec<Part<'a>>,
     pub title: Option<Title>,
@@ -54,7 +56,7 @@ pub(super) struct Line<'a> {
 
 pub(super) struct Title {
     pub id: NodeId,
-    pub text: String,
+    pub text: Escaped,
     pub from_page: bool,
 }
 
@@ -88,6 +90,7 @@ pub(super) struct Unloaded {
 
 pub(super) struct Output {
     pub text: String,
+    extra: Vec<usize>,
     ids: Vec<NodeId>,
     pub after: u32,
     spans: Vec<Span>,
@@ -107,8 +110,12 @@ impl Output {
         self.text.chars().count() + 1
     }
 
-    pub(super) fn plain(depth: usize, text: String, after: u32) -> Self {
-        output(depth, text, Vec::new(), Vec::new(), after)
+    pub(super) fn budget_cost(&self) -> usize {
+        self.cost() - self.extra.len()
+    }
+
+    pub(super) fn plain(depth: usize, text: impl Into<Escaped>, after: u32) -> Self {
+        output(depth, text.into(), Vec::new(), Vec::new(), after)
     }
 
     pub(super) fn printed(&self) -> impl Iterator<Item = NodeId> {
@@ -123,9 +130,7 @@ impl Output {
     }
 
     pub(super) fn clip(&mut self, limit: usize, before: u32) {
-        let Some((mut keep, _)) = self.text.char_indices().nth(limit - 1) else {
-            return;
-        };
+        let mut keep = Escaped::boundary(&self.text, &self.extra, limit - 1);
         if let Some(span) = self
             .spans
             .iter()
@@ -135,6 +140,7 @@ impl Output {
         }
         self.text.truncate(keep);
         self.text.push('…');
+        self.extra.retain(|offset| *offset < keep);
         self.spans.retain(|span| span.start < keep);
         self.after = self.spans.last().map_or(before, |span| span.after);
     }
@@ -145,31 +151,35 @@ impl Line<'_> {
         &self,
         numbers: &mut Numbering<'_>,
         url: &str,
+        full: bool,
         mut emit: impl FnMut(Output, u32) -> u32,
     ) {
         let mut before = numbers.mark();
         let mut depth = self.depth;
         let mut bullet = self.bullet;
         let mut prefix = if bullet {
-            "- ".to_owned()
+            Escaped::from("- ".to_owned())
         } else {
-            String::new()
+            Escaped::default()
         };
         let mut ids = self.ids.clone();
         if let Some(title) = &self.title {
-            if prefix.is_empty() && title.from_page && starts_like_structure(&title.text) {
-                prefix.push('\\');
+            if title.from_page {
+                let escape_start =
+                    prefix.text.is_empty() && starts_like_structure(&title.text.text);
+                prefix.push_page_text(&title.text.text, escape_start);
+            } else {
+                prefix.append(&title.text);
             }
-            prefix.push_str(&title.text);
             let mark = numbers.mark();
             let mut proposed = prefix.clone();
             join(&mut proposed, &self.prefix);
             for part in &self.parts {
-                let (text, _, _) = part.render(numbers, url);
+                let (text, _, _) = part.render(numbers, url, full);
                 append(&mut proposed, part, &text);
             }
             numbers.rewind(mark);
-            if depth * 2 + proposed.chars().count() <= PACK_MAX {
+            if depth * 2 + proposed.text.chars().count() <= PACK_MAX {
                 join(&mut prefix, &self.prefix);
                 ids.insert(0, title.id);
             } else {
@@ -189,18 +199,19 @@ impl Line<'_> {
                 prefix.clone_from(&self.prefix);
             }
         } else {
-            prefix.push_str(&self.prefix);
+            prefix.append(&self.prefix);
         }
         let mut previous_control = false;
         let mut spans = Vec::new();
         for part in &self.parts {
             let mark = numbers.mark();
-            let (mut text, mut id, mut reference) = part.render(numbers, url);
+            let (mut text, mut id, mut reference) = part.render(numbers, url, full);
             let control = matches!(part, Part::Control(_));
             if self.wrap
                 && previous_control
                 && control
-                && depth * 2 + prefix.chars().count() + 1 + text.chars().count() > PACK_MAX
+                && depth * 2 + prefix.text.chars().count() + 1 + text.text.chars().count()
+                    > PACK_MAX
             {
                 numbers.rewind(emit(
                     output(
@@ -213,21 +224,18 @@ impl Line<'_> {
                     before,
                 ));
                 before = numbers.mark();
-                (text, id, reference) = part.render(numbers, url);
+                (text, id, reference) = part.render(numbers, url, full);
                 if bullet {
                     depth += 1;
                     bullet = false;
                 }
             }
-            if prefix.is_empty() && matches!(part, Part::Text(..)) && starts_like_structure(&text) {
-                text.insert(0, '\\');
-            }
-            append(&mut prefix, part, &text);
+            let start = append(&mut prefix, part, &text);
             if let Some(id) = id {
-                let end = depth * 2 + prefix.len();
+                let end = depth * 2 + prefix.text.len();
                 spans.push(Span {
                     id,
-                    start: end - text.len(),
+                    start: depth * 2 + start,
                     end,
                     after: numbers.mark(),
                     reference,
@@ -236,7 +244,7 @@ impl Line<'_> {
             }
             previous_control = control;
         }
-        if !prefix.trim().is_empty() {
+        if !prefix.text.trim().is_empty() {
             numbers.rewind(emit(
                 output(depth, prefix, ids, spans, numbers.mark()),
                 before,
@@ -264,31 +272,44 @@ fn starts_like_structure(text: &str) -> bool {
     .any(|start| text.starts_with(start))
 }
 
-fn output(depth: usize, text: String, ids: Vec<NodeId>, spans: Vec<Span>, after: u32) -> Output {
+fn output(depth: usize, text: Escaped, ids: Vec<NodeId>, spans: Vec<Span>, after: u32) -> Output {
     Output {
-        text: format!("{}{text}", "  ".repeat(depth))
+        text: format!("{}{}", "  ".repeat(depth), text.text)
             .trim_end()
             .to_owned(),
+        extra: text
+            .extra
+            .into_iter()
+            .map(|offset| depth * 2 + offset)
+            .collect(),
         ids,
         after,
         spans,
     }
 }
 
-fn append(prefix: &mut String, part: &Part<'_>, text: &str) {
-    if matches!(part, Part::Separator(_)) {
-        prefix.push_str(text);
+fn append(prefix: &mut Escaped, part: &Part<'_>, text: &Escaped) -> usize {
+    if !matches!(part, Part::Separator(_)) && !text.text.is_empty() {
+        space(prefix);
+    }
+    let start = prefix.text.len();
+    if matches!(part, Part::Text(..)) {
+        prefix.push_page_text(&text.text, start == 0 && starts_like_structure(&text.text));
     } else {
-        join(prefix, text);
+        prefix.append(text);
+    }
+    start
+}
+
+fn join(prefix: &mut Escaped, text: &Escaped) {
+    if !text.text.is_empty() {
+        space(prefix);
+        prefix.append(text);
     }
 }
 
-fn join(prefix: &mut String, text: &str) {
-    if text.is_empty() {
-        return;
+fn space(prefix: &mut Escaped) {
+    if !prefix.text.is_empty() && !prefix.text.ends_with(' ') {
+        prefix.push_str(" ");
     }
-    if !prefix.is_empty() && !prefix.ends_with(' ') {
-        prefix.push(' ');
-    }
-    prefix.push_str(text);
 }
