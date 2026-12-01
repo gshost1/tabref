@@ -391,5 +391,8 @@ fn token(context: &mut RefusalContext<'_>, control: &Control) -> (String, Option
         None
     };
     numbers.finish();
+    context
+        .refs
+        .remember_control(control, &context.model.tab, &context.model.url, false);
     (control_token(control, number, &context.model.url), number)
 }

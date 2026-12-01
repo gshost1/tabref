@@ -122,6 +122,12 @@ pub(super) fn run(
     } else {
         render_action_without_view(&input, &mut refs, closed)
     };
+    if let Some((tab, cursor)) = &reply.cursor {
+        let model = popup.as_ref().map_or(&look.model, |(_, look)| &look.model);
+        state
+            .refs(tab)
+            .remember_printed(model, &cursor.shown.ids, false);
+    }
     if let Some(error) = refs.take_error() {
         return Err(error);
     }
@@ -146,6 +152,25 @@ pub(super) fn target(
             resolve_ref(&state.refs(&tab), &tab, &reference).map(Target::Id)
         }
         TargetSpec::Find(locator) => Ok(Target::Locate(locator)),
+    }
+}
+
+pub(super) fn target_arg(text: &str) -> Result<TargetSpec, AppError> {
+    if super::see::ref_like(text.trim()) {
+        Ok(TargetSpec::Ref(text.trim().to_owned()))
+    } else {
+        TargetSpec::from_arg(text)
+    }
+}
+
+pub(super) fn target_words(words: &[tabref_page::Word]) -> Result<TargetSpec, AppError> {
+    if let [word] = words
+        && !word.quoted
+        && super::see::ref_like(&word.text)
+    {
+        Ok(TargetSpec::Ref(word.text.clone()))
+    } else {
+        TargetSpec::from_words(words)
     }
 }
 
@@ -188,20 +213,17 @@ pub(super) fn refused(
     let display =
         display_target_refusal(refusal, &mut context, target_is_ref).unwrap_or_else(|| {
             let stale = refusal.code == tabref_core::contract::RefusalCode::StaleRef;
-            let text = if stale {
+            if stale {
                 let reference = target_id
                     .and_then(|id| context.refs.number(&context.model.tab, id))
                     .map_or_else(|| "the target".to_owned(), |number| format!("e{number}"));
-                ErrorText {
-                    message: format!("{reference} is gone"),
-                    hint: None,
-                }
-            } else {
-                refusal_text(refusal, &context, target_is_ref).unwrap_or_else(|| fallback.clone())
-            };
+                return super::see::stale_display(&reference, context.refs)
+                    .with_engine_details(refusal_details(refusal, &context, target_is_ref));
+            }
             ErrorDisplay {
                 code: code.to_owned(),
-                text,
+                text: refusal_text(refusal, &context, target_is_ref)
+                    .unwrap_or_else(|| fallback.clone()),
                 details: serde_json::Value::Null,
                 show_update: stale,
             }

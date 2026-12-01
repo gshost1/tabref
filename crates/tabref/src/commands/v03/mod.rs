@@ -13,7 +13,6 @@ use tabref_core::contract::{ActOptions, Action, Target, redact_url};
 
 use crate::cli::command::Command;
 use crate::commands::open_request::OpenRequest;
-use crate::commands::target_spec::TargetSpec;
 use crate::commands::wait_condition::Condition;
 use crate::commands::wait_flags::WaitFlags;
 use crate::daemon::caller_state::CallerId;
@@ -35,30 +34,67 @@ pub(crate) fn dispatch(
         if report::is_formatted(&error) {
             return error;
         }
-        let safe = match command {
-            Command::Click { .. }
-            | Command::DoubleClick { .. }
-            | Command::Fill { .. }
-            | Command::Type { .. }
-            | Command::Select { .. }
-            | Command::Check { .. }
-            | Command::Uncheck { .. }
-            | Command::Press { .. }
-            | Command::Focus { .. }
-            | Command::Hover { .. }
-            | Command::Scroll { .. }
-            | Command::Upload { .. }
-            | Command::Wait { .. }
-            | Command::Do { .. } => "tabref do",
-            Command::Find { .. }
-            | Command::Read { .. }
-            | Command::Snap { .. }
-            | Command::Screenshot { .. } => "tabref see",
-            Command::Tab { .. } | Command::Close { .. } => "tabref tabs",
-            _ => command.name(),
-        };
-        failure(safe, error, &state)
+        let line = command_line(command);
+        see::ref_failure(session, &state, &line, &error)
+            .unwrap_or_else(|| failure(&line, error, &state))
     })
+}
+
+fn command_line(command: &Command) -> String {
+    let verb = command.name();
+    match command {
+        Command::Click { target }
+        | Command::DoubleClick { target }
+        | Command::Fill { target, .. }
+        | Command::Type { target, .. }
+        | Command::Select { target, .. }
+        | Command::Check { target }
+        | Command::Uncheck { target }
+        | Command::Focus { target }
+        | Command::Hover { target }
+        | Command::Upload { target, .. } => {
+            format!("tabref do {verb} {target}")
+        }
+        Command::Press { key, target } => {
+            let mut line = format!("tabref do press {key}");
+            if let Some(target) = target {
+                line.push(' ');
+                line.push_str(target);
+            }
+            line
+        }
+        Command::Open { url, .. } => format!("tabref open {}", redact_url(url)),
+        Command::Tab { tab } => format!("tabref tabs {tab}"),
+        Command::Close { .. } => "tabref tabs --close".to_owned(),
+        Command::Snap { .. } => "tabref see".to_owned(),
+        Command::Read { .. } => "tabref see --text".to_owned(),
+        Command::Find { .. } => "tabref see --find".to_owned(),
+        Command::Screenshot { .. } => "tabref see --png".to_owned(),
+        Command::Scroll { .. } => "tabref do scroll".to_owned(),
+        Command::Wait {
+            text,
+            gone,
+            url,
+            idle,
+            download,
+            target,
+            state,
+        } => {
+            format!(
+                "tabref do wait {}",
+                wait_args(&WaitFlags {
+                    text: text.as_deref(),
+                    gone: gone.as_deref(),
+                    url: url.as_deref(),
+                    idle: *idle,
+                    download: *download,
+                    target: target.as_deref(),
+                    state: state.as_deref(),
+                })
+            )
+        }
+        _ => format!("tabref {verb}"),
+    }
 }
 
 fn run(session: &mut Session, state: &State, command: &Command) -> Result<Outcome, AppError> {
@@ -110,7 +146,7 @@ fn run(session: &mut Session, state: &State, command: &Command) -> Result<Outcom
             };
             let condition = Condition::from_flags(&flags)?;
             let args = wait_args(&flags);
-            wait::run(session, state, &args, condition)
+            wait::run(session, state, &args, condition, None)
         }
         Command::Tabs => tabs::list(session, "tabref tabs"),
         Command::Tab { tab } => tabs::switch(session, state, &format!("tabref tabs {tab}"), tab),
@@ -182,15 +218,9 @@ fn direct_action(
             ));
         }
     };
-    let verb = command.name();
-    let line = target.map_or_else(
-        || format!("tabref do {verb}"),
-        |target| format!("tabref do {verb} {target}"),
-    );
+    let line = command_line(command);
     let target = target
-        .map(|text| {
-            TargetSpec::from_arg(text).and_then(|spec| action::target(session, state, spec))
-        })
+        .map(|text| action::target_arg(text).and_then(|spec| action::target(session, state, spec)))
         .transpose()?
         .unwrap_or(Target::Page);
     action::run(
@@ -236,10 +266,11 @@ fn read_command(
             ..
         } => {
             let opts = see::options(false, true, rows.as_deref())?;
-            let scope = target
-                .as_deref()
-                .or(section.as_deref())
-                .map_or(Scope::Main, Scope::Text);
+            let scope = if let Some(section) = section {
+                Scope::Section(section)
+            } else {
+                target.as_deref().map_or(Scope::Main, Scope::Text)
+            };
             see::view(session, state, "tabref see --text", scope, &opts)
         }
         Command::Find { text, role } => see::find(

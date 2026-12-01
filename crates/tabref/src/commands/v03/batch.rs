@@ -11,7 +11,6 @@ use crate::commands::do_expand::expand;
 use crate::commands::do_step::split_value;
 use crate::commands::open_request::OpenRequest;
 use crate::commands::step_words::split_steps;
-use crate::commands::target_spec::TargetSpec;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
 use crate::view::v03::reply::{ErrorInput, note_receipt, notes_line};
@@ -49,8 +48,16 @@ pub(super) fn run(
         let deadline = session
             .deadline()
             .capped(Duration::from_millis(step_timeout_ms));
-        return session
-            .with_step_deadline(deadline, |session| run_step(session, state, step, true));
+        return session.with_step_deadline(deadline, |session| {
+            run_step(session, state, step, true, step_timeout_ms).map_err(|error| {
+                if super::report::is_formatted(&error) {
+                    return error;
+                }
+                let command = step_command(step);
+                super::see::ref_failure(session, state, &command, &error)
+                    .unwrap_or_else(|| super::report::failure(&command, error, state))
+            })
+        });
     }
     let mut reports = Vec::with_capacity(steps.len());
     for (index, step) in steps.iter().enumerate() {
@@ -58,9 +65,15 @@ pub(super) fn run(
         let deadline = session
             .deadline()
             .capped(Duration::from_millis(step_timeout_ms));
-        match session.with_step_deadline(deadline, |session| run_step(session, state, step, last)) {
+        match session.with_step_deadline(deadline, |session| {
+            run_step(session, state, step, last, step_timeout_ms)
+        }) {
             Ok(report) => reports.push(StepReport::read(&report)?),
-            Err(error) => return Err(batch_failure(state, error, &reports, steps.len())?),
+            Err(error) => {
+                let error = super::see::ref_failure(session, state, &step_command(step), &error)
+                    .unwrap_or(error);
+                return Err(batch_failure(state, error, &reports, steps.len())?);
+            }
         }
     }
     let mut text = Vec::new();
@@ -85,6 +98,7 @@ fn run_step(
     state: &State,
     step: &BatchStep,
     last: bool,
+    step_timeout_ms: u64,
 ) -> Result<Outcome, AppError> {
     if let Some(note) = note_step(&step.words) {
         let note = note.map_err(|error| AppError::invalid_args(error.to_string()))?;
@@ -112,10 +126,10 @@ fn run_step(
         );
     }
     let verb = step.verb();
-    let command = format!("tabref do {}", step.source);
+    let command = step_command(step);
     let args = step.args();
     match verb.as_str() {
-        "wait" | "expect" => wait::step(session, state, step),
+        "wait" | "expect" => wait::step(session, state, step, step_timeout_ms),
         "open" | "goto" => {
             let [url] = args else {
                 return Err(AppError::invalid_args("open needs one URL"));
@@ -160,6 +174,19 @@ fn run_step(
     }
 }
 
+fn step_command(step: &BatchStep) -> String {
+    match step.verb().as_str() {
+        "open" | "goto" => step.args().first().map_or_else(
+            || "tabref open".to_owned(),
+            |url| format!("tabref open {}", redact_url(&url.text)),
+        ),
+        "note" => "tabref do note".to_owned(),
+        "see" => "tabref see".to_owned(),
+        "js" => "tabref js".to_owned(),
+        _ => format!("tabref do {}", step.source),
+    }
+}
+
 pub(super) fn js(session: &mut Session, expression: &str) -> Result<Outcome, AppError> {
     let tab = session.tab_id()?;
     let deadline = session.deadline();
@@ -185,7 +212,7 @@ fn action_step(
     verb: &str,
 ) -> Result<(Target, Action), AppError> {
     let args = step.args();
-    let mut target = |words| action::target(session, state, TargetSpec::from_words(words)?);
+    let mut target = |words| action::target(session, state, action::target_words(words)?);
     let pair = match verb {
         "fill" | "type" | "append" | "select" => {
             let (aim, text) = split_value(step)?;
@@ -249,7 +276,7 @@ fn scroll(
     let mut args = args;
     let direction = args.first().map_or("down", |word| word.text.as_str());
     let Some((dx, dy)) = scroll_delta(direction, 600) else {
-        let target = action::target(session, state, TargetSpec::from_words(args)?)?;
+        let target = action::target(session, state, action::target_words(args)?)?;
         return scroll_into(target);
     };
     args = args.get(1..).unwrap_or_default();
@@ -260,7 +287,7 @@ fn scroll(
         }
         words => {
             let words = words.strip_prefix(&[Word::bare("in")]).unwrap_or(words);
-            action::target(session, state, TargetSpec::from_words(words)?)?
+            action::target(session, state, action::target_words(words)?)?
         }
     };
     Ok((target, Action::Scroll(ScrollTo::By { dx, dy })))
@@ -286,7 +313,7 @@ pub(super) fn scroll_command(
         until,
         to_end,
     } = request;
-    let mut target = |text| action::target(session, state, TargetSpec::from_arg(text)?);
+    let mut target = |text| action::target(session, state, action::target_arg(text)?);
     let (target, action) = if let Some((dx, dy)) = scroll_delta(direction, px.unwrap_or(600)) {
         let target = container
             .map(&mut target)

@@ -205,7 +205,10 @@ pub(crate) fn render_error(
     if error.show_update
         && let Some(update) = update
     {
-        lines.extend(render_delta(update, refs).lines);
+        let model = &update.look.model;
+        let rendered = render_delta(update, refs);
+        refs.remember_printed(model, &rendered.cursor.shown.ids, false);
+        lines.extend(rendered.lines);
     }
     Reply::text(lines, error.digest(), None)
 }

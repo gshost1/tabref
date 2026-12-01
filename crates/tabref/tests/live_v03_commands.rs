@@ -1,6 +1,26 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[test]
+fn v03_line_ranges_are_usage_errors() {
+    for args in [
+        &["see", "--from", "1"][..],
+        &["see", "--text", "--to", "3"],
+        &["read", "--from", "2"],
+        &["read", "--to", "3"],
+    ] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_tabref"))
+            .args(["--format", "0.3"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--rows"));
+    }
+}
+
 mod common;
+#[path = "live_v03_commands/queries.rs"]
+mod queries;
 
 #[cfg(unix)]
 use common::slow_serve::run_env;
@@ -40,7 +60,15 @@ fn cold_miss_for_a_previously_shown_ref_is_stale() {
     let json = refused.json();
     assert_eq!(json["version"], "0.3");
     assert_eq!(json["error"]["code"], "stale_ref");
-    assert_eq!(json["error"]["message"], format!("{reference} is gone"));
+    assert_eq!(
+        json["error"]["message"],
+        format!("{reference} is gone (was [{reference} button Save])")
+    );
+    let see = run(&["see", &reference]).json();
+    assert_eq!(see["error"]["message"], json["error"]["message"]);
+    let unknown = run(&["do", "click e999"]).json();
+    assert_eq!(unknown["error"]["message"], "e999 is gone");
+    assert!(unknown["text"].as_str().unwrap().contains("full view"));
     for marker in ["{ref}", "{subject}", "{fresh}", "@s"] {
         assert!(!refused.stdout.contains(marker));
     }
@@ -130,6 +158,8 @@ fn ordered_replies_preserve_batch_receipts_notes_and_js_details() {
     assert!(steps[0]["text"].as_str().unwrap().starts_with("ok note"));
     assert_eq!(json["digest"], steps[1]["digest"]);
     assert!(json["digest"].as_str().unwrap().contains("; "));
+    assert!(success.stdout.find(r#","text":"#) < success.stdout.find(r#","digest":"#));
+    assert!(success.stdout.find(r#","digest":"#) < success.stdout.find(r#","data":"#));
     let failed = run(&[
         "do",
         "fill textbox \"Name\" Ada; click button \"Locked\"; fill textbox \"Name\" Never",
@@ -141,6 +171,7 @@ fn ordered_replies_preserve_batch_receipts_notes_and_js_details() {
     assert!(text.contains("\nerror "), "{text}");
     assert!(text.ends_with("\n1 step after it did not run"), "{text}");
     assert_eq!(json["error"]["details"]["failed_step"], 2);
+    assert!(json["error"]["details"]["steps_done"][0]["view"].is_object());
     assert_eq!(
         json["error"]["details"]["steps_done"]
             .as_array()
@@ -162,6 +193,7 @@ fn ordered_replies_preserve_batch_receipts_notes_and_js_details() {
         [r#","text":"#, r#","digest":"#, r#","error":"#].map(|key| js.stdout.find(key).unwrap());
     assert!(keys[0] < keys[1] && keys[1] < keys[2]);
     let js = js.json();
+    assert_eq!(js["command"], "tabref js");
     assert!(js["text"].as_str().unwrap().contains("order 4411"));
     assert!(!js["text"].as_str().unwrap().contains("detail:"));
     assert!(

@@ -108,7 +108,8 @@ pub(super) fn failure(command: &str, error: AppError, state: &State) -> AppError
         .read(&state.caller)
         .map(|caller| caller.notes)
         .unwrap_or_default();
-    let reply = render_error(&display, &notes, None, &mut state.refs(""));
+    let mut refs = crate::view::v03::RefBook::memory("", 1, Default::default());
+    let reply = render_error(&display, &notes, None, &mut refs);
     let envelope = error_json(command, &reply, &display, None, None);
     carry_error(error, &display, &reply.text, &envelope)
 }
@@ -147,7 +148,7 @@ pub(super) fn batch_failure(
         *details = json!({});
     }
     details["failed_step"] = json!(steps.len() + 1);
-    details["steps_done"] = json!(steps);
+    details["steps_done"] = json!(steps.iter().map(|step| &step.data).collect::<Vec<_>>());
     if !steps.is_empty()
         && matches!(
             error.disposition,

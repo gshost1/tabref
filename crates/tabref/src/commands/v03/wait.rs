@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use serde_json::json;
 use tabref_core::contract::{Refusal, RefusalCode, Target, WaitFor, WaitOutcome};
 use tabref_core::{AppError, ErrorCode};
@@ -7,7 +9,9 @@ use crate::commands::wait_condition::Condition;
 use crate::commands::wait_flags::WaitFlags;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
+use crate::view::v03::reply::finish_view;
 use crate::view::v03::reply::{Delta, ErrorInput, error_json, render_error, render_wait_satisfied};
+use crate::view::v03::{ViewOptions, render_view};
 
 use super::action;
 use super::engine_call::with_engine;
@@ -18,6 +22,7 @@ pub(super) fn step(
     session: &mut Session,
     state: &State,
     step: &BatchStep,
+    step_timeout_ms: u64,
 ) -> Result<Outcome, AppError> {
     let args = step
         .source
@@ -61,7 +66,7 @@ pub(super) fn step(
     } else {
         Condition::from_words(step.args())?
     };
-    run(session, state, args, condition)
+    run(session, state, args, condition, Some(step_timeout_ms))
 }
 
 pub(super) fn run(
@@ -69,11 +74,15 @@ pub(super) fn run(
     state: &State,
     args: &str,
     condition: Condition,
+    step_timeout_ms: Option<u64>,
 ) -> Result<Outcome, AppError> {
     let tab = session.tab_id()?;
     let caller = state.read(&tab)?;
     let deadline = session.deadline();
-    let seconds = deadline.remaining_ms().div_ceil(1000);
+    let configured_ms = deadline.timeout_ms();
+    let seconds = step_timeout_ms
+        .map_or(configured_ms, |ms| ms.min(configured_ms))
+        .div_ceil(1000);
     let request = match condition.clone() {
         Condition::Text(text) => WaitFor::Text(text),
         Condition::Gone(text) => WaitFor::Gone(text),
@@ -83,9 +92,17 @@ pub(super) fn run(
         Condition::Element {
             target,
             state: wanted,
-            ..
+            label,
         } => WaitFor::Element {
-            target: action::target(session, state, target)?,
+            target: action::target(
+                session,
+                state,
+                if super::see::ref_like(&label) {
+                    action::target_arg(&label)?
+                } else {
+                    target
+                },
+            )?,
             state: wanted,
         },
     };
@@ -98,11 +115,15 @@ pub(super) fn run(
         _ => None,
     };
     let mut refs = state.refs(&tab);
-    let since = caller.cursors.get(&tab).map(|cursor| cursor.version);
-    let (outcome, look) = with_engine(session, |engine| {
-        let before = target_id.and_then(|_| engine.look(&tab, None, None, deadline).ok());
-        let outcome = match engine.wait(&tab, request, deadline) {
-            Ok(outcome) => outcome,
+    let (outcome, before, look) = with_engine(session, |engine| {
+        let before = engine.look(&tab, None, None, deadline).ok();
+        let since = before.as_ref().map(|look| look.model.version);
+        let remaining = deadline.remaining();
+        let wait_deadline =
+            deadline.capped(remaining - remaining.min(Duration::from_millis(250)) / 2);
+        let outcome = match engine.wait(&tab, request, wait_deadline) {
+            Ok(outcome) => Some(outcome),
+            Err(error) if error.kind() == Some("wait_timeout") => None,
             Err(error) if error.code == ErrorCode::StaleRef && target_id.is_some() => {
                 if let (Some(before), Ok(after)) =
                     (before, engine.look(&tab, None, since, deadline))
@@ -120,26 +141,21 @@ pub(super) fn run(
                 let reference = target_id
                     .and_then(|id| refs.number(&tab, id))
                     .map_or_else(|| "the target".to_owned(), |number| format!("e{number}"));
-                return Err(super::report::failure(
-                    &command,
-                    super::report::error(
-                        "stale_ref",
-                        ErrorCode::StaleRef,
-                        format!("{reference} is gone"),
-                    ),
-                    state,
-                ));
+                let display = super::see::stale_display(&reference, &refs);
+                let reply = render_error(&display, &caller.notes, None, &mut refs);
+                let envelope = error_json(&command, &reply, &display, None, None);
+                return Err(carry_error(error, &display, &reply.text, &envelope));
             }
             Err(error) => return Err(error),
         };
-        let look = if held(&outcome) {
+        let look = if outcome.as_ref().is_some_and(held) {
             None
         } else {
             engine.look(&tab, None, since, deadline).ok()
         };
-        Ok((outcome, look))
+        Ok((outcome, before, look))
     })?;
-    if held(&outcome) {
+    if let Some(outcome) = outcome.filter(held) {
         let reply = render_wait_satisfied(args, &caller.notes);
         return success(
             &command,
@@ -162,11 +178,17 @@ pub(super) fn run(
         display.show_update = true;
         display
     };
-    let update = look.as_ref().map(|look| Delta {
+    let start_cursor = before.as_ref().map(|before| {
+        let options = ViewOptions::default();
+        let mut preview = crate::view::v03::RefBook::memory(&tab, 1, Default::default());
+        let rendered = render_view(&before.model, None, &options, &mut preview);
+        finish_view(&before.model, &options, &[], rendered).cursor
+    });
+    let update = look.as_ref().or(before.as_ref()).map(|look| Delta {
         look,
         since: look.since.as_ref(),
-        before: None,
-        cursor: caller.cursors.get(&tab),
+        before: before.as_ref().map(|before| &before.model),
+        cursor: start_cursor.as_ref(),
         receipt_target: None,
     });
     let reply = render_error(&display, &caller.notes, update, &mut refs);

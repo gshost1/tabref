@@ -1,5 +1,6 @@
 use serde_json::json;
 use tabref_core::AppError;
+use tabref_core::contract::redact_url;
 
 use crate::commands::app_guard::refuse_in_app;
 use crate::commands::download_folder::{choose_cap, choose_folder, clear_folder};
@@ -49,7 +50,8 @@ pub(super) fn run(
         let opened = engine.open(&url, request.new_tab, deadline)?;
         let look = engine.look(&opened.tab, None, None, deadline)?;
         Ok((opened, look))
-    })?;
+    })
+    .map_err(|error| redact_open_error(error, &url))?;
     session.use_tab(&opened.tab)?;
     let before = state.read(&opened.tab)?;
     let mut refs = state.refs(&opened.tab);
@@ -59,6 +61,7 @@ pub(super) fn run(
         &before.notes,
         &mut refs,
     );
+    refs.remember_printed(&look.model, &update.cursor.shown.ids, false);
     if let Some(error) = refs.take_error() {
         return Err(error);
     }
@@ -74,4 +77,47 @@ pub(super) fn run(
     )?;
     state.commit(&opened.tab, &before, update.cursor)?;
     Ok(result)
+}
+
+fn redact_open_error(mut error: AppError, url: &str) -> AppError {
+    let reported_url = error
+        .details
+        .as_ref()
+        .and_then(|details| details["url"].as_str())
+        .unwrap_or(url);
+    let safe_url = redact_url(reported_url);
+    for text in std::iter::once(&mut error.message).chain(error.suggestion.iter_mut()) {
+        *text = text
+            .replace(reported_url, &safe_url)
+            .replace(url, &redact_url(url));
+    }
+    if let Some(details) = error
+        .details
+        .as_mut()
+        .filter(|details| details["url"].is_string())
+    {
+        details["url"] = json!(safe_url);
+    }
+    error
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_error_redacts_navigation_url() {
+        let url = "https://example.test/?token=hidden&color=red#fragment";
+        let error = AppError::invalid_args(format!("Navigation to {url} failed"))
+            .with_details(json!({"url": url}));
+        let error = redact_open_error(error, url);
+        assert_eq!(
+            error.message,
+            "Navigation to https://example.test/?token=REDACTED&color=red failed"
+        );
+        assert_eq!(
+            error.details.expect("navigation details")["url"],
+            "https://example.test/?token=REDACTED&color=red"
+        );
+    }
 }

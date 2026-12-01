@@ -1,8 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Write as _};
 use std::fs::File;
 
-use tabref_core::contract::NodeId;
+use tabref_core::contract::{Block, Control, Item, NodeId, PageModel};
 use tabref_core::{AppError, RefStore};
 
 use super::counter::{lock_numbering, next_number, write_next_number};
@@ -69,13 +69,16 @@ impl RefBook {
     }
 
     pub(crate) fn resolve(&self, tab: &str, reference: &str) -> Result<NodeId, RefError> {
-        let number: u32 = reference
-            .strip_prefix('e')
-            .filter(|digits| {
-                !digits.starts_with('0') && digits.bytes().all(|byte| byte.is_ascii_digit())
-            })
-            .and_then(|digits| digits.parse().ok())
-            .ok_or(RefError::Malformed)?;
+        let (owner, id) = self.owner(reference)?;
+        if owner == tab {
+            Ok(id)
+        } else {
+            Err(RefError::RefOtherTab)
+        }
+    }
+
+    pub(crate) fn owner(&self, reference: &str) -> Result<(String, NodeId), RefError> {
+        let number = parse_number(reference).ok_or(RefError::Malformed)?;
         let stored;
         let (owner, id) = if let Some((owner, id)) = self.owners.get(&number) {
             (owner.as_str(), *id)
@@ -88,10 +91,50 @@ impl RefBook {
             let (id, owner) = stored.split_once('\n').ok_or(RefError::StaleRef)?;
             (owner, NodeId(id.parse().map_err(|_| RefError::StaleRef)?))
         };
-        if owner == tab {
-            Ok(id)
-        } else {
-            Err(RefError::RefOtherTab)
+        Ok((owner.to_owned(), id))
+    }
+
+    pub(crate) fn printed_token(&self, reference: &str) -> Option<String> {
+        self.store
+            .as_ref()?
+            .read_state(&token_key(parse_number(reference)?))
+    }
+
+    pub(crate) fn remember_printed(&self, model: &PageModel, ids: &[NodeId], full: bool) {
+        fn visit(
+            book: &RefBook,
+            model: &PageModel,
+            block: &Block,
+            ids: &HashSet<NodeId>,
+            full: bool,
+        ) {
+            for item in &block.items {
+                match item {
+                    Item::Block(child) => visit(book, model, child, ids, full),
+                    Item::Control(control) if ids.contains(&control.id) => {
+                        book.remember_control(control, &model.tab, &model.url, full);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if self.store.is_some() {
+            let ids = ids.iter().copied().collect();
+            for block in [&model.dialogs, &model.body] {
+                visit(self, model, block, &ids, full);
+            }
+        }
+    }
+
+    pub(crate) fn remember_control(&self, control: &Control, tab: &str, url: &str, full: bool) {
+        if let Some(store) = &self.store
+            && let Some(number) = self.number(tab, control.id)
+        {
+            let key = token_key(number);
+            if store.read_state(&key).is_none() {
+                let token = super::tokens::control_token(control, Some(number), url, full);
+                let _ = store.write_state(&key, &token.text);
+            }
         }
     }
 
@@ -206,6 +249,20 @@ impl Numbering<'_> {
 
 fn owner_key(number: u32) -> String {
     format!("refs-v03-owner-{number}")
+}
+
+fn parse_number(reference: &str) -> Option<u32> {
+    reference
+        .strip_prefix('e')
+        .filter(|digits| {
+            !digits.starts_with('0') && digits.bytes().all(|byte| byte.is_ascii_digit())
+        })?
+        .parse()
+        .ok()
+}
+
+fn token_key(number: u32) -> String {
+    format!("refs-v03-token-{number}")
 }
 
 fn node_key(tab: &str, id: NodeId) -> String {
