@@ -384,8 +384,8 @@ def mirror(path):
     )
     lines = ["## Mirror go/no-go", "", provenance, f"Process spawn floor: {fmt(data['spawn_floor_ms'], 3)} ms", ""]
     header = [
-        "| Page | a_changed legacy / mirror ms | Ratio | a_unchanged legacy / mirror ms | Ratio | Tokens v0.2.1 | Tokens legacy | Tokens mirror | Misses | a_changed | (b) | (c1) | (c2) |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|",
+        "| Page | a_changed legacy / mirror ms | Ratio | a_unchanged legacy / mirror ms | Ratio | Tokens v0.2.1 | Tokens legacy | Tokens mirror | Misses | a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra | Verify shadow gaps |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|",
     ]
     for diagnostic in (False, True):
         rows = [row for row in data["rows"] if row["diagnostic"] == diagnostic]
@@ -409,7 +409,14 @@ def mirror(path):
             cells += [fmt(row[key], 2) for key in ("tokens_v0_2_1", "tokens_legacy", "tokens_mirror")]
             cells.append(str(len(row["misses"])))
             cells.append(row["verdict"].get("a_changed", "not measured"))
-            cells += [row["verdict"][gate] for gate in ("b", "c1", "c2")]
+            cells += [row["verdict"][gate] for gate in ("b", "c1")]
+            c2 = row["verdict"]["c2"]
+            verify = row.get("verify")
+            if verify and verify.get("reason") == "incomplete":
+                c2 += f" (incomplete: expected {verify['expected_lines']}, got {verify['lines']})"
+            cells.append(c2)
+            cells += [str(verify[key]) if verify is not None else "—"
+                      for key in ("missed_total", "extra_total", "shadow_gaps_total")]
             lines.append("| " + " | ".join(cells) + " |")
     return lines
 
