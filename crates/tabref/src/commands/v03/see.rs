@@ -82,7 +82,7 @@ pub(super) fn view(
     })?;
     let resolved = resolved.transpose().map_err(|refusal| {
         let look = Look {
-            model: (*look.model).clone(),
+            model: look.model.as_ref().clone(),
             since: look.since.clone(),
         };
         let id = match target {
@@ -113,12 +113,12 @@ pub(super) fn view(
                         AppError::new(ErrorCode::AmbiguousTarget, "Section label is ambiguous")
                     }));
                 }
-                None => section_root(&look.model, label)?,
+                None => section_root(look.model.as_ref(), label)?,
             };
             (Some(root), true)
         }
     };
-    let model = &look.model;
+    let model = look.model.as_ref();
     let render = if main { render_main } else { render_view };
     let rendered = render(model, root, options, &mut refs);
     refs.remember_printed(model, &rendered.printed);

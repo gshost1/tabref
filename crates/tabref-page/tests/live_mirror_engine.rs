@@ -24,10 +24,38 @@ use serde_json::json;
 use tabref_core::contract::{
     ActOptions, Action, Deadline, Engine, EngineConfig, Item, Since, Target, WaitFor, apply,
 };
+use tabref_page::LegacyEngine;
 use tabref_page::engine::{MirrorConnection, MirrorEngine};
 use tabref_page::mirror::MirrorEventKind;
 
 use common::{connect_to, deadline, eval, launch, live, open_tab, serve};
+
+#[test]
+fn shared_and_owned_looks_return_equal_models_on_both_engines() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[("/", "<main><p>Stable page</p><button>Go</button></main>")]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    let tab = &page.target_id;
+
+    let mut mirror = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let owned = mirror.look(tab, None, None, deadline()).unwrap();
+    let shared = mirror.look_shared(tab, None, None, deadline()).unwrap();
+    assert_eq!(shared.model.as_ref(), &owned.model, "Mirror");
+    mirror.shutdown(deadline());
+
+    let mut connection = connect_to(&chrome);
+    let owned = LegacyEngine::new(&mut connection, EngineConfig::default(), None)
+        .look(tab, None, None, deadline())
+        .unwrap();
+    let shared = LegacyEngine::new(&mut connection, EngineConfig::default(), None)
+        .look_shared(tab, None, None, deadline())
+        .unwrap();
+    assert_eq!(shared.model.as_ref(), &owned.model, "Legacy");
+}
 
 #[test]
 fn mirror_projects_and_applies_incremental_changes() {
