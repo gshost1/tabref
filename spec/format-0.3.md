@@ -106,7 +106,9 @@ Examples:
 - Text prints as plain lines, in reading order. Headings print with `#` marks by level (`# `, `## `, `### `);
   a level below 1 prints as 1, above 6 as 6.
 - Page text never looks like tabref's own lines:
-  - `[` and `]` in text, code, labels and table cells print as `\[` and `\]`, so page text can't fake a token.
+  - `[` and `]` in text, code, labels, titles and table cells print as `\[` and `\]`, so page text can't fake a
+    token. Caps and cuts count page characters: text is cut first and escaped after, so an escape is never split.
+  - Labels and titles print on one line (whitespace runs, newlines included, become one space).
   - When a line's first characters come from the page (a text or code line, a table row's first cell, a block
     label) and start like a structural line (`#`, `--`, `- `, `…`, `page `, `table `, `list `, `dialog `,
     `alert `, `frame `, `frames:`, `not read:`), they print with a `\` in front: `\-- line 0`, `\# Notes: hi`.
@@ -356,7 +358,7 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 | `element_readonly` | `error element_readonly: [e3 textbox Total (readonly)] is read-only` |
 | `element_zero_size` | `error element_zero_size: [e5 button Save] has no size on screen` |
 | `element_not_pressable` | `error element_not_pressable: [e5 item Row] takes no input` |
-| `option_unavailable` | `error option_unavailable: [e7 select Size] has no option "XL"; options: S \| M \| L` (a `\|` inside an option prints as `\\|`, §A3) |
+| `option_unavailable` | `error option_unavailable: [e7 select Size] has no option "XL"; options: S \| M \| L` (option names escaped as in §A3) |
 | `option_ambiguous` | `error option_ambiguous: 2 options of [e7 select Size] match "M": M, M/L` |
 | `not_editable` | `error not_editable: [e5 button Save] takes no text` |
 | `deadline_before_send` | `error deadline_before_send: the time limit ran out before anything was sent` + `hint: raise --timeout` |
