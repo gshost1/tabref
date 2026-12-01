@@ -7,6 +7,13 @@ pub(super) fn target_kind() -> AppError {
         .with_details(serde_json::json!({ "kind": "target_kind" }))
 }
 
+pub(super) fn with_fresh_marker(mut error: AppError) -> AppError {
+    if error.code == ErrorCode::StaleRef {
+        error.message.push_str("{fresh}");
+    }
+    error
+}
+
 pub(super) fn refusal(error: AppError) -> Refusal {
     let tagged = error
         .kind()
@@ -127,10 +134,7 @@ mod tests {
         }
         .error("button \"Save\"");
         for (error, code) in [
-            (
-                super::super::missing_node(tabref_core::contract::NodeId(1)),
-                RefusalCode::StaleRef,
-            ),
+            (AppError::stale_ref("{ref}"), RefusalCode::StaleRef),
             (
                 AppError::new(ErrorCode::ElementNotFound, "nothing matches")
                     .with_details(json!({"kind":"locate_not_found","closest":[]})),
