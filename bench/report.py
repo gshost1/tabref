@@ -23,6 +23,7 @@ Usage: python3 -I bench/report.py models [--baseline] [--model claude-sonnet-5-5
                                           [--results f.jsonl ...]
        python3 -I bench/report.py latency [file.json]
        python3 -I bench/report.py replay [file.jsonl ...]
+       python3 -I bench/report.py mirror [file.json]
 """
 import argparse
 import json
@@ -356,9 +357,42 @@ def replay(a):
     return lines + [""]
 
 
+def mirror(path):
+    if path is None:
+        paths = list(core.runs_dir().glob("mirror/*.json"))
+        if not paths:
+            return ["No mirror runs yet (python3 -I bench/mirror/gonogo.py)."]
+        path = max(paths, key=lambda p: p.stat().st_mtime)
+    data = json.loads(path.read_text(encoding="utf-8"))
+
+    def fmt(value, precision):
+        return "—" if value is None else f"{value:.{precision}f}"
+
+    lines = ["## Mirror go/no-go", "", f"Process spawn floor: {fmt(data['spawn_floor_ms'], 3)} ms", ""]
+    header = [
+        "| Page | Legacy median ms | Mirror median ms | Ratio | Tokens v0.2.1 | Tokens legacy | Tokens mirror | Misses | (a) | (b) | (c1) | (c2) |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|",
+    ]
+    for diagnostic in (False, True):
+        rows = [row for row in data["rows"] if row["diagnostic"] == diagnostic]
+        if not rows:
+            continue
+        if diagnostic:
+            lines += ["", "### Ticker (diagnostic; not part of the three-page gate)", ""]
+        lines += header
+        for row in rows:
+            cells = [row["page"]]
+            cells += [fmt(row[key], 3) for key in ("legacy_median_ms", "mirror_median_ms", "ratio")]
+            cells += [fmt(row[key], 2) for key in ("tokens_v0_2_1", "tokens_legacy", "tokens_mirror")]
+            cells.append(str(len(row["misses"])))
+            cells += [row["verdict"][gate] for gate in ("a", "b", "c1", "c2")]
+            lines.append("| " + " | ".join(cells) + " |")
+    return lines
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["models", "latency", "replay", "all"])
+    ap.add_argument("what", choices=["models", "latency", "replay", "mirror", "all"])
     ap.add_argument("files", nargs="*")
     ap.add_argument("--results", nargs="*")
     ap.add_argument("--baseline", action="store_true")
@@ -379,6 +413,10 @@ def main():
         out += latency(argparse.Namespace(files=a.files if a.what == "latency" else []))
     if a.what in ("replay", "all"):
         out += replay(argparse.Namespace(files=a.files if a.what == "replay" else [], warmup=a.warmup))
+    if a.what == "mirror":
+        if len(a.files) > 1:
+            ap.error("mirror accepts at most one file")
+        out += mirror(Path(a.files[0]) if a.files else None)
     print("\n".join(out))
 
 

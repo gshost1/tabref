@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""Model-free mirror go/no-go on local fixtures.
+
+Usage: python3 -I bench/mirror/gonogo.py [--bin PATH] [--baseline-bin PATH]
+                                       [--mirror-engine legacy|mirror] [--smoke]
+"""
+import argparse
+import contextlib
+import datetime
+import difflib
+import importlib.util
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from dataclasses import dataclass
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BENCH = HERE.parent
+REPO = BENCH.parent
+SEED = 610007
+WARMUPS = 3
+SAMPLES = 15
+TAG_COMMIT = "3cb74a64fa9fcbd494cec3ce940738938fa08634"
+HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def action(step, expect=None):
+    return ("do", step), expect
+
+
+def js(expression, expect=None):
+    return ("js", expression), expect
+
+
+STATUS_DIALOG = (
+    "(() => { const dialog = document.createElement('dialog');"
+    " dialog.innerHTML = '<h2>Ticket status confirmation</h2>"
+    "<form method=dialog><button>Dismiss status dialog</button></form>';"
+    " document.body.append(dialog); dialog.showModal(); return true; })()"
+)
+PAGES = {
+    "ops/shipments": ("/ops/shipments", (
+        action('select "Status" "In transit"'),
+        action('click "Weight"'),
+        action('click "Next"', "Page 2"),
+        action('fill "Filter shipments" "delivered"', "0 shipments"),
+    )),
+    "desk": ("/desk/", (
+        js("document.querySelector('main table a').click()", "Respond"),
+        action('fill "Message" "Please review the mirror gate."'),
+        action('select "Status" "Solved"'),
+        action('click "Submit"', "Update sent. Status: Solved."),
+        js(STATUS_DIALOG, "Ticket status confirmation"),
+        action('click "Dismiss status dialog"'),
+    )),
+    "cms": ("/cms/", (
+        js("document.querySelector('main table a').click()", "Edit post:"),
+        action('fill "Title" "Mirror gate post"'),
+        action('fill "Slug" "mirror-gate-post"'),
+        action('click "Save post"', "Post saved."),
+    )),
+    "ticker": ("/__mirror_ticker", (
+        action('click "Start ticker"\nwait text "Ticker tick 3"', "Ticker tick 3"),
+        action('click "Start long poll"', "Poll pending"),
+        action('click "Schedule late change"\nwait text "Late change applied"', "Late change applied"),
+        action('click "Release long poll"\nwait text "Poll completed"', "Poll completed"),
+    )),
+}
+
+
+@contextlib.contextmanager
+def web_server():
+    spec = importlib.util.spec_from_file_location("mirror_dev_server", BENCH / "dev/web/server.py")
+    dev = importlib.util.module_from_spec(spec)
+    old_path = sys.path[:]
+    old_bytecode = sys.dont_write_bytecode
+    try:
+        sys.dont_write_bytecode = True
+        spec.loader.exec_module(dev)
+    finally:
+        sys.dont_write_bytecode = old_bytecode
+        sys.path[:] = old_path
+    poll_released = threading.Event()
+
+    class Handler(dev.Handler):
+        def do_GET(self):
+            if self.path == "/__mirror_ticker":
+                poll_released.clear()
+                return self.send(200, (HERE / "ticker.html").read_bytes())
+            if self.path == "/__mirror_poll":
+                poll_released.wait()
+                try:
+                    self.send(200, "released", "text/plain")
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
+            if self.path == "/__mirror_release":
+                poll_released.set()
+                return self.send(200, "released", "text/plain")
+            return super().do_GET()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        worker = threading.Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            poll_released.set()
+            server.shutdown()
+            worker.join()
+
+
+def executable(path, label):
+    path = Path(path).expanduser().resolve()
+    if not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError(f"{label} binary not found or not executable: {path}")
+    return path
+
+
+def baseline_binary(path):
+    if path is not None:
+        return executable(path, "v0.2.1 baseline")
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "--verify", "v0.2.1^{commit}"], cwd=REPO, text=True
+    ).strip()
+    if commit != TAG_COMMIT:
+        raise ValueError(f"v0.2.1 must point to {TAG_COMMIT}, found {commit}")
+    worktree = REPO / "target/golden-v0.2.1"
+    if not (worktree / ".git").exists():
+        worktree.parent.mkdir(exist_ok=True)
+        subprocess.run(["git", "worktree", "add", "--detach", worktree, commit], cwd=REPO, check=True)
+    if (
+        subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=worktree, text=True).strip() != commit
+        or subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=all"], cwd=worktree)
+    ):
+        raise ValueError(f"{worktree} must be an unmodified v0.2.1 worktree")
+    target = worktree / "target"
+    subprocess.run(["cargo", "build", "--locked", "-p", "tabref", "--target-dir", target], cwd=worktree, check=True)
+    return executable(target / "debug/tabref", "v0.2.1 baseline")
+
+
+def command(binary, args, env=None, check=True):
+    started = time.perf_counter_ns()
+    with subprocess.Popen(
+        [binary, *args], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        start_new_session=True,
+    ) as child:
+        try:
+            out, err = child.communicate(timeout=40)
+        except KeyboardInterrupt:
+            try:
+                child.communicate(timeout=40)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.communicate()
+            raise
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.communicate()
+            raise
+    elapsed = (time.perf_counter_ns() - started) / 1_000_000
+    out, err = out.decode("utf-8"), err.decode("utf-8")
+    if check and child.returncode:
+        raise ValueError(f"tabref {shlex.join(args)} (exit {child.returncode})\n{out}{err}")
+    return out, err, elapsed, child.returncode
+
+
+@contextlib.contextmanager
+def browser(binary, temp, engine, verify, record, baseline):
+    env = os.environ.copy()
+    for name in ("TABREF_CDP", "TABREF_NO_DAEMON", "TABREF_REFS", "TABREF_MIRROR_VERIFY", "TABREF_ENGINE_RECORD",
+                 "TABREF_DAEMON", "TABREF_DAEMON_CDP", "TABREF_DAEMON_IDLE_MS"):
+        env.pop(name, None)
+    (temp / "runtime").mkdir(parents=True, mode=0o700)
+    env.update(HOME=str(temp), TABREF_HOME=str(temp / "state"), TMPDIR=str(temp.parent),
+               XDG_CONFIG_HOME=str(temp / "config"), XDG_CACHE_HOME=str(temp / "cache"),
+               XDG_RUNTIME_DIR=str(temp / "runtime"), TABREF_ENGINE=engine)
+    env["TABREF_CHROME_ARGS"] = (
+        env.get("TABREF_CHROME_ARGS", "")
+        + " --disable-background-networking --proxy-server=http://127.0.0.1:9"
+    )
+    if verify:
+        env["TABREF_MIRROR_VERIFY"] = "1"
+    if record is not None:
+        record.mkdir()
+        env["TABREF_ENGINE_RECORD"] = str(record)
+    try:
+        yield env
+    finally:
+        previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            failures = []
+            quit_browser = ["close", "--browser"] if baseline else ["tabs", "--quit"]
+            for args in (quit_browser, ["daemon", "stop"]):
+                try:
+                    out, err, _, code = command(binary, args, env, check=False)
+                    if code:
+                        if args != quit_browser or "(no_launched_browser)" not in err:
+                            failures.append(f"tabref {shlex.join(args)} (exit {code})\n{out}{err}")
+                except subprocess.TimeoutExpired:
+                    failures.append(f"timed out: tabref {shlex.join(args)}")
+            status, _, _, _ = command(binary, ("--json", "daemon", "status"), env)
+            if json.loads(status).get("data", {}).get("running") is not False:
+                failures.append(f"daemon still running: {status}")
+            if failures:
+                raise ValueError("cleanup failed:\n" + "\n".join(failures))
+        finally:
+            signal.signal(signal.SIGINT, previous)
+
+
+def normalize(view):
+    view = re.sub(r" · refs eN = @s[A-Za-z0-9_-]{2,63}:eN$", "", view, flags=re.M)
+    view = re.sub(r"\[(@s[A-Za-z0-9_-]{2,63}:)?e\d+ ", "[", view)
+    view = re.sub(r"@s[A-Za-z0-9_-]{2,63}:(e\d+\b)?", "REF", view)
+    view = re.sub(r"(?<=127\.0\.0\.1:)\d+\b", "PORT", view)
+    view = re.sub(r"(?<= id=)[a-fA-F0-9]{32}\b", "ID", view)
+    view = re.sub(r"(\b(?:elapsed|waited|took) )\d+(?:\.\d+)? ?ms\b", r"\g<1>Nms", view)
+    return view
+
+
+def view_misses(legacy, mirror):
+    if legacy.keys() != mirror.keys():
+        raise ValueError("arms returned different step lists")
+    misses = []
+    for step, left in legacy.items():
+        right = mirror[step]
+        if left != right:
+            lines = list(difflib.unified_diff(
+                left.split("\n"), right.split("\n"), fromfile="legacy", tofile="mirror", lineterm=""
+            ))
+            misses.append({"step": step, "diff": lines})
+    return misses
+
+
+def read_mirror_verify(_outputs, _record_dir):
+    """TODO: count verifier misses once the engine defines its output format."""
+    return None
+
+
+def save_records(record, destination):
+    if record is not None and any(path.is_file() for path in record.rglob("*")):
+        shutil.copytree(record, destination)
+
+
+@dataclass
+class Arm:
+    views: dict
+    median_ms: float | None
+    tokens: float
+    verification: int | None
+
+
+def run_arm(binary, root, origin, page, name, engine, *, measure=False, verify=False, records=None, baseline=False):
+    route, steps = PAGES[page]
+    temp = root / f"{page.replace('/', '-')}-{name}"
+    record = temp / "record" if records is not None else None
+    outputs = []
+    views = {}
+    snap = "snap" if baseline else "see"
+
+    with HTTP.open(f"{origin}/__reset?seed={SEED}", timeout=5) as response:
+        response.read()
+    with browser(binary, temp, engine, verify, record, baseline) as env:
+        def run(*args):
+            out, err, _, _ = command(binary, args, env)
+            outputs.append((out, err))
+            return out
+
+        def view(label, raw, index):
+            views[label] = normalize(raw)
+            if records is not None:
+                save_records(record, records / page / name / f"{index:02d}")
+
+        view("open", run("open", "--launch", "--profile", str(temp / "profile"), origin + route), 0)
+        view("initial snap", run(snap), 1)
+        median = None
+        if measure:
+            for _ in range(WARMUPS):
+                command(binary, (snap,), env)
+            median = statistics.median(command(binary, (snap,), env)[2] for _ in range(SAMPLES))
+        for index, (args, expect) in enumerate(steps, 2):
+            run(*args)
+            snapshot = run(snap)
+            label = f"{index - 1}: {shlex.join(args)}"
+            if (name == "legacy" or baseline) and expect is not None and expect not in snapshot:
+                raise ValueError(f"{page} {label}: expected {expect!r} in snap\n{snapshot}")
+            view(label, snapshot, index)
+        verification = read_mirror_verify(outputs, record) if verify else None
+    return Arm(views, median, sum(len(out) + len(err) for out, err in outputs) / 4, verification)
+
+
+def row(page, legacy, mirror, baseline, verifier, smoke):
+    diagnostic = page == "ticker"
+    misses = view_misses(legacy.views, mirror.views)
+    ratio = legacy.median_ms / mirror.median_ms if legacy.median_ms is not None else None
+    return {
+        "page": page, "diagnostic": diagnostic, "legacy_median_ms": legacy.median_ms,
+        "mirror_median_ms": None if smoke else mirror.median_ms, "ratio": ratio,
+        "tokens_v0_2_1": None if baseline is None else baseline.tokens,
+        "tokens_legacy": legacy.tokens, "tokens_mirror": None if smoke else mirror.tokens,
+        "misses": misses, "verify_misses": verifier,
+        "verdict": {
+            "a": "not measured" if ratio is None else ("pass" if ratio >= 5 else "fail"),
+            "b": "not measured" if diagnostic or baseline is None else (
+                "pass" if mirror.tokens <= baseline.tokens else "fail"
+            ),
+            "c1": "fail" if misses else "pass",
+            "c2": "not measured" if verifier is None else ("fail" if verifier else "pass"),
+        },
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bin", type=Path)
+    parser.add_argument("--baseline-bin", type=Path)
+    parser.add_argument("--mirror-engine", choices=("legacy", "mirror"), default="mirror")
+    parser.add_argument("--smoke", action="store_true")
+    args = parser.parse_args()
+    binary = executable(
+        args.bin or os.environ.get("TABREF_BIN") or REPO / "target/debug/tabref",
+        "tabref (--bin or TABREF_BIN)",
+    )
+    baseline = None if args.smoke else baseline_binary(args.baseline_bin)
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+    out = Path(os.environ.get("BENCH_RUNS") or BENCH / "runs") / "mirror" / f"{stamp}.json"
+    records = out.with_suffix(".records") if os.environ.get("TABREF_ENGINE_RECORD") else None
+    pages = ("ops/shipments",) if args.smoke else tuple(PAGES)
+    floor = None if args.smoke else statistics.median(command(binary, ("--version",))[2] for _ in range(SAMPLES))
+    if floor is not None:
+        print(f"Process spawn floor (tabref --version): {floor:.3f} ms", flush=True)
+    rows = []
+    with tempfile.TemporaryDirectory(prefix="mir-") as temp, web_server() as origin:
+        root = Path(temp)
+        for page in pages:
+            measure = not args.smoke and page != "ticker"
+            legacy = run_arm(binary, root, origin, page, "legacy", "legacy", measure=measure, records=records)
+            if measure:
+                target = legacy.median_ms / 5
+                note = "below" if target < floor else "at or above"
+                print(f"{page}: legacy snap median {legacy.median_ms:.3f} ms; "
+                      f"5x requires <= {target:.3f} ms ({note} spawn floor)", flush=True)
+            if args.smoke:
+                result = row(page, legacy, legacy, None, None, True)
+            else:
+                mirror = run_arm(binary, root, origin, page, "mirror", args.mirror_engine,
+                                 measure=measure, records=records)
+                old = run_arm(baseline, root, origin, page, "v0.2.1", "legacy", baseline=True)
+                verified = run_arm(binary, root, origin, page, "verify", args.mirror_engine,
+                                   verify=True, records=records)
+                result = row(page, legacy, mirror, old, verified.verification, False)
+            rows.append(result)
+            for miss in result["misses"]:
+                print(f"{page} {miss['step']}\n" + "\n".join(miss["diff"]), flush=True)
+            suffix = " (self-diff)" if args.smoke else ""
+            print(f"{page}: c1 {len(result['misses'])} misses{suffix}; c2 {result['verdict']['c2']}", flush=True)
+    summary = {
+        "seed": SEED, "smoke": args.smoke, "mirror_engine": None if args.smoke else args.mirror_engine,
+        "spawn_floor_ms": floor, "warmups": None if args.smoke else WARMUPS,
+        "samples": None if args.smoke else SAMPLES,
+        "rows": rows, "misses": [{"page": r["page"], **m} for r in rows for m in r["misses"]],
+    }
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {out}")
+    return int(args.smoke and any(r["misses"] for r in rows))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        sys.exit(str(error))
+    except KeyboardInterrupt:
+        sys.exit(130)

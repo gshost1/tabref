@@ -1,0 +1,83 @@
+{
+  "seed": 610007,
+  "smoke": false,
+  "mirror_engine": "legacy",
+  "spawn_floor_ms": 3.423241,
+  "warmups": 3,
+  "samples": 15,
+  "rows": [
+    {
+      "page": "ops/shipments",
+      "diagnostic": false,
+      "legacy_median_ms": 10.914347,
+      "mirror_median_ms": 10.871976,
+      "ratio": 1.0038972676172206,
+      "tokens_v0_2_1": 3446.5,
+      "tokens_legacy": 3446.5,
+      "tokens_mirror": 3446.5,
+      "misses": [],
+      "verify_misses": null,
+      "verdict": {
+        "a": "fail",
+        "b": "pass",
+        "c1": "pass",
+        "c2": "not measured"
+      }
+    },
+    {
+      "page": "desk",
+      "diagnostic": false,
+      "legacy_median_ms": 9.641421,
+      "mirror_median_ms": 9.768613,
+      "ratio": 0.9869795230909444,
+      "tokens_v0_2_1": 2491.0,
+      "tokens_legacy": 2491.0,
+      "tokens_mirror": 2491.0,
+      "misses": [],
+      "verify_misses": null,
+      "verdict": {
+        "a": "fail",
+        "b": "pass",
+        "c1": "pass",
+        "c2": "not measured"
+      }
+    },
+    {
+      "page": "cms",
+      "diagnostic": false,
+      "legacy_median_ms": 9.209787,
+      "mirror_median_ms": 9.526393,
+      "ratio": 0.9667653853877328,
+      "tokens_v0_2_1": 2526.75,
+      "tokens_legacy": 2526.75,
+      "tokens_mirror": 2526.75,
+      "misses": [],
+      "verify_misses": null,
+      "verdict": {
+        "a": "fail",
+        "b": "pass",
+        "c1": "pass",
+        "c2": "not measured"
+      }
+    },
+    {
+      "page": "ticker",
+      "diagnostic": true,
+      "legacy_median_ms": null,
+      "mirror_median_ms": null,
+      "ratio": null,
+      "tokens_v0_2_1": 524.25,
+      "tokens_legacy": 524.25,
+      "tokens_mirror": 524.25,
+      "misses": [],
+      "verify_misses": null,
+      "verdict": {
+        "a": "not measured",
+        "b": "not measured",
+        "c1": "pass",
+        "c2": "not measured"
+      }
+    }
+  ],
+  "misses": []
+}

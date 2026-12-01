@@ -133,13 +133,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/mirror-0.3' }}
+          key: bench-smoke
+
       - name: Source rule tests
         run: python3 -I -m unittest discover -s scripts -p 'check_rust_comments_test.py'
 
+      - name: Build tabref
+        run: cargo build --locked -p tabref
+
+      - name: Go/no-go unit tests
+        run: python3 -I bench/mirror/gonogo_test.py
+
       - name: Go/no-go smoke
-        run: |
-          if [[ -f bench/mirror/gonogo.py ]]; then
-            python3 -I bench/mirror/gonogo.py --smoke
-          else
-            echo "no go/no-go harness yet"
-          fi
+        env:
+          TABREF_CHROME_ARGS: "--no-sandbox"
+        run: python3 -I bench/mirror/gonogo.py --smoke
