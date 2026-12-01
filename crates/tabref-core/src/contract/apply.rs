@@ -2,7 +2,7 @@ use std::{collections::HashSet, error::Error, fmt};
 
 use serde::{Deserialize, Serialize};
 
-use super::changes::{RecordEdits, check_record_placement};
+use super::changes::{HeaderStage, RecordEdits, check_record_placement};
 use super::state_order::state_key;
 use super::{Block, BlockKind, Change, ChangeSet, Item, NodeId, PageModel};
 
@@ -103,9 +103,9 @@ pub fn apply(model: &PageModel, set: &ChangeSet) -> Result<PageModel, ApplyError
     }
     added.clear();
     let mut edits = RecordEdits::default();
-    let mut past_headers = false;
+    let mut stage = HeaderStage::default();
     for (index, record) in set.records.iter().enumerate() {
-        check_record_placement(record, index, set.records.len(), &mut past_headers)?;
+        check_record_placement(record, index, set.records.len(), &mut stage)?;
         edits
             .check(record)
             .and_then(|()| apply_record(&mut model, record, &mut seen, &mut added))
