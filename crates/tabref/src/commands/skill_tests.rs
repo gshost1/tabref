@@ -85,6 +85,17 @@ fn known_verb(verb: &str) -> bool {
             .any(|command| command.get_name() == verb)
 }
 
+/// Whether a line is a condition (`expect`, or `wait` with no flag), which
+/// is read with its quotes, since a quoted target names an element.
+fn keeps_quotes(line: &str) -> bool {
+    let mut words = line.split_whitespace();
+    match words.next() {
+        Some("expect") => true,
+        Some("wait") => !words.next().is_some_and(|word| word.starts_with("--")),
+        _ => false,
+    }
+}
+
 fn check_command(words: &[String]) -> Result<(), String> {
     let verb = words.first().map(String::as_str).unwrap_or_default();
     let rest = words.get(1..).unwrap_or_default();
@@ -113,7 +124,11 @@ fn check_steps(text: &str) -> Result<(), String> {
         return Err(format!("no steps in {text}"));
     }
     for step in &steps {
-        let words: Vec<String> = step.words.iter().map(|word| word.text.clone()).collect();
+        let words: Vec<String> = if keeps_quotes(&step.source) {
+            step.source.split_whitespace().map(str::to_owned).collect()
+        } else {
+            step.words.iter().map(|word| word.text.clone()).collect()
+        };
         if !known_verb(&step.verb()) || step.verb() == "upload" {
             return Err(format!("{}: not a step", step.source));
         }
@@ -127,7 +142,12 @@ fn check_span(span: &str) -> Result<(), String> {
         return check_steps(&format!("{span}\nsnap\nend"));
     }
     let prefixed = span.starts_with("tabref ");
-    let words = shell_words(span.strip_prefix("tabref ").unwrap_or(span));
+    let line = span.strip_prefix("tabref ").unwrap_or(span);
+    let words = if keeps_quotes(line) {
+        line.split_whitespace().map(str::to_owned).collect()
+    } else {
+        shell_words(line)
+    };
     let Some(verb) = words.first() else {
         return Ok(());
     };

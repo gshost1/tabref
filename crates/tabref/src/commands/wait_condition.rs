@@ -81,7 +81,10 @@ impl Condition {
                     "quote a value with spaces, as in: expect \"Total\" is \"value=62 00\"",
                 ));
             }
-            rest if rest.iter().any(|word| is_value(&word.text)) => {
+            rest if rest
+                .iter()
+                .any(|word| word.text.split_whitespace().any(is_value)) =>
+            {
                 return Err(AppError::invalid_args(
                     "a value= check needs an element as its target; the step's words are not repeated, since they may hold a password",
                 )
