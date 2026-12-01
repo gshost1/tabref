@@ -1,7 +1,7 @@
 use tabref_core::contract::{Deadline, NodeId, TabId, Target};
 use tabref_core::{AppError, ErrorCode};
 
-use super::super::shared::refusals::target_kind;
+use super::super::shared::refusals::{target_kind, with_fresh_marker};
 use super::{LegacyEngine, id::element_id};
 use crate::{ElementToken, LocateIntent, PageSession, locate, snapshot_page_within_budget};
 
@@ -13,7 +13,120 @@ pub(super) struct Resolved {
     pub(super) known: Vec<String>,
 }
 
+pub(super) enum RefResolution {
+    Read,
+    AllowHidden,
+    WaitUntilShown,
+}
+
 impl LegacyEngine<'_> {
+    pub(super) fn element(
+        &mut self,
+        tab: &TabId,
+        id: NodeId,
+        intent: LocateIntent,
+        deadline: Deadline,
+    ) -> Result<ElementToken, AppError> {
+        let resolution = if intent == LocateIntent::Read {
+            RefResolution::Read
+        } else {
+            RefResolution::WaitUntilShown
+        };
+        self.resolve_id(tab, id, resolution, deadline)
+    }
+
+    pub(super) fn resolve_id(
+        &mut self,
+        tab: &TabId,
+        id: NodeId,
+        resolution: RefResolution,
+        deadline: Deadline,
+    ) -> Result<ElementToken, AppError> {
+        if !self
+            .bound_refs
+            .get(tab)
+            .is_some_and(|refs| refs.contains_key(&id))
+            && !self
+                .tokens
+                .get(tab)
+                .is_some_and(|tokens| tokens.contains_key(&id))
+            && !self
+                .non_elements
+                .get(tab)
+                .is_some_and(|ids| ids.contains(&id))
+        {
+            self.read_model(tab, None, None, deadline)?;
+        }
+        let bound = self.bound_refs.get(tab).and_then(|refs| refs.get(&id));
+        if bound.is_none()
+            && self
+                .non_elements
+                .get(tab)
+                .is_some_and(|ids| ids.contains(&id))
+        {
+            return Err(target_kind());
+        }
+        let token = bound
+            .map(|(token, _, _)| token)
+            .or_else(|| self.tokens.get(tab)?.get(&id))
+            .cloned()
+            .ok_or_else(|| AppError::stale_ref("{ref}"))?;
+        let page = self.attach(&token.target_id, deadline)?;
+        let identity = self
+            .bound_refs
+            .get(tab)
+            .and_then(|refs| refs.get(&id))
+            .map(|(_, role, name)| (role, name))
+            .or_else(|| {
+                self.identities
+                    .get(tab)?
+                    .get(&id)
+                    .map(|(role, name)| (role, name))
+            });
+        if let Some((role, name)) = identity {
+            let mut live = crate::read_node_identity(self.connection, &page, &token, deadline)
+                .map_err(with_fresh_marker)?;
+            if (&live.role != role || live.identity_name() != name.as_deref())
+                && tabref_core::state::has_state(
+                    &live.presentation.states,
+                    tabref_core::state::HIDDEN,
+                )
+            {
+                if matches!(resolution, RefResolution::AllowHidden) {
+                    return Ok(token);
+                }
+                if matches!(resolution, RefResolution::WaitUntilShown) {
+                    if let Some(blocked) = crate::wait_actionable(
+                        self.connection,
+                        &page,
+                        &token,
+                        crate::ActionNeed::Shown,
+                        deadline,
+                    )? {
+                        return Err(blocked.error("{subject}"));
+                    }
+                    live = crate::read_node_identity(self.connection, &page, &token, deadline)
+                        .map_err(with_fresh_marker)?;
+                }
+            }
+            if &live.role != role || live.identity_name() != name.as_deref() {
+                return Err(with_fresh_marker(
+                    AppError::stale_ref_because("{ref} changed since its snapshot").with_details(
+                        serde_json::json!({
+                            "kind": "cdp_node_drift",
+                            "captured": {"role": role, "name": name},
+                            "live": {"role": live.role, "name": live.identity_name()},
+                        }),
+                    ),
+                ));
+            }
+        } else {
+            crate::act::remote_element::prove_document(self.connection, &page, &token, deadline)
+                .map_err(with_fresh_marker)?;
+        }
+        Ok(token)
+    }
+
     pub(super) fn resolve(
         &mut self,
         tab: &TabId,

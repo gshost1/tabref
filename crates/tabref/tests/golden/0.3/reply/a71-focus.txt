@@ -1,0 +1,2 @@
+ok focus [e3 textbox Search]; focus did not stay
+no visible page change

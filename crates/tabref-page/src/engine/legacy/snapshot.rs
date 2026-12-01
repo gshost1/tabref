@@ -93,7 +93,7 @@ impl LegacyEngine<'_> {
     pub(super) fn read_model(
         &mut self,
         tab: &TabId,
-        root: Option<NodeId>,
+        root: Option<&ElementToken>,
         since: Option<u64>,
         deadline: Deadline,
     ) -> Result<Look, AppError> {
@@ -126,7 +126,7 @@ impl LegacyEngine<'_> {
     fn model_from_capture(
         &mut self,
         tab: &TabId,
-        (root, since): (Option<NodeId>, Option<u64>),
+        (root, since): (Option<&ElementToken>, Option<u64>),
         deadline: Deadline,
         prepare: impl FnOnce(&mut Capture),
     ) -> Result<Look, AppError> {
@@ -144,25 +144,15 @@ impl LegacyEngine<'_> {
             })
             .unwrap_or_else(|| tab.clone());
         let tracked = match root {
-            Some(id) => {
-                if !capture.tokens.contains_key(&id) {
-                    let tracked = outline_with_origins(&capture.input, Some(&loaders));
-                    capture.convert(tracked, &doc);
-                }
-                let token = capture
-                    .tokens
-                    .get(&id)
-                    .ok_or_else(|| super::missing_node(id))?;
-                outline_at_with_origins(
-                    &capture.input,
-                    &token.target_id,
-                    token.backend_node_id,
-                    Some(&loaders),
-                )
-                .ok_or_else(|| {
-                    crate::act::element_errors::stale(token, "the node is absent from the outline")
-                })?
-            }
+            Some(token) => outline_at_with_origins(
+                &capture.input,
+                &token.target_id,
+                token.backend_node_id,
+                Some(&loaders),
+            )
+            .ok_or_else(|| {
+                crate::act::element_errors::stale(token, "the node is absent from the outline")
+            })?,
             None => outline_with_origins(&capture.input, Some(&loaders)),
         };
         let (body, dialogs, stats) = capture.convert(tracked, &doc);

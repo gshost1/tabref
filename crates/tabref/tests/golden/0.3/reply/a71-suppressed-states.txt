@@ -1,0 +1,2 @@
+ok click [e12 button Add to cart (disabled)]
+no visible page change

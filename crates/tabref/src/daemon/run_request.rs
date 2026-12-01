@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 use clap::Parser;
 use tabref_core::AppError;
 
+use super::caller_state::CallerId;
 use super::request_paths::apply_paths;
 use super::server_state::ServerState;
 use super::wire_request::WireRequest;
@@ -20,6 +21,7 @@ use crate::output::outcome::Outcome;
 pub(crate) fn run_request(
     state: &ServerState,
     request: WireRequest,
+    _caller: Option<CallerId>,
     cancel: &Arc<AtomicBool>,
 ) -> Result<Outcome, AppError> {
     let argv = std::iter::once("tabref".to_owned()).chain(request.argv);

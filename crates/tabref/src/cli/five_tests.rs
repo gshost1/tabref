@@ -367,6 +367,13 @@ fn batch_see_preserves_quoted_target_words() {
 
 #[test]
 fn help_lists_only_the_five_commands_and_the_setup_line() {
+    let usage = |verb| parse(&[verb, "--help"]).unwrap_err().to_string();
+    assert!(!usage("see").contains("[REF]..."));
+    assert!(usage("see").contains("Usage: tabref see [OPTIONS] [T]"));
+    assert!(
+        usage("do").contains("Usage: tabref do <VERB> [ARGS]...\n       tabref do <<'EOF'")
+            && usage("do").ends_with("upload, wait, note\n")
+    );
     let help = parse(&["--help"]).unwrap_err();
     assert_eq!(help.kind(), ErrorKind::DisplayHelp);
     let text = help.to_string();

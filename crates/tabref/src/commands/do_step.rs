@@ -1,4 +1,6 @@
 use serde_json::json;
+use tabref_core::contract::ActOptions;
+use tabref_core::contract::legacy::LegacyLate;
 use tabref_core::{AppError, Deadline};
 use tabref_page::{LocateIntent, Word, scroll_into_view};
 
@@ -90,34 +92,64 @@ pub(crate) fn run_step(
             )));
         }
     };
-    let late = match (&acted.effects, last, step.verb().as_str()) {
-        (Some(effects), false, "click" | "double-click" | "press") => {
-            match session.follow_late(effects, deadline) {
-                Ok(page) => page.map(|page| Ok((effects.url_before.clone(), page))),
-                Err(error) => Some(Err(unread_note("where the step led", &error))),
-            }
-        }
-        _ => None,
+    let options = act_options(&step.verb(), last);
+    let late = if let Some(effects) = &acted.effects
+        && options.follow_late_navigation
+    {
+        let late = match session.follow_late(effects, deadline) {
+            Ok(page) => page.map(|page| LegacyLate::Followed {
+                url: page.url,
+                title: page.title,
+            }),
+            Err(error) => Some(LegacyLate::Failed { error }),
+        };
+        late.map(|late| (effects.url_before.clone(), late))
+    } else {
+        None
     };
     let (mut text, mut data) = step_report(session, acted, last)?;
-    if let Some(Err(note)) = &late {
-        text.push('\n');
-        text.push_str(note);
-        record_unread(&mut data, note);
-    }
-    if let Some(Ok((before, page))) = late {
-        let summary_end = text.find('\n').unwrap_or(text.len());
-        text.insert_str(
-            summary_end,
-            &format!(
-                " -> {} {} (after the step settled)",
-                short_url(&before, &page.url),
-                quote_text(&page.title)
-            ),
-        );
+    if let Some((before, late)) = late {
+        render_late(&mut text, &mut data, &before, late);
     }
     Ok(StepDone { text, data })
 }
+
+fn act_options(verb: &str, last: bool) -> ActOptions {
+    ActOptions {
+        follow_late_navigation: !last && matches!(verb, "click" | "double-click" | "press"),
+    }
+}
+
+pub(super) fn render_late(
+    text: &mut String,
+    data: &mut serde_json::Value,
+    before: &str,
+    late: LegacyLate,
+) {
+    match late {
+        LegacyLate::Followed { url, title } => {
+            let summary_end = text.find('\n').unwrap_or(text.len());
+            text.insert_str(
+                summary_end,
+                &format!(
+                    " -> {} {} (after the step settled)",
+                    short_url(before, &url),
+                    quote_text(&title)
+                ),
+            );
+        }
+        LegacyLate::Failed { error } => {
+            let note = unread_note("where the step led", &error);
+            text.push('\n');
+            text.push_str(&note);
+            record_unread(data, &note);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "do_late_tests.rs"]
+mod late_tests;
 
 fn see_step(
     session: &mut Session,

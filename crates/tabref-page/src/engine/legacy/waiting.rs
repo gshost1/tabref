@@ -6,6 +6,7 @@ use super::super::shared::refusals::target_kind;
 use super::super::shared::waiting::{timed_out, wait_idle};
 use super::LegacyEngine;
 use super::events::download_event;
+use super::resolve::RefResolution;
 use crate::{LocateIntent, next_download_event, wait_for_state, wait_for_text, wait_for_url};
 
 impl LegacyEngine<'_> {
@@ -46,8 +47,19 @@ impl LegacyEngine<'_> {
                     Target::Locate(locator) => locator.describe(),
                     _ => return Err(target_kind()),
                 };
-                let target = self.resolve(tab, target, LocateIntent::Read, deadline);
                 let target = match target {
+                    Target::Id(id) => self
+                        .resolve_id(tab, id, RefResolution::AllowHidden, deadline)
+                        .and_then(|token| {
+                            let page = self.attach(&token.target_id, deadline)?;
+                            Ok((page, token))
+                        }),
+                    Target::Locate(_) => self
+                        .resolve(tab, target, LocateIntent::Read, deadline)
+                        .map(|target| (target.page, target.token)),
+                    _ => return Err(target_kind()),
+                };
+                let (page, token) = match target {
                     Ok(target) => target,
                     Err(error)
                         if state.absent()
@@ -63,13 +75,7 @@ impl LegacyEngine<'_> {
                     }
                     Err(error) => return Err(error),
                 };
-                let outcome = wait_for_state(
-                    self.connection,
-                    &target.page,
-                    &target.token,
-                    &state,
-                    deadline,
-                )?;
+                let outcome = wait_for_state(self.connection, &page, &token, &state, deadline)?;
                 if !outcome.held {
                     let state = state.describe();
                     return Err(timed_out(&format!("{label} to be {state}"), deadline)

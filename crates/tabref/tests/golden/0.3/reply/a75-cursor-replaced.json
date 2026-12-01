@@ -1,0 +1,278 @@
+{
+  "command": "tabref do click e12",
+  "session": {
+    "tab": "tab-a",
+    "next": 300,
+    "refs": {
+      "tab-a": {
+        "1228872321": 231,
+        "1495254255": 12,
+        "1700000001": 5
+      }
+    },
+    "notes": [],
+    "cursor": {
+      "version": 10,
+      "shown": {
+        "ids": [
+          1495254255
+        ],
+        "cuts": []
+      }
+    }
+  },
+  "kind": "action",
+  "action": {
+    "click": {
+      "count": 1
+    }
+  },
+  "outcome": {
+    "target": 1495254255,
+    "delivery": {
+      "delivered": {
+        "verified": true
+      }
+    },
+    "settle": {
+      "ms": 12,
+      "end": "quiet",
+      "near_empty": false
+    },
+    "changes": {
+      "changes": {
+        "from": 20,
+        "to": 21,
+        "navigated": false,
+        "overflow": false,
+        "coverage": {
+          "unread_frames": 0,
+          "unchecked_blocks": 0
+        },
+        "churn": [],
+        "records": []
+      }
+    },
+    "events": [],
+    "readback": null,
+    "legacy": null
+  },
+  "look": {
+    "model": {
+      "tab": "tab-a",
+      "version": 21,
+      "url": "https://fixture.test/cart",
+      "title": "Cart",
+      "body": {
+        "id": 2316239926,
+        "kind": "generic",
+        "items": [
+          {
+            "control": {
+              "id": 1495254255,
+              "name": "Apply",
+              "role": "button",
+              "stable": {
+                "key": "anchor-591fc4ef",
+                "ambiguous": false
+              },
+              "href": null,
+              "value": null,
+              "states": [],
+              "options": [],
+              "clickable": true,
+              "addressable": true
+            }
+          },
+          {
+            "control": {
+              "id": 1700000001,
+              "name": "Following",
+              "role": "button",
+              "stable": {
+                "key": "anchor-591fc4ef",
+                "ambiguous": false
+              },
+              "href": null,
+              "value": null,
+              "states": [],
+              "options": [],
+              "clickable": true,
+              "addressable": true
+            }
+          },
+          {
+            "text": {
+              "id": 717219381,
+              "text": "Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. "
+            }
+          }
+        ],
+        "label": null,
+        "key": null,
+        "stable": null,
+        "rows_below": null
+      },
+      "dialogs": {
+        "id": 1926545838,
+        "kind": "dialogs",
+        "items": [],
+        "label": null,
+        "key": null,
+        "stable": null,
+        "rows_below": null
+      },
+      "ref_order": [
+        {
+          "id": 1495254255,
+          "role": "button",
+          "name": "Apply"
+        },
+        {
+          "id": 1700000001,
+          "role": "button",
+          "name": "Following"
+        }
+      ],
+      "frames": {
+        "stats": {
+          "shown": 0,
+          "tiny": 0,
+          "cross_origin": 0,
+          "empty": 0,
+          "unread": 0
+        },
+        "skipped": []
+      },
+      "truncated": null
+    },
+    "since": null
+  },
+  "before": {
+    "tab": "tab-a",
+    "version": 20,
+    "url": "https://fixture.test/cart",
+    "title": "Cart",
+    "body": {
+      "id": 2316239926,
+      "kind": "generic",
+      "items": [
+        {
+          "control": {
+            "id": 1495254255,
+            "name": "Apply",
+            "role": "button",
+            "stable": {
+              "key": "anchor-591fc4ef",
+              "ambiguous": false
+            },
+            "href": null,
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        },
+        {
+          "control": {
+            "id": 1700000001,
+            "name": "Following",
+            "role": "button",
+            "stable": {
+              "key": "anchor-591fc4ef",
+              "ambiguous": false
+            },
+            "href": null,
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        },
+        {
+          "text": {
+            "id": 717219381,
+            "text": "Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. "
+          }
+        }
+      ],
+      "label": null,
+      "key": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {
+      "id": 1926545838,
+      "kind": "dialogs",
+      "items": [],
+      "label": null,
+      "key": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "ref_order": [
+      {
+        "id": 1495254255,
+        "role": "button",
+        "name": "Apply"
+      },
+      {
+        "id": 1700000001,
+        "role": "button",
+        "name": "Following"
+      }
+    ],
+    "frames": {
+      "stats": {
+        "shown": 0,
+        "tiny": 0,
+        "cross_origin": 0,
+        "empty": 0,
+        "unread": 0
+      },
+      "skipped": []
+    },
+    "truncated": null
+  },
+  "new_tab": null,
+  "downloads": {},
+  "since_cursor": {
+    "changes": {
+      "from": 10,
+      "to": 21,
+      "navigated": false,
+      "overflow": false,
+      "coverage": {
+        "unread_frames": 0,
+        "unchecked_blocks": 0
+      },
+      "churn": [],
+      "records": [
+        {
+          "replaced": {
+            "id": 1700000001,
+            "item": {
+              "control": {
+                "id": 1700000001,
+                "name": "Following",
+                "role": "button",
+                "stable": {
+                  "key": "anchor-591fc4ef",
+                  "ambiguous": false
+                },
+                "href": null,
+                "value": null,
+                "states": [],
+                "options": [],
+                "clickable": true,
+                "addressable": true
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

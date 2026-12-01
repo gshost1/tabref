@@ -7,7 +7,7 @@ use crate::ElementToken;
 
 use super::super::{
     LegacyEngine,
-    shared::refusals::{refusal, uncertain},
+    shared::refusals::{refusal, uncertain, with_fresh_marker},
 };
 use super::{MirrorEngine, live::count};
 
@@ -27,7 +27,13 @@ impl MirrorEngine {
         deadline: Deadline,
     ) -> Result<(PageSession, ElementToken), AppError> {
         self.ids.check_id(tab, id).map_err(|code| {
-            AppError::stale_ref(&id.0.to_string()).with_details(serde_json::json!({"kind": code}))
+            let error =
+                AppError::stale_ref("{ref}").with_details(serde_json::json!({"kind": code}));
+            if code == RefusalCode::CdpNodeGone {
+                with_fresh_marker(error)
+            } else {
+                error
+            }
         })?;
         let frame = self
             .tabs
@@ -61,13 +67,15 @@ impl MirrorEngine {
                     }
                 };
                 let loader_id = current_loader(conn, &target, &frame.world.frame_id, deadline)?
-                    .ok_or_else(|| AppError::stale_ref(&id.0.to_string()))?;
+                    .ok_or_else(|| with_fresh_marker(AppError::stale_ref("{ref}")))?;
                 let backend_node_id = frame
                     .ax
                     .backend((conn, mirror, &frame.world), dom, deadline)?
                     .ok_or_else(|| {
-                        AppError::stale_ref(&id.0.to_string())
-                            .with_details(serde_json::json!({"kind":"cdp_node_gone"}))
+                        with_fresh_marker(
+                            AppError::stale_ref("{ref}")
+                                .with_details(serde_json::json!({"kind":"cdp_node_gone"})),
+                        )
                     })?;
                 let token = ElementToken {
                     target_id: target.target_id.clone(),
@@ -77,7 +85,7 @@ impl MirrorEngine {
                 };
                 Ok((target, token))
             })
-            .ok_or_else(|| AppError::stale_ref(tab))?
+            .ok_or_else(|| with_fresh_marker(AppError::stale_ref("{ref}")))?
     }
 
     fn verify(

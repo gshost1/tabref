@@ -80,25 +80,37 @@ pub(crate) fn act(
     let background = !session.launched_by_tabref()
         && !page_focused(session.connection(), &target.session, deadline)?;
     let (effects, held) = focus_and_settle(session, &target, &chosen, deadline)?;
-    let mut summary = target.label.clone();
+    let (summary, data) = focus_receipt(&target.label, held, background);
+    Ok(Acted {
+        verb: "focus",
+        data,
+        summary,
+        effects: Some(effects),
+        known: target.known,
+    })
+}
+
+pub(super) fn focus_receipt(
+    label: &str,
+    held: bool,
+    background: bool,
+) -> (String, serde_json::Value) {
+    let mut summary = label.to_owned();
     if !held {
         summary.push_str(MOVED_AWAY);
     }
     if background {
         summary.push_str(IN_BACKGROUND);
     }
-    Ok(Acted {
-        verb: "focus",
-        data: json!({
+    (
+        summary,
+        json!({
             "action": "focus",
-            "target": target.label,
+            "target": label,
             "focused": held,
             "background": background,
         }),
-        summary,
-        effects: Some(effects),
-        known: target.known,
-    })
+    )
 }
 
 /// Focuses `chosen`, starts the page's watch on the focus at once, and

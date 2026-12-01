@@ -4,7 +4,7 @@ use super::escaped::Escaped;
 use super::ref_book::Numbering;
 use super::tokens::control_token;
 
-const PACK_MAX: usize = 110;
+pub(super) const PACK_MAX: usize = 110;
 
 pub(super) enum Part<'a> {
     Text(NodeId, String),

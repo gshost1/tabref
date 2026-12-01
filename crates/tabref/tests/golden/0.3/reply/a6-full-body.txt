@@ -1,0 +1,5 @@
+ok press Escape
+first look: full view
+page "Cart" https://fixture.test/cart
+A full view with content.
+-- 1 line, 26 chars, all shown

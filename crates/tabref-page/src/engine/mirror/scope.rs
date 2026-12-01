@@ -14,7 +14,7 @@ pub(super) fn scope(model: &mut PageModel, id: NodeId) -> Result<(), AppError> {
     } else {
         let item = find(&model.body, id)
             .or_else(|| find(&model.dialogs, id))
-            .ok_or_else(|| AppError::stale_ref(&id.0.to_string()))?;
+            .ok_or_else(|| AppError::stale_ref("{ref}"))?;
         if let Item::Block(block) = item {
             model.body = block.clone();
         } else {

@@ -1,0 +1,1 @@
+error target_kind: click takes a control, not a block

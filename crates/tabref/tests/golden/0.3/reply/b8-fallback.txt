@@ -1,0 +1,2 @@
+error cdp_value_rejected: the page rejected the value
+hint: tabref see before retrying
