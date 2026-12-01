@@ -13,6 +13,8 @@ SCRIPT = HERE / "script-0.2.txt"
 REF_USE = re.compile(r"\{ref:([^{}]+)\}")
 REF = r"(?:@s[A-Za-z0-9]+:)?e[0-9]+"
 PATH_USE = re.compile(r"(?<![\w-])(URL|TMP|FIXTURES)(?=/|$)")
+GLOBAL_VALUE_OPTIONS = {"--cdp", "--tab", "--timeout", "--dialog"}
+TARGET_ID = rb"(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8})"
 
 
 def sections():
@@ -56,9 +58,43 @@ def resolve_ref(label, previous):
 
 def normalize(data, port, root):
     data = re.sub(rb"@s[A-Za-z0-9]+:", b"", data)
+    data = re.sub(rb"\b[0-9]+ ?ms\b", b"Nms", data)
     data = re.sub(rb"(?<![0-9])" + port + rb"(?![0-9])", b"PORT", data)
-    data = data.replace(os.fsencode(root), b"TMP")
-    return re.sub(rb"\b[0-9]+ms\b", b"Nms", data)
+    return data.replace(os.fsencode(root), b"TMP")
+
+
+def command_args(args):
+    pending = iter(args)
+    for arg in pending:
+        if arg in GLOBAL_VALUE_OPTIONS:
+            next(pending, None)
+        elif arg == "--":
+            return list(pending)
+        elif not arg.startswith("-"):
+            return [arg, *pending]
+    return []
+
+
+def normalize_receipt(data, args, exit_code, is_stdout):
+    data = re.sub(rb'("elapsed_ms":)[0-9]+', rb"\g<1>N", data)
+    if exit_code or not is_stdout:
+        return data
+    command = command_args(args)
+    is_json = "--json" in args
+    if command[:1] == ["close"] and "--browser" in command[1:]:
+        if is_json:
+            return re.sub(rb'("(?:pid|stopped_daemon)":)[0-9]+', rb"\g<1>PID", data)
+        return re.sub(rb"^(.*?'open --launch' started \(pid )[0-9]+(?=\))", rb"\g<1>PID", data)
+    if command[:1] in (["tabs"], ["close"]):
+        if is_json:
+            keys = rb"id|closed" if command[0] == "close" else rb"id"
+            return re.sub(rb'("(?:' + keys + rb')":")' + TARGET_ID + rb'(?=")', rb"\g<1>TARGET", data)
+        data = re.sub(rb"^([ *]\[[0-9]+\] .* id=)" + TARGET_ID + rb"$", rb"\g<1>TARGET", data, flags=re.M)
+        if command[0] == "close":
+            data = re.sub(rb"^(closed id=)" + TARGET_ID + rb"(?=[;,])", rb"\g<1>TARGET", data)
+            data = re.sub(rb"^(closed id=TARGET; [0-9]+ tabs? left, current \[[0-9]+\] id=)"
+                          + TARGET_ID + rb"(?=[:;\n]|$)", rb"\g<1>TARGET", data)
+    return data
 
 
 def invoke(binary, args, env):
@@ -108,6 +144,7 @@ def run_section(binary, extra, commands, port):
                 output.extend(f"$ tabref {shlex.join(args)}\n".encode())
                 for label, content in (("stdout", result.stdout), ("stderr", result.stderr)):
                     output.extend(f"{label}:\n".encode())
+                    content = normalize_receipt(content, args, result.returncode, label == "stdout")
                     output.extend(content)
                     if content and not content.endswith(b"\n"):
                         output.extend(b"\n")

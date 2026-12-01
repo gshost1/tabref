@@ -1,0 +1,51 @@
+$ tabref open --launch http://127.0.0.1:PORT/unchanged.html --profile TMP/profile
+stdout:
+page "Unchanged" http://127.0.0.1:PORT/unchanged.html · refs eN = eN
+# Unchanged
+Ready
+[e1 button Noop]
+-- 3 lines, 35 chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref open --new-tab http://127.0.0.1:PORT/empty.html
+stdout:
+new tab [1]
+page "Empty" http://127.0.0.1:PORT/empty.html
+-- 0 lines, 0 chars, all shown
+stderr:
+exit: 0
+
+$ tabref tabs
+stdout:
+ [0] "Unchanged" http://127.0.0.1:PORT/unchanged.html id=TARGET
+*[1] "Empty" http://127.0.0.1:PORT/empty.html id=TARGET
+stderr:
+exit: 0
+
+$ tabref --json tabs
+stdout:
+{"version":"1.0","ok":true,"command":"tabs","data":{"tabs":[{"current":false,"id":"TARGET","index":0,"title":"Unchanged","url":"http://127.0.0.1:PORT/unchanged.html"},{"current":true,"id":"TARGET","index":1,"title":"Empty","url":"http://127.0.0.1:PORT/empty.html"}]}}
+stderr:
+exit: 0
+
+$ tabref close
+stdout:
+closed id=TARGET; 1 tab left, current [0] id=TARGET; 'tabref tabs' lists them
+stderr:
+exit: 0
+
+$ tabref open --new-tab http://127.0.0.1:PORT/empty.html
+stdout:
+new tab [1]
+page "Empty" http://127.0.0.1:PORT/empty.html
+-- 0 lines, 0 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json close
+stdout:
+{"version":"1.0","ok":true,"command":"close","data":{"closed":"TARGET","current":{"id":"TARGET","index":0},"tabs_left":1}}
+stderr:
+exit: 0

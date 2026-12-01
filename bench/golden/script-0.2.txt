@@ -168,7 +168,6 @@ click Go
 --json click Noop
 
 # tabs-and-close
-#! excluded: text id=XXXXXXXX; JSON data.tabs[].id, data.closed, data.current.id
 open --launch URL/unchanged.html
 open --new-tab URL/empty.html
 tabs
@@ -178,14 +177,12 @@ open --new-tab URL/empty.html
 --json close
 
 # close-browser
-#! excluded: text pid N; JSON data.pid, data.stopped_daemon
 open --launch URL/unchanged.html
 close --browser
 open --launch URL/unchanged.html
 --json close --browser
 
 # waits-direct
-#! excluded: text "ok after N ms"; JSON data.elapsed_ms
 open --launch URL/unchanged.html
 wait --text Ready
 wait --gone Missing
@@ -197,13 +194,11 @@ wait --idle
 --json wait --idle
 
 # wait-timeout
-#! excluded: text and JSON error.message "waited N ms"
 open --launch URL/unchanged.html
 --timeout 200 wait --text Missing
 --json --timeout 200 wait --text Missing
 
 # download-json
-#! excluded: JSON data.downloads[].elapsed_ms
 open --launch --download-dir TMP/downloads URL/download.html
 --json click Export
 
