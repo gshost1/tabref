@@ -20,7 +20,8 @@ pub(crate) fn render_find(text: &str, hits: &[Hit], page_url: &str, refs: &mut R
         .filter(|hit| hit.hidden)
         .map(|hit| hit.hits)
         .sum();
-    let mut out = format!("{total} matches for {text}");
+    let matches = if total == 1 { "match" } else { "matches" };
+    let mut out = format!("{total} {matches} for {text}");
     if hidden > 0 {
         let _ = write!(out, " ({hidden} hidden)");
     }
@@ -52,9 +53,10 @@ pub(crate) fn render_find(text: &str, hits: &[Hit], page_url: &str, refs: &mut R
     }
     if hits.len() > MAX_HITS {
         let more: usize = hits[MAX_HITS..].iter().map(|hit| hit.hits).sum();
+        let matches = if more == 1 { "match" } else { "matches" };
         let _ = writeln!(
             out,
-            "… {more} more matches: tabref see --find \"<longer text>\""
+            "… {more} more {matches}: tabref see --find \"<longer text>\""
         );
     }
     numbers.finish();

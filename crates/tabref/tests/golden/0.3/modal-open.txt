@@ -4,7 +4,7 @@ dialog "Privacy choices":
   [e167 button Accept all] [e168 button Reject all] [e169 button Choose purposes]
 dialog "Sign in":
   ## Sign in
-  [e170 textbox Email] [e171 textbox Password = "••••"] [e172 button Sign in]
+  [e170 textbox Email] [e171 textbox Password = ""] [e172 button Sign in]
 # Today
 Rain is expected across the region this afternoon, clearing by the evening.
--- 8 lines, 519 chars, all shown
+-- 8 lines, 515 chars, all shown

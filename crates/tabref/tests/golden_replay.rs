@@ -74,7 +74,7 @@ impl Replay {
                     &self.options.page_url,
                     &mut refs,
                 );
-                format!("{reply}\n")
+                format!("{}\n", serde_json::to_string(&reply).unwrap())
             }
             "see --find" => render_find(
                 &self.options.text,
@@ -83,13 +83,14 @@ impl Replay {
                 &mut refs,
             ),
             "open" | "see" | "see --rows" => {
-                render_view(
-                    self.model.as_ref().unwrap(),
-                    self.options.root,
-                    &self.options.view,
-                    &mut refs,
-                )
-                .text
+                let model = self.model.as_ref().unwrap();
+                let rendered = render_view(model, self.options.root, &self.options.view, &mut refs);
+                if self.options.json {
+                    let reply = view_json(&self.command, model, &rendered, &refs);
+                    format!("{}\n", serde_json::to_string(&reply).unwrap())
+                } else {
+                    rendered.text
+                }
             }
             "see --text" => {
                 render_main(
@@ -209,7 +210,7 @@ fn json_keeps_the_contract_model_and_annotates_printed_controls_only() {
     let root = book.resolve(&model.tab, "e3").unwrap();
     let rendering = render_view(&model, Some(root), &replay.options.view, &mut book);
     assert_eq!(rendering.printed, [root]);
-    let json = view_json("see", &model, &rendering, &book);
+    let json = serde_json::to_value(view_json("see", &model, &rendering, &book)).unwrap();
     assert_eq!(json["version"], "0.3");
     assert_eq!(json["text"], rendering.text);
     let mut view = json["data"]["view"].clone();
@@ -224,13 +225,14 @@ fn find_json_annotates_controls_and_expanders_only_in_the_printed_rows() {
     let replay = load(&directory().join("find-over-limit.json"));
     let mut book = replay.book();
     let hits = replay.hits.unwrap();
-    let json = find_json(
+    let json = serde_json::to_value(find_json(
         &replay.command,
         &replay.options.text,
         &hits,
         &replay.options.page_url,
         &mut book,
-    );
+    ))
+    .unwrap();
     let mut data = json["data"]["hits"].clone();
     assert_eq!(json["version"], "0.3");
     assert_eq!(json["command"], "see --find");

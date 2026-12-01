@@ -1,7 +1,8 @@
 use tabref_core::contract::{Block, BlockKind, Item};
 
-use super::body::{Layout, inline_parts, label_line};
-use super::lines::{Line, Part, WindowCut, WindowKind};
+use super::body::{Layout, inline_parts, label_line, quantity};
+use super::lines::{Line, Part, Unloaded, WindowCut, WindowKind};
+use super::tokens::quote;
 
 pub(super) const DEFAULT_ROWS: usize = 20;
 
@@ -12,15 +13,21 @@ enum Omitted {
 
 impl<'a> Layout<'a> {
     pub(super) fn list(&mut self, block: &'a Block, depth: usize) {
+        let start = self.lines.len();
         let count = blocks(block)
             .filter(|item| item.kind == BlockKind::ListItem)
             .count();
-        if count == 0 && !block.items.is_empty() {
+        if count == 0 && !block.items.is_empty() && block_label(block).is_none() {
             self.children(block, depth);
+            self.unloaded(block, depth, WindowKind::Items, start);
             return;
         }
-        self.lines
-            .push(label_line(block, format!("{count} items:"), depth));
+        let count_label = quantity(count, "item");
+        let title = match block_label(block) {
+            Some(label) => format!("list {} {count_label}:", quote(label)),
+            None => format!("{count_label}:"),
+        };
+        self.lines.push(label_line(block, title, depth));
         let range = self.bounds(count);
         let mut pending = 0;
         let mut position = 0;
@@ -71,13 +78,16 @@ impl<'a> Layout<'a> {
             }
         }
         self.items(&block.items[pending..], depth);
+        self.unloaded(block, depth, WindowKind::Items, start);
     }
 
     pub(super) fn table(&mut self, block: &'a Block, depth: usize) {
+        let start = self.lines.len();
         let mut rows = Vec::new();
         collect_rows(block, &mut rows);
-        if rows.is_empty() && !block.items.is_empty() {
+        if rows.is_empty() && !block.items.is_empty() && block_label(block).is_none() {
             self.children(block, depth);
+            self.unloaded(block, depth, WindowKind::Rows, start);
             return;
         }
         let headers = rows
@@ -89,12 +99,20 @@ impl<'a> Layout<'a> {
             })
             .count();
         let count = rows.len() - headers;
-        let mut label = label_line(block, format!("table {count} rows:"), depth);
+        let count_label = quantity(count, "row");
+        let title = match block_label(block) {
+            Some(label) => format!("table {} {count_label}:", quote(label)),
+            None => format!("table {count_label}:"),
+        };
+        let mut label = label_line(block, title, depth);
         if headers > 0 {
             label.ids.push(rows[0].id);
             label.parts.extend(cells(rows[0]));
         }
         self.lines.push(label);
+        if rows.is_empty() {
+            self.children(block, depth + 1);
+        }
         for row in rows.iter().take(headers).skip(1) {
             self.push_row(row, depth + 1, None);
         }
@@ -121,6 +139,22 @@ impl<'a> Layout<'a> {
                 count,
                 Omitted::After(count - range.end),
             );
+        }
+        self.unloaded(block, depth + 1, WindowKind::Rows, start);
+    }
+
+    fn unloaded(&mut self, block: &Block, depth: usize, kind: WindowKind, start: usize) {
+        if let Some(count) = block.rows_below.filter(|&count| count > 0) {
+            self.lines.push(Line {
+                depth,
+                unloaded: Some(Unloaded {
+                    kind,
+                    count,
+                    start,
+                    label: block_label(block).map(str::to_owned),
+                }),
+                ..Line::default()
+            });
         }
     }
 
@@ -158,15 +192,11 @@ impl<'a> Layout<'a> {
     fn marker(&mut self, depth: usize, kind: WindowKind, total: usize, omitted: Omitted) {
         let noun = kind.noun();
         let (count, first, text) = match omitted {
-            Omitted::Before(count) => (
-                count,
-                1,
-                format!("{count} {noun}{} before these", plural(count)),
-            ),
+            Omitted::Before(count) => (count, 1, format!("{} before these", quantity(count, noun))),
             Omitted::After(count) => (
                 count,
                 total - count + 1,
-                format!("{count} more {noun}{}", plural(count)),
+                quantity(count, &format!("more {noun}")),
             ),
         };
         let hint = format!("tabref see --rows {first}-");
@@ -179,8 +209,8 @@ impl<'a> Layout<'a> {
     }
 }
 
-fn plural(count: usize) -> &'static str {
-    if count == 1 { "" } else { "s" }
+fn block_label(block: &Block) -> Option<&str> {
+    block.label.as_deref().filter(|label| !label.is_empty())
 }
 
 fn blocks(block: &Block) -> impl Iterator<Item = &Block> {

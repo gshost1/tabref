@@ -34,33 +34,32 @@ impl<'a> Layout<'a> {
             BlockKind::List => self.list(block, depth),
             BlockKind::Table => self.table(block, depth),
             BlockKind::Heading(level) => {
-                if level > &0 {
-                    let mut line = label_line(block, "#".repeat(usize::from(*level)), depth);
-                    let mut parts = inline_parts(block);
-                    if parts.is_empty() {
-                        if let Some(label) = block
-                            .label
-                            .as_deref()
-                            .map(plain)
-                            .filter(|label| !label.is_empty())
-                        {
-                            parts.push(Part::Text(block.id, label));
-                        } else {
-                            return;
-                        }
-                    }
-                    line.parts.extend(parts);
-                    self.lines.push(line);
+                let mut parts = inline_parts(block);
+                if parts.is_empty() {
+                    let Some(label) = block.label.as_deref().map(plain).filter(|s| !s.is_empty())
+                    else {
+                        return;
+                    };
+                    parts.push(Part::Text(block.id, label));
                 }
+                let mut line =
+                    label_line(block, "#".repeat(usize::from((*level).clamp(1, 6))), depth);
+                line.parts = parts;
+                self.lines.push(line);
             }
-            BlockKind::Dialog => {
+            BlockKind::Dialog | BlockKind::AlertDialog => {
+                let kind = if block.kind == BlockKind::AlertDialog {
+                    "alert"
+                } else {
+                    "dialog"
+                };
                 let title = block
                     .label
                     .as_deref()
                     .filter(|label| !label.is_empty())
                     .map_or_else(
-                        || "dialog:".to_owned(),
-                        |label| format!("dialog {}:", quote(label)),
+                        || format!("{kind}:"),
+                        |label| format!("{kind} {}:", quote(label)),
                     );
                 let line = label_line(block, title, depth);
                 self.lines.push(line);
@@ -144,7 +143,10 @@ impl<'a> Layout<'a> {
                                 .filter(|line| !line.trim().is_empty())
                                 .map(|line| Line {
                                     depth,
-                                    parts: vec![Part::Text(*id, escape_brackets(line))],
+                                    parts: vec![Part::Text(
+                                        *id,
+                                        escape_line_start(escape_brackets(line)),
+                                    )],
                                     ..Line::default()
                                 }),
                         );
@@ -159,8 +161,11 @@ impl<'a> Layout<'a> {
             self.lines.truncate(before + PRE_LINES);
             self.lines.push(Line {
                 depth,
-                prefix: format!("… {} more lines: tabref see --full", added - PRE_LINES),
-                cut: added - PRE_LINES,
+                prefix: format!(
+                    "… {}: tabref see --full",
+                    quantity(added - PRE_LINES, "more line")
+                ),
+                code_cut: added - PRE_LINES,
                 ..Line::default()
             });
         }
@@ -172,7 +177,6 @@ impl<'a> Layout<'a> {
             wrap: true,
             ..Line::default()
         };
-        let mut cut = 0;
         for item in items {
             match item {
                 Flow::Text(id, text) => {
@@ -183,7 +187,7 @@ impl<'a> Layout<'a> {
                     let len = text.chars().count();
                     if !self.opts.full && len > PROSE_MAX {
                         text = cut_chars(&text, PROSE_MAX);
-                        cut += 1;
+                        line.paragraph_cut += 1;
                     }
                     if line.parts.is_empty() {
                         text = escape_line_start(text);
@@ -198,14 +202,6 @@ impl<'a> Layout<'a> {
         }
         if !line.parts.is_empty() {
             self.lines.push(line);
-        }
-        if cut > 0 {
-            self.lines.push(Line {
-                depth,
-                prefix: format!("… {}: tabref see --full", quantity(cut, "more paragraph")),
-                cut,
-                ..Line::default()
-            });
         }
     }
 }

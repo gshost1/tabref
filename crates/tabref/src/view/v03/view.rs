@@ -8,6 +8,7 @@ use super::body::{Layout, Node, find, main_block, quantity};
 use super::lines::{Line, Output, WindowKind};
 use super::metadata::{FIND_HINT, frames_line, header, size, truncation_line};
 use super::ref_book::Numbering;
+use super::tokens::quote;
 
 const VIEW_BUDGET: usize = 12_000;
 const ALL_BUDGET: usize = 80_000;
@@ -82,14 +83,19 @@ fn render(
         VIEW_BUDGET
     };
     let mut numbers = refs.numbering();
-    let body = fit(&layout.lines, &mut numbers, &model.url, budget);
+    let budget_hint = if opts.all {
+        FIND_HINT
+    } else {
+        "tabref see --all"
+    };
+    let body = fit(&layout.lines, &mut numbers, &model.url, budget, budget_hint);
     numbers.finish();
     let mut output = vec![header(model)];
     let mut printed = Vec::new();
     let mut seen = HashSet::new();
     let (line_count, chars) = (body.lines.len(), body.lines.iter().map(Output::cost).sum());
     for line in body.lines {
-        printed.extend(line.ids.into_iter().filter(|id| seen.insert(*id)));
+        printed.extend(line.printed().filter(|id| seen.insert(*id)));
         output.push(line.text);
     }
     if root.is_none()
@@ -111,18 +117,26 @@ fn render(
     if body.items > 0 {
         cuts.push(quantity(body.items, "item"));
     }
-    if body.budget_cut > 0 {
-        cuts.push(quantity(body.budget_cut, "line"));
-        more.push("tabref see --all".to_owned());
+    let budget_cut = body.budget_cut + body.clipped;
+    let line_cut = budget_cut + body.code_cut;
+    if line_cut > 0 {
+        cuts.push(quantity(line_cut, "line"));
     }
-    if body.shortened > 0 {
-        cuts.push(quantity(body.shortened, "paragraph"));
+    if budget_cut > 0 && !opts.all {
+        more.push(budget_hint.to_owned());
+    }
+    if body.paragraph_cut > 0 {
+        cuts.push(quantity(body.paragraph_cut, "paragraph"));
+    }
+    if body.code_cut > 0 || body.paragraph_cut > 0 {
         more.push("tabref see --full".to_owned());
     }
     let footer = if cuts.is_empty() {
         format!("-- {size}, all shown")
     } else {
-        more.push(FIND_HINT.to_owned());
+        if budget_cut > 0 || body.rows > 0 || body.items > 0 {
+            more.push(FIND_HINT.to_owned());
+        }
         format!(
             "-- {size}; cut: {}; more: {}",
             cuts.join(", "),
@@ -142,44 +156,82 @@ struct Fitted {
     items: usize,
     hints: Vec<String>,
     budget_cut: usize,
-    shortened: usize,
+    clipped: usize,
+    code_cut: usize,
+    paragraph_cut: usize,
 }
 
-fn fit(lines: &[Line<'_>], numbers: &mut Numbering<'_>, url: &str, budget: usize) -> Fitted {
+fn fit(
+    lines: &[Line<'_>],
+    numbers: &mut Numbering<'_>,
+    url: &str,
+    budget: usize,
+    budget_hint: &str,
+) -> Fitted {
     let start = numbers.mark();
     let mut size = 0;
+    let mut line_count = 0;
     let mut reserve = 0;
-    for line in lines {
-        let cost = line
-            .render(numbers, url)
-            .iter()
-            .map(Output::cost)
-            .sum::<usize>();
-        size += cost;
-        if line.keep {
-            reserve += cost;
+    let mut last_ref = None;
+    for (index, line) in lines.iter().enumerate() {
+        for output in render_line(line, numbers, url, last_ref) {
+            if let Some(reference) = output.last_ref() {
+                last_ref = Some((index, reference));
+            }
+            let cost = output.cost();
+            line_count += 1;
+            size += cost;
+            if line.keep {
+                reserve += cost;
+            }
         }
     }
     numbers.rewind(start);
-    let room = if size > budget { budget - 500 } else { budget };
+    last_ref = None;
+    let room = if size > budget && line_count > 1 {
+        budget - 500
+    } else {
+        budget
+    };
     let mut reserve = reserve.min(room / 2);
     let mut fitted = Fitted::default();
     let mut spent = 0;
     let mut cut_at = None;
-    for line in lines {
+    for (index, line) in lines.iter().enumerate() {
         let mut mark = numbers.mark();
-        let rendered = line.render(numbers, url);
+        let rendered = render_line(line, numbers, url, last_ref);
         let mut complete = true;
-        for output in rendered {
+        let mut clipped = false;
+        for mut output in rendered {
             let cost = output.cost();
-            if (cut_at.is_none() && spent + cost + if line.keep { 0 } else { reserve } <= room)
-                || (line.keep && cost <= reserve && spent + cost <= room)
+            if !clipped
+                && ((cut_at.is_none()
+                    && spent + cost + if line.keep { 0 } else { reserve } <= room)
+                    || (line.keep && cost <= reserve && spent + cost <= room))
             {
                 if line.keep {
                     reserve = reserve.saturating_sub(cost);
                 }
                 spent += cost;
                 mark = output.after;
+                if let Some(reference) = output.last_ref() {
+                    last_ref = Some((index, reference));
+                }
+                fitted.lines.push(output);
+            } else if !clipped
+                && cost > budget
+                && cut_at.is_none()
+                && room.saturating_sub(spent + reserve) >= 2
+            {
+                output.clip(room - spent - reserve - 1, mark);
+                spent += output.cost();
+                mark = output.after;
+                if let Some(reference) = output.last_ref() {
+                    last_ref = Some((index, reference));
+                }
+                fitted.clipped += 1;
+                clipped = true;
+                complete = false;
                 fitted.lines.push(output);
             } else {
                 cut_at.get_or_insert(fitted.lines.len());
@@ -189,7 +241,8 @@ fn fit(lines: &[Line<'_>], numbers: &mut Numbering<'_>, url: &str, budget: usize
         }
         numbers.rewind(mark);
         if complete {
-            fitted.shortened += line.cut;
+            fitted.code_cut += line.code_cut;
+            fitted.paragraph_cut += line.paragraph_cut;
             if let Some(window) = &line.window {
                 match window.kind {
                     WindowKind::Items => fitted.items += window.count,
@@ -204,15 +257,37 @@ fn fit(lines: &[Line<'_>], numbers: &mut Numbering<'_>, url: &str, budget: usize
     if let Some(cut_at) = cut_at {
         fitted.lines.insert(
             cut_at,
-            Output {
-                text: format!(
-                    "… {}: tabref see --all",
+            Output::plain(
+                0,
+                format!(
+                    "… {}: {budget_hint}",
                     quantity(fitted.budget_cut, "more line")
                 ),
-                ids: Vec::new(),
-                after: numbers.mark(),
-            },
+                numbers.mark(),
+            ),
         );
     }
     fitted
+}
+
+fn render_line(
+    line: &Line<'_>,
+    numbers: &mut Numbering<'_>,
+    url: &str,
+    last_ref: Option<(usize, u32)>,
+) -> Vec<Output> {
+    let Some(unloaded) = &line.unloaded else {
+        return line.render(numbers, url);
+    };
+    let noun = unloaded.kind.noun();
+    let plural = if unloaded.count == 1 { "" } else { "s" };
+    let mut text = format!("… {} more {noun}{plural} below", unloaded.count);
+    if let Some(label) = &unloaded.label {
+        text.push_str(&format!(": tabref do scroll down in {}", quote(label)));
+    } else if let Some((index, reference)) = last_ref
+        && index >= unloaded.start
+    {
+        text.push_str(&format!(": tabref do scroll down e{reference}"));
+    }
+    vec![Output::plain(line.depth, text, numbers.mark())]
 }

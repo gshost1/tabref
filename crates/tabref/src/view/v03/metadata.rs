@@ -1,6 +1,6 @@
 use tabref_core::contract::{Frames, PageModel, Truncation, redact_url};
 
-use super::tokens::quote;
+use super::{body::quantity, tokens::quote};
 
 pub(super) const FIND_HINT: &str = "tabref see --find <text>";
 
@@ -60,15 +60,16 @@ pub(super) fn truncation_line(truncation: &Truncation) -> Option<String> {
             }
             grouped.push(digit);
         }
-        format!("not read: {grouped} nodes past the engine budget; {FIND_HINT} reads one part")
+        let noun = if nodes == 1 { "node" } else { "nodes" };
+        format!("not read: {grouped} {noun} past the engine budget; {FIND_HINT} reads one part")
     })
 }
 
 pub(super) fn size(lines: usize, chars: usize) -> String {
     let chars = if chars < 1_000 {
-        chars.to_string()
+        quantity(chars, "char")
     } else {
-        format!("{:.1}k", chars as f64 / 1_000.0)
+        format!("{:.1}k chars", chars as f64 / 1_000.0)
     };
-    format!("{lines} lines, {chars} chars")
+    format!("{}, {chars}", quantity(lines, "line"))
 }
