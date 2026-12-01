@@ -320,6 +320,7 @@ impl Engine for LegacyEngine<'_> {
 
     fn close(&mut self, tab: &TabId) -> Result<(), AppError> {
         tabref_cdp::close_target(self.connection, tab, default_deadline()?)?;
+        self.pending_popup_loads.remove(tab);
         self.tokens.remove(tab);
         self.identities.remove(tab);
         self.non_elements.remove(tab);

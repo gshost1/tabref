@@ -3,6 +3,15 @@ use crate::engine::legacy::binding_tests::capture_after;
 
 #[test]
 fn ref_click_then_popup_handoff_matches_the_direct_target_sequence() {
+    assert_popup_handoff(false);
+}
+
+#[test]
+fn listing_tabs_waits_for_the_popup_and_look_reuses_the_session() {
+    assert_popup_handoff(true);
+}
+
+fn assert_popup_handoff(list_first: bool) {
     let transport = click_after(
         ScriptedTransport::new()
             .expect("Target.getTargets", json!({"targetInfos":[{"type":"page","targetId":"T","url":"about:blank","title":""}]}))
@@ -32,6 +41,14 @@ fn ref_click_then_popup_handoff_matches_the_direct_target_sequence() {
         }})],
         json!({"result":{"frameTree":{"frame":{"id":"F","loaderId":"L"}}}}),
     );
+    let transport = if list_first {
+        transport.expect(
+            "Target.getTargets",
+            json!({"targetInfos":[{"type":"page","targetId":"popup","url":"https://example.test/popup","title":"Loaded popup"}]}),
+        )
+    } else {
+        transport
+    };
     let transport = capture_after(transport)
         .expect(
             "Page.getLayoutMetrics",
@@ -78,6 +95,19 @@ fn ref_click_then_popup_handoff_matches_the_direct_target_sequence() {
             .count(),
         1
     );
+    if list_first {
+        let tabs = engine.tabs(deadline).unwrap();
+        assert_eq!(tabs.len(), 1);
+        assert_eq!(tabs[0].id, popup);
+        assert_eq!(tabs[0].url, "https://example.test/popup");
+        assert_eq!(tabs[0].title, "Loaded popup");
+        assert!(
+            engine
+                .connection
+                .drain_events(|event| event.method == "Page.lifecycleEvent")
+                .is_empty()
+        );
+    }
     let look = engine.look(&popup, None, None, deadline).unwrap();
     assert_eq!(look.model.url, "https://example.test/popup");
     assert_eq!(look.model.title, "Loaded popup");
@@ -99,18 +129,19 @@ fn ref_click_then_popup_handoff_matches_the_direct_target_sequence() {
         .filter_map(|request| request["method"].as_str())
         .filter(|method| method.starts_with("Target."))
         .collect();
-    assert_eq!(
-        methods,
-        [
-            "Target.getTargets",
-            "Target.attachToTarget",
-            "Target.setDiscoverTargets",
-            "Target.attachToTarget",
-            "Target.setAutoAttach",
-            "Target.setAutoAttach",
-            "Target.getTargetInfo",
-        ]
-    );
+    let mut expected = vec![
+        "Target.getTargets",
+        "Target.attachToTarget",
+        "Target.setDiscoverTargets",
+        "Target.attachToTarget",
+        "Target.setAutoAttach",
+        "Target.setAutoAttach",
+        "Target.getTargetInfo",
+    ];
+    if list_first {
+        expected.insert(4, "Target.getTargets");
+    }
+    assert_eq!(methods, expected);
     let attached: Vec<_> = sent
         .iter()
         .filter(|request| request["method"] == "Target.attachToTarget")
