@@ -60,12 +60,13 @@
       "Page.getFrameTree",
       "DOM.resolveNode",
       "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
       "Runtime.releaseObject"
     ],
     "exit": 0,
     "name": "batch-ready",
     "stderr": "",
-    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nok expect e1 is value=ready\n"
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nok expect e1 is value=••••••••\n"
   },
   {
     "attached": [
@@ -83,11 +84,12 @@
       "Page.getFrameTree",
       "DOM.resolveNode",
       "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
       "Runtime.releaseObject"
     ],
     "exit": 1,
     "name": "short-value-timeout",
-    "stderr": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nerror TIMEOUT (wait_timeout): waited <elapsed> ms for @e1 to be value \"other\"\nhint: The page may be busy; retry with a longer --timeout\n",
+    "stderr": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nerror TIMEOUT (wait_timeout): waited <elapsed> ms for @e1 to be value \"••••••••\"\nhint: The page may be busy; retry with a longer --timeout\n",
     "stdout": ""
   }
 ]
