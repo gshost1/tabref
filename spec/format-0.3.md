@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 15 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 16 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -434,6 +434,11 @@ exactly as in text (`"••••••••"`, or `""` when empty): in the vi
 
 A name that matches several controls fails `locate_ambiguous` and lists them as tokens (§A11). deskref adds the
 menu-path target in its appendix.
+
+For `{see} T` and `{see} --text T`, a plain quoted name (no role word, `nth`, `in` or `after`) names a part of the
+page, tried in this order: the block whose label is exactly the name (several fail `locate_ambiguous` with block
+tokens); else the section under the heading with that text; else the control, as for any other verb. So
+`{see} "Billing"` shows the Billing region even when a button is also named Billing.
 
 ## A15. Determinism and goldens
 
