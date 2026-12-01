@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 15 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 16 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -469,6 +469,12 @@ with `--format 0.2`.
 Commands named in printed lines use these forms only (never `snap`, `find`, `read`, `click`…):
 `tabref see --rows 21-`, `tabref see --find <text>`, `tabref see --text`, `tabref see --all`, `tabref see --full`,
 `tabref tabs 2`, `tabref do scroll e5`.
+
+`tabref see T` / `tabref see --text T` with a plain quoted name (no role word, `nth`, `in` or `after`) names a part
+of the page, tried in this order: the block whose label is exactly the name (several fail `locate_ambiguous` with
+block tokens); else the section under the heading with that text; else the control, as in §A14. So
+`tabref see "Billing"` shows the Billing region even when a button is also named Billing. (Web only: deskref's
+`snap` takes no positional label.)
 
 ## B2. Page header
 

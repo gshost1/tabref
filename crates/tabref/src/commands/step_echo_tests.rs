@@ -1,4 +1,5 @@
 use serde_json::json;
+use tabref_core::contract::HIDDEN_VALUE;
 use tabref_core::{AppError, DeliverySemantics, ErrorCode};
 
 use super::{hidden_target_error, with_hidden_text};
@@ -13,31 +14,40 @@ fn hidden(line: &str) -> String {
 fn a_fill_or_type_step_echoes_a_plain_target_and_never_its_text() {
     assert_eq!(
         hidden(r#"fill "Password" hunter2"#),
-        r#"fill "Password" ••••••••"#
+        format!(r#"fill "Password" {HIDDEN_VALUE}"#)
     );
-    assert_eq!(hidden("TYPE e4 \"hunter 2\""), "TYPE e4 ••••••••");
+    assert_eq!(
+        hidden("TYPE e4 \"hunter 2\""),
+        format!("TYPE e4 {HIDDEN_VALUE}")
+    );
     assert_eq!(
         hidden(r#"fill textbox "Password" zebra quartz"#),
-        r#"fill textbox "Password" ••••••••"#
+        format!(r#"fill textbox "Password" {HIDDEN_VALUE}"#)
     );
 }
 
 #[test]
 fn a_target_that_may_hold_the_text_is_not_echoed() {
-    assert_eq!(hidden("fill Password hunter2"), "fill ••••••••");
-    assert_eq!(hidden("fill Password zebra quartz violin"), "fill ••••••••");
+    assert_eq!(
+        hidden("fill Password hunter2"),
+        format!("fill {HIDDEN_VALUE}")
+    );
+    assert_eq!(
+        hidden("fill Password zebra quartz violin"),
+        format!("fill {HIDDEN_VALUE}")
+    );
     assert_eq!(
         hidden(r#"fill "Password" in "Login" two words"#),
-        "fill ••••••••"
+        format!("fill {HIDDEN_VALUE}")
     );
-    assert_eq!(hidden("type hunter2"), "type ••••••••");
+    assert_eq!(hidden("type hunter2"), format!("type {HIDDEN_VALUE}"));
     assert_eq!(
         hidden(r#"fill Nope "correct horse" battery"#),
-        "fill ••••••••"
+        format!("fill {HIDDEN_VALUE}")
     );
     assert_eq!(
         hidden(r#"fill textbox "Password" battery"#),
-        r#"fill textbox "Password" ••••••••"#
+        format!(r#"fill textbox "Password" {HIDDEN_VALUE}"#)
     );
 }
 
@@ -55,28 +65,31 @@ fn a_hidden_step_still_runs_with_its_text() {
 fn a_waited_value_and_what_follows_it_are_never_echoed() {
     assert_eq!(
         hidden(r#"expect "Password" is "value=zebra quartz""#),
-        r#"expect "Password" is value=••••••••"#
+        format!(r#"expect "Password" is value={HIDDEN_VALUE}"#)
     );
     assert_eq!(
         hidden(r#"expect "Password" is value=zebra quartz"#),
-        r#"expect "Password" is value=••••••••"#
+        format!(r#"expect "Password" is value={HIDDEN_VALUE}"#)
     );
-    assert_eq!(hidden("wait e4 is VALUE=x"), "wait e4 is value=••••••••");
+    assert_eq!(
+        hidden("wait e4 is VALUE=x"),
+        format!("wait e4 is value={HIDDEN_VALUE}")
+    );
     assert_eq!(
         hidden(r#"expect "Pw is value=zebra quartz""#),
-        r#"expect "Pw is value=••••••••""#
+        format!(r#"expect "Pw is value={HIDDEN_VALUE}""#)
     );
     assert_eq!(
         hidden(r#"wait "Pw is value=zebra""#),
-        r#"wait "Pw is value=••••••••""#
+        format!(r#"wait "Pw is value={HIDDEN_VALUE}""#)
     );
     assert_eq!(
         hidden(r#"expect Pw "is value=zebra""#),
-        r#"expect Pw "is value=••••••••""#
+        format!(r#"expect Pw "is value={HIDDEN_VALUE}""#)
     );
     assert_eq!(
         hidden(r#"expect gone "Pw value=zebra""#),
-        r#"expect gone "Pw value=••••••••""#
+        format!(r#"expect gone "Pw value={HIDDEN_VALUE}""#)
     );
     assert_eq!(
         hidden(r#"expect "User" is enabled"#),

@@ -12,8 +12,6 @@ mod identity;
 mod notes;
 
 pub(crate) use crate::view::v03::reply::Cursor;
-#[cfg(unix)]
-pub(crate) use identity::client_caller;
 pub(crate) use notes::{NoteReceipt, NoteStep, NoteTooLong};
 
 const STATE: &str = "callers-v03.json";
@@ -24,6 +22,33 @@ const MAX_STATE_BYTES: u64 = 4 * 1024 * 1024;
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(transparent)]
 pub(crate) struct CallerId(pub(crate) String);
+
+impl CallerId {
+    pub(crate) fn resolved(value: Option<String>) -> Self {
+        Self(value.unwrap_or_else(|| "local".to_owned()))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn client_resolution_without_identity_uses_local() {
+    assert_eq!(CallerId::resolved(None), CallerId("local".into()));
+    assert_eq!(
+        CallerId::resolved(Some("sid=123".into())),
+        CallerId("sid=123".into())
+    );
+}
+
+pub(crate) fn local_caller() -> CallerId {
+    #[cfg(unix)]
+    let value = identity::client_caller();
+    #[cfg(not(unix))]
+    let value = std::env::var("TABREF_CALLER")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(limit_caller);
+    CallerId::resolved(value)
+}
 
 pub(super) fn limit_caller(caller: String) -> String {
     if caller.len() <= 128 {
