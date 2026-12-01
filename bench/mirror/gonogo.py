@@ -3,6 +3,9 @@
 
 Usage: python3 -I bench/mirror/gonogo.py [--bin PATH] [--baseline-bin PATH]
                                        [--mirror-engine legacy|mirror] [--smoke]
+
+The legacy (timing baseline) and mirror (candidate) arms run the --bin binary with --format 0.3, since
+0.2 commands always use LegacyEngine; the v0.2.1 arm (token baseline) runs its own 0.2 format.
 """
 import argparse
 import contextlib
@@ -34,6 +37,8 @@ SEED = 610007
 WARMUPS = 3
 SAMPLES = 15
 TAG_COMMIT = "3cb74a64fa9fcbd494cec3ce940738938fa08634"
+# Format 0.2 commands always run LegacyEngine; the candidate binary's arms use 0.3 so TABREF_ENGINE takes effect.
+FORMAT_ARGS = {"0.2": (), "0.3": ("--format", "0.3")}
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 MUTATE = """(() => {
   let marker = document.getElementById('gonogo-sample');
@@ -71,6 +76,24 @@ def wait_composer(text):
     })()""" % json.dumps(text))
 
 
+PAGE_NODES = """(() => {
+  const count = { nodes: 0, elements: 0, frames: 0 };
+  const visit = node => {
+    count.nodes++;
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      count.elements++;
+      if (node.shadowRoot) visit(node.shadowRoot);
+      if (node.localName === 'iframe' || node.localName === 'frame') {
+        let inner = null;
+        try { inner = node.contentDocument; } catch (_) {}
+        if (inner) { count.frames++; visit(inner); }
+      }
+    }
+    for (let child = node.firstChild; child; child = child.nextSibling) visit(child);
+  };
+  visit(document);
+  return ['gonogo-nodes', count.nodes, count.elements, count.frames].join(' ');
+})()"""
 STATUS_DIALOG = (
     "(() => { const dialog = document.createElement('dialog');"
     " dialog.innerHTML = '<h2>Ticket status confirmation</h2>"
@@ -296,6 +319,7 @@ class VerifyStep:
     before: int
     after: int
     required: bool
+    look: bool = False
 
 
 def verify_line_count(path):
@@ -385,6 +409,39 @@ class Arm:
     settle_tokens: float = 0
     verify_steps: tuple = ()
     script_lines: int = 0
+    format: str = "0.3"
+    nodes: dict | None = None
+
+
+def check_engine_ran(name, engine, verify_path, steps=(), *, measure_from=None, measured_looks=0):
+    """Stops the run when an arm's commands did not go through the engine the arm asked for.
+
+    MirrorEngine writes a verifier line after every settle that ends a look (contract §10.4b) and
+    LegacyEngine never writes one, so the verifier file tells which engine served the commands even
+    when `daemon status` reports the requested one.
+    """
+    if verify_path is None:
+        return
+    lines = verify_line_count(verify_path)
+    if engine != "mirror":
+        if lines:
+            raise ValueError(f"{name}: requested {engine} but MirrorEngine wrote {lines} verifier lines")
+        return
+    for step in steps:
+        if step.look and step.before == step.after:
+            raise ValueError(f"{name}: {step.label} wrote no mirror verifier line; "
+                             "the command did not run through MirrorEngine")
+    if measure_from is not None and lines - measure_from < measured_looks:
+        raise ValueError(f"{name}: {measured_looks} timed looks wrote {lines - measure_from} mirror verifier lines; "
+                         "they did not all run through MirrorEngine")
+
+
+def page_nodes(binary, env, form):
+    out, err, _, _ = command(binary, (*FORMAT_ARGS[form], "js", PAGE_NODES), env)
+    found = re.findall(r"\bgonogo-nodes (\d+) (\d+) (\d+)\b", out)
+    if len(found) != 1:
+        raise ValueError(f"page node count: expected one count in the js output\n{out}{err}")
+    return dict(zip(("nodes", "elements", "frames"), map(int, found[0])))
 
 
 def daemon_status(binary, env, requested, arm, *, baseline=False):
@@ -410,17 +467,18 @@ def check_daemon(binary, env, requested, name, arm, *, baseline=False):
 
 
 @contextlib.contextmanager
-def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=False):
+def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=False, count_nodes=False):
     route, steps = PAGES[page]
     temp = root / f"{page.replace('/', '-')}-{name}"
     record = temp / "record" if records is not None else None
     tokens = settle_tokens = 0
     views = {}
     snap = "snap" if baseline else "see"
+    form = "0.2" if baseline else "0.3"
 
     with HTTP.open(f"{origin}/__reset?seed={SEED}", timeout=5) as response:
         response.read()
-    with browser(binary, temp, engine, record, baseline, verify=name == "mirror") as env:
+    with browser(binary, temp, engine, record, baseline, verify=not baseline) as env:
         verify_path = Path(env["TABREF_MIRROR_VERIFY"]) if "TABREF_MIRROR_VERIFY" in env else None
         verify_steps = []
 
@@ -428,10 +486,11 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
             nonlocal tokens, settle_tokens
             if verify_path is not None:
                 before = verify_line_count(verify_path)
-            out, err, _, _ = command(binary, args, env)
+            out, err, _, _ = command(binary, (*FORMAT_ARGS[form], *args), env)
             if verify_path is not None:
                 required = args[0] in ("open", "see", "snap", "do", "wait", "expect")
-                verify_steps.append(VerifyStep(label, before, verify_line_count(verify_path), required))
+                look = args[0] in ("see", "snap")
+                verify_steps.append(VerifyStep(label, before, verify_line_count(verify_path), required, look))
             cost = (len(out) + len(err)) / 4
             if settle:
                 settle_tokens += cost
@@ -448,6 +507,7 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
         actual_engine, pid = daemon_status(binary, env, engine, f"{page} {name}", baseline=baseline)
         run("open-ready wait", *wait_text(OPEN_READY[page]), settle=True)
         view("initial snap", run("initial snap", snap), 1)
+        nodes = {"after_open": page_nodes(binary, env, form)} if count_nodes else None
         for index, (args, expect, waits, pause) in enumerate(steps, 2):
             label = f"{index - 1}: {shlex.join(args)}"
             run(label, *args)
@@ -460,7 +520,8 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
                 raise ValueError(f"{page} {label}: expected {expect!r} in snap\n{snapshot}")
             view(label, snapshot, index)
         script_lines = verify_line_count(verify_path) if verify_path is not None else 0
-        arm = Arm(views, tokens, actual_engine, pid, settle_tokens, tuple(verify_steps), script_lines)
+        check_engine_ran(f"{page} {name}", actual_engine, verify_path, verify_steps)
+        arm = Arm(views, tokens, actual_engine, pid, settle_tokens, tuple(verify_steps), script_lines, form, nodes)
         yield arm, env
         check_daemon(binary, env, engine, f"{page} {name}", arm, baseline=baseline)
 
@@ -477,6 +538,9 @@ def runtime_directory(root):
     runtime.mkdir(mode=0o700)
 
 
+MEASURED_LOOKS = 2 * (WARMUPS + SAMPLES)
+
+
 def measure_views(binary, legacy_env, mirror_env):
     timings = {}
     arms = (("legacy", legacy_env), ("mirror", mirror_env))
@@ -486,8 +550,8 @@ def measure_views(binary, legacy_env, mirror_env):
         for index in range(WARMUPS + SAMPLES):
             for name, env in (arms if index % 2 == 0 else reversed(arms)):
                 if mode == "a_changed":
-                    command(binary, ("js", MUTATE), env)
-                out, _, elapsed, _ = command(binary, ("see",), env)
+                    command(binary, (*FORMAT_ARGS["0.3"], "js", MUTATE), env)
+                out, _, elapsed, _ = command(binary, (*FORMAT_ARGS["0.3"], "see"), env)
                 if index >= WARMUPS:
                     samples[name].append(elapsed)
                     if mode == "a_changed":
@@ -497,6 +561,18 @@ def measure_views(binary, legacy_env, mirror_env):
         stats["ratio"] = stats["legacy"]["median_ms"] / stats["mirror"]["median_ms"]
         timings[mode] = stats
     return timings, view_misses(changed_views["legacy"], changed_views["mirror"])
+
+
+def arm_report(arm):
+    return {"engine": arm.engine, "format": arm.format}
+
+
+def arms_line(result):
+    return ", ".join(f"{name} {arm['engine']} engine in {arm['format']}" for name, arm in result["arms"].items())
+
+
+def nodes_line(nodes):
+    return f"{nodes['nodes']} nodes, {nodes['elements']} elements, {nodes['frames']} same-origin frames"
 
 
 def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_misses=()):
@@ -512,10 +588,11 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_mis
     return {
         "page": page, "diagnostic": diagnostic,
         "arms": {
-            "legacy": {"engine": legacy.engine},
-            "legacy_repeat" if smoke else "mirror": {"engine": mirror.engine},
-            **({"v0.2.1": {"engine": baseline.engine}} if baseline else {}),
+            "legacy": arm_report(legacy),
+            "legacy_repeat" if smoke else "mirror": arm_report(mirror),
+            **({"v0.2.1": arm_report(baseline)} if baseline else {}),
         },
+        "nodes": legacy.nodes,
         "a_changed": changed, "a_unchanged": timings.get("a_unchanged"),
         "tokens_v0_2_1": None if baseline is None else baseline.tokens,
         "tokens_legacy": legacy.tokens, "tokens_mirror": None if smoke else mirror.tokens,
@@ -582,13 +659,22 @@ def main():
                         binary, root, origin, page, name, engine, records=records, **kwargs
                     ))
 
-                legacy, legacy_env = arm("legacy", "legacy")
+                legacy, legacy_env = arm("legacy", "legacy", count_nodes=True)
+                legacy.nodes["after_script"] = page_nodes(binary, legacy_env, legacy.format)
+                print(f"{page}: page size (legacy arm) after open {nodes_line(legacy.nodes['after_open'])}; "
+                      f"after the script (the timed page) {nodes_line(legacy.nodes['after_script'])}", flush=True)
                 if args.smoke:
                     repeat, _ = arm("legacy-repeat", "legacy")
                     result = row(page, legacy, repeat, None, None, True)
                 else:
                     mirror, mirror_env = arm("mirror", args.mirror_engine)
                     timings, timed_misses = measure_views(binary, legacy_env, mirror_env) if measure else (None, ())
+                    for name, ran, env in (("legacy", legacy, legacy_env), ("mirror", mirror, mirror_env)):
+                        check_engine_ran(
+                            f"{page} {name}", ran.engine, Path(env["TABREF_MIRROR_VERIFY"]),
+                            measure_from=ran.script_lines if measure else None,
+                            measured_looks=MEASURED_LOOKS if measure else 0,
+                        )
                     verifier = read_mirror_verify(
                         Path(mirror_env["TABREF_MIRROR_VERIFY"]), engine=mirror.engine, steps=mirror.verify_steps,
                         measure_from=mirror.script_lines if measure else None,
@@ -606,6 +692,7 @@ def main():
                         pass
                     result = row(page, legacy, mirror, old, verifier, False, timings, timed_misses)
             rows.append(result)
+            print(f"{page}: arms {arms_line(result)}", flush=True)
             for miss in result["misses"]:
                 print(f"{page} {miss['step']}\n" + "\n".join(miss["diff"]), flush=True)
             suffix = " (two legacy runs)" if args.smoke else ""

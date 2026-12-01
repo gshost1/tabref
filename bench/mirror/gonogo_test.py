@@ -18,6 +18,12 @@ sys.dont_write_bytecode = True
 spec.loader.exec_module(gonogo)
 
 
+def verb_args(args):
+    """The command without the candidate arms' leading `--format 0.3`."""
+    args = tuple(args)
+    return args[2:] if args[:2] == gonogo.FORMAT_ARGS["0.3"] else args
+
+
 class GoNoGoTest(unittest.TestCase):
     def test_normalization_keeps_content_and_structure(self):
         left = 'page "Ticker" http://127.0.0.1:12345/ · refs eN = @sabcdefg:eN\n  [e12 button Retry in 700 ms]'
@@ -52,6 +58,7 @@ class GoNoGoTest(unittest.TestCase):
         mutations = {"legacy": 0, "mirror": 0}
 
         def command(_binary, args, arm):
+            args = verb_args(args)
             if args[0] == "js":
                 mutations[arm] += 1
             count = mutations[arm]
@@ -217,7 +224,6 @@ class GoNoGoTest(unittest.TestCase):
         click_label = f"2: {shlex.join(click)}"
         for skipped, missing, js_writes in (
             (click, click_label, False),
-            (("see",), "initial snap", False),
             (gonogo.wait_text(gonogo.OPEN_READY["ops/shipments"]), "open-ready wait", False),
             (wait, f"{js_label} wait 1", True),
             (None, None, False),
@@ -229,6 +235,7 @@ class GoNoGoTest(unittest.TestCase):
                 measuring = False
 
                 def command(_binary, args, arm_env):
+                    args = verb_args(args)
                     writes = args[0] in ("open", "do", "see") or (js_writes and args == scripted_js[0])
                     if arm_env is env and writes and (args != skipped or measuring):
                         record = {"tab": "t1", "version": 1, "missed": ["stale"] if measuring else [],
@@ -276,6 +283,29 @@ class GoNoGoTest(unittest.TestCase):
                     "tab": "t1", "version": 1, "change": "stale",
                 })
 
+    def test_a_mirror_look_without_a_verifier_line_stops_the_arm(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "verify.jsonl"
+            env = {"TABREF_MIRROR_VERIFY": str(path)}
+
+            def command(_binary, args, arm_env):
+                if verb_args(args)[0] in ("open", "do"):
+                    with path.open("a", encoding="utf-8") as stream:
+                        stream.write(json.dumps({"tab": "t1", "version": 1, "missed": [], "extra": [],
+                                                 "shadow_gaps": 0}) + "\n")
+                return "", "", 1, 0
+
+            with (
+                patch.dict(gonogo.PAGES, {"ops/shipments": ("/fixture", (gonogo.action('click "Submit"'),))}),
+                patch.object(gonogo.HTTP, "open"),
+                patch.object(gonogo, "browser", return_value=nullcontext(env)),
+                patch.object(gonogo, "daemon_status", return_value=("mirror", 9)),
+                patch.object(gonogo, "command", side_effect=command),
+                self.assertRaisesRegex(ValueError, "ops/shipments mirror: initial snap wrote no mirror verifier line"),
+                gonogo.run_arm("bin", Path(directory), "http://127.0.0.1", "ops/shipments", "mirror", "mirror"),
+            ):
+                pass
+
     def test_daemon_status_requires_requested_engine_and_running_daemon(self):
         with patch.object(gonogo, "command", return_value=('{"data":{"running":true,"pid":9}}', "", 1, 0)):
             self.assertEqual(gonogo.daemon_status("bin", {}, "legacy", "arm", baseline=True), ("unreported", 9))
@@ -297,6 +327,74 @@ class GoNoGoTest(unittest.TestCase):
                 gonogo.daemon_status("bin", {}, "legacy", "arm")
             with self.assertRaisesRegex(ValueError, "expected a running tabref daemon"):
                 gonogo.daemon_status("bin", {}, "mirror", "arm")
+
+    def test_candidate_arms_run_format_0_3_and_the_baseline_0_2(self):
+        for baseline, prefix in ((False, ["--format", "0.3"]), (True, [])):
+            calls = []
+
+            def record(binary, args, env=None, check=True):
+                calls.append(list(args))
+                return "140 shipments Page 2 0 shipments", "", 1, 0
+
+            with (
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(gonogo.HTTP, "open"),
+                patch.object(gonogo, "browser", return_value=nullcontext({})),
+                patch.object(gonogo, "daemon_status", return_value=("legacy", 9)),
+                patch.object(gonogo, "command", side_effect=record),
+            ):
+                name = "v0.2.1" if baseline else "legacy"
+                with gonogo.run_arm("bin", Path(directory), "http://o", "ops/shipments", name, "legacy",
+                                    baseline=baseline) as (arm, _):
+                    self.assertEqual(arm.format, "0.2" if baseline else "0.3")
+            self.assertTrue(calls)
+            for args in calls:
+                self.assertEqual(args[:len(prefix)], prefix, args)
+                self.assertNotIn("--format", args[len(prefix):], args)
+
+    def test_report_names_each_arms_engine_and_format(self):
+        legacy = gonogo.Arm({}, 1, "legacy", format="0.3", nodes={"after_open": {"nodes": 9, "elements": 4, "frames": 1}})
+        mirror = gonogo.Arm({}, 1, "mirror", format="0.3")
+        old = gonogo.Arm({}, 1, "unreported", format="0.2")
+        result = gonogo.row("cms", legacy, mirror, old, None, False)
+        self.assertEqual(result["arms"], {
+            "legacy": {"engine": "legacy", "format": "0.3"},
+            "mirror": {"engine": "mirror", "format": "0.3"},
+            "v0.2.1": {"engine": "unreported", "format": "0.2"},
+        })
+        self.assertEqual(result["nodes"], {"after_open": {"nodes": 9, "elements": 4, "frames": 1}})
+        self.assertEqual(gonogo.arms_line(result),
+                         "legacy legacy engine in 0.3, mirror mirror engine in 0.3, v0.2.1 unreported engine in 0.2")
+        self.assertEqual(gonogo.nodes_line(result["nodes"]["after_open"]), "9 nodes, 4 elements, 1 same-origin frames")
+
+    def test_page_nodes_reads_one_count_in_the_arms_format(self):
+        with patch.object(gonogo, "command", return_value=('"gonogo-nodes 120 45 2"\n', "", 1, 0)) as call:
+            self.assertEqual(gonogo.page_nodes("bin", {}, "0.3"), {"nodes": 120, "elements": 45, "frames": 2})
+            self.assertEqual(call.call_args.args[1][:3], ("--format", "0.3", "js"))
+        for out in ("undefined\n", "gonogo-nodes 1 2 3\ngonogo-nodes 1 2 3\n", "gonogo-nodes 1 x 3\n"):
+            with (
+                patch.object(gonogo, "command", return_value=(out, "", 1, 0)),
+                self.assertRaisesRegex(ValueError, "page node count"),
+            ):
+                gonogo.page_nodes("bin", {}, "0.3")
+
+    def test_engine_check_stops_an_arm_that_fell_back(self):
+        look = gonogo.VerifyStep("initial snap", 0, 1, True, True)
+        silent_look = gonogo.VerifyStep("1: view", 1, 1, True, True)
+        silent_js = gonogo.VerifyStep("1: js", 1, 1, False, False)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "verify.jsonl"
+            gonogo.check_engine_ran("p legacy", "legacy", path)
+            gonogo.check_engine_ran("p any", "mirror", None, (silent_look,))
+            with self.assertRaisesRegex(ValueError, "p mirror: 1: view wrote no mirror verifier line"):
+                gonogo.check_engine_ran("p mirror", "mirror", path, (look, silent_look))
+            path.write_text("{}\n" * 40)
+            with self.assertRaisesRegex(ValueError, "p legacy: requested legacy but MirrorEngine wrote 40"):
+                gonogo.check_engine_ran("p legacy", "legacy", path)
+            gonogo.check_engine_ran("p mirror", "mirror", path, (look, silent_js))
+            gonogo.check_engine_ran("p mirror", "mirror", path, (look,), measure_from=4, measured_looks=36)
+            with self.assertRaisesRegex(ValueError, "36 timed looks wrote 35 mirror verifier lines"):
+                gonogo.check_engine_ran("p mirror", "mirror", path, (look,), measure_from=5, measured_looks=36)
 
 
 if __name__ == "__main__":
