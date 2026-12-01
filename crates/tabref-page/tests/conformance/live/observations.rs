@@ -139,10 +139,7 @@ fn c25_request_urls_redact_every_secret_query_key() {
         if page.legacy {
             let origin = page.look().url.trim_end_matches('/').to_owned();
             let url = format!("{origin}/redact?{query}&public=kept#fragment");
-            let outcome = page
-                .engine
-                .open(&url, false, crate::common::deadline())
-                .unwrap();
+            let outcome = page.open(&url);
             assert_no_legacy_events(&outcome.events);
             let mut navigated = false;
             for event in &outcome.events {

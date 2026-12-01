@@ -5,8 +5,8 @@ use tabref_cdp::{
     BrowserEndpoint, CdpConnection, activate_target, attach_to_target, connect, list_frames,
 };
 use tabref_core::contract::{
-    ActOptions, Action, ActionOutcome, Block, Engine, EngineConfig, Item, Locator, PageModel,
-    Since, TabId, Target,
+    ActOptions, Action, ActionOutcome, Block, Engine, EngineConfig, Item, Locator, OpenOutcome,
+    PageModel, SettleEnd, Since, TabId, Target,
 };
 use tabref_page::LegacyEngine;
 
@@ -224,6 +224,15 @@ impl Page<'_> {
 
     pub fn click(&mut self, name: &str) -> ActionOutcome {
         self.act(named(name), Action::Click { count: 1 })
+    }
+
+    /// §7 and §10.4: Legacy never reports Busy, including on open.
+    pub fn open(&mut self, url: &str) -> OpenOutcome {
+        let outcome = self.engine.open(url, false, deadline()).unwrap();
+        if self.legacy {
+            assert_ne!(outcome.settle.end, SettleEnd::Busy, "{:?}", outcome.settle);
+        }
+        outcome
     }
 
     pub fn look(&mut self) -> PageModel {

@@ -45,10 +45,7 @@ fn c13_refusals_deliver_no_input() {
                 .id;
             if issuer.legacy {
                 let next = format!("{}/next", model.url.trim_end_matches('/'));
-                assert_eq!(
-                    issuer.engine.open(&next, false, deadline()).unwrap().url,
-                    next
-                );
+                assert_eq!(issuer.open(&next).url, next);
             }
             id
         },

@@ -1,7 +1,6 @@
 use tabref_core::contract::{Change, ChangeSet, Item, PageModel, Since, apply, check_order};
 
 use super::harness::{Page, config, items, run};
-use crate::common::deadline;
 
 const EDITS: &str = include_str!("edits.html");
 const DOCUMENT: &str = "<!doctype html><title>Next</title><p>Different document</p>";
@@ -199,7 +198,7 @@ fn c09_old_history_is_gone_and_prior_document_is_navigated() {
             assert_eq!(set.to, before.version);
         }
         let next = format!("{}/next", before.url.trim_end_matches('/'));
-        page.engine.open(&next, false, deadline()).unwrap();
+        page.open(&next);
         let after = page.look();
         assert_eq!(after.url, next);
         if let Some(set) = records(page, before.version) {

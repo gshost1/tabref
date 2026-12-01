@@ -30,7 +30,7 @@ fn c10_node_ids_survive_moves_but_not_reinsertion_or_navigation() {
         page.eval("document.querySelector('#destination').append(detached)");
         let reinserted = controls(&page.look(), "Track me")[0].id;
         let next = format!("{}/next", initial.url.trim_end_matches('/'));
-        page.engine.open(&next, false, deadline()).unwrap();
+        page.open(&next);
         let replaced = controls(&page.look(), "Track me")[0].id;
         assert_ne!(replaced, id, "id after document replacement");
         assert_ne!(replaced, reinserted, "id after document replacement");
@@ -54,7 +54,7 @@ fn c11_stable_key_survives_reload_and_identical_rows_are_ambiguous() {
         let before = page.look();
         let key = &controls(&before, "Track me")[0].stable;
         assert!(key.key.starts_with("sk1:"));
-        page.engine.open(&before.url, false, deadline()).unwrap();
+        page.open(&before.url);
         let after = page.look();
         assert_eq!(&controls(&after, "Track me")[0].stable, key);
         let rows = controls(&after, "Identical row action");
