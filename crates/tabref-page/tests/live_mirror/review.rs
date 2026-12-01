@@ -12,6 +12,57 @@ fn open_fixture(html: &str) -> (impl Drop, CdpConnection, PageSession) {
 }
 
 #[test]
+fn deep_documents_track_plain_shadows_without_idle_coverage_retries() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[("/", "<main></main>")]);
+    let chrome = launch();
+    let mut conn = connect_to(&chrome);
+    for depth in [80, 300] {
+        let page = open_tab(&mut conn, &format!("http://127.0.0.1:{port}/"));
+        eval(
+            &mut conn,
+            &page.session_id,
+            &format!(
+                "let host = document.querySelector('main'); for (let i = 0; i < {depth}; ++i) host = host.appendChild(document.createElement('div')); host.id = 'deep';"
+            ),
+        );
+        let mut mirror = observer(&mut conn, &page);
+        let dump = mirror
+            .dump(&mut conn, &page.target_id, None, deadline())
+            .unwrap();
+        let deep = element(&dump, "deep");
+        let mut unreadable = 0;
+        for _ in 0..8 {
+            let events = mirror.pump(&mut conn, deadline()).unwrap();
+            unreadable += events
+                .iter()
+                .filter(|event| {
+                    matches!(&event.kind, MirrorEventKind::ShadowCoverage(r)
+                if r.reason == "shadow_document_unreadable" || r.reason == "shadow_dump_unreadable")
+                })
+                .count();
+        }
+        assert!(
+            unreadable <= usize::from(depth == 300),
+            "depth {depth}: {unreadable} unreadable coverage events"
+        );
+        eval(
+            &mut conn,
+            &page.session_id,
+            "document.querySelector('#deep').attachShadow({mode:'open'}).textContent='deep shadow';",
+        );
+        pump_until(&mut mirror, &mut conn, |events| {
+            events.iter().any(|event| {
+            has_record(event, |record| matches!(record, Record::Children { target, added, .. }
+                if *target == deep && added.iter().any(|tree| tree.nodes.iter().any(|node| node.text.as_deref() == Some("deep shadow")))))
+        })
+        });
+    }
+}
+
+#[test]
 fn lone_surrogates_and_a_300_level_dom_round_trip() {
     if !live() {
         return;

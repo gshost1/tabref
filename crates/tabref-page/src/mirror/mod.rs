@@ -3,6 +3,7 @@ mod injection;
 mod lookup;
 mod observer;
 mod opaque;
+mod pierced;
 mod sequence;
 mod wire;
 

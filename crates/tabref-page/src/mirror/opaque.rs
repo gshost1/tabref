@@ -1,48 +1,19 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use tabref_cdp::{CdpConnection, CdpEvent};
 use tabref_core::{AppError, Deadline};
 
 use super::injection::{OBSERVER, check_evaluation};
 use super::observer::{FrameWorld, Mirror};
+use super::pierced::pierced_reply;
 use super::wire::{Dump, MirrorEvent, MirrorEventKind, NodeId, NodeKind, Record, Resync};
 
 const MAX_SUBTREE_NODES: usize = 32;
 const MAX_SUBTREE_PROBES: usize = 8;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PiercedNode {
-    backend_node_id: Option<i64>,
-    node_type: Option<u8>,
-    shadow_root_type: Option<String>,
-    content_document: Option<Box<PiercedNode>>,
-    #[serde(default)]
-    children: Vec<PiercedNode>,
-    #[serde(default)]
-    shadow_roots: Vec<PiercedNode>,
-}
-
-#[derive(Deserialize)]
-struct PiercedReply {
-    root: Option<PiercedNode>,
-    node: Option<PiercedNode>,
-}
-
-fn pierced_reply(reply: Value) -> Result<PiercedReply, AppError> {
-    #[derive(Deserialize)]
-    struct Envelope {
-        result: PiercedReply,
-    }
-    reply
-        .as_str()
-        .and_then(|text| serde_json::from_str::<Envelope>(text).ok())
-        .map(|envelope| envelope.result)
-        .ok_or_else(|| AppError::internal("Unreadable pierced DOM reply"))
-}
+const SHADOW_WALK_BUDGET: Duration = Duration::from_millis(50);
 
 impl Mirror {
     pub(super) fn track_document(
@@ -51,45 +22,48 @@ impl Mirror {
         session: &str,
         deadline: Deadline,
     ) {
-        let Some(root) = conn
+        let Ok(shadows) = conn
             .recover_binding_document(session, deadline)
-            .and_then(pierced_reply)
-            .ok()
-            .and_then(|reply| reply.root)
-            .filter(|root| root.node_type == Some(9))
+            .and_then(|reply| pierced_reply(reply, true))
         else {
-            self.invalidate_shadow_tracking(session, "shadow_document_unreadable");
+            if self.note_unreadable_shadow_reply(session) {
+                self.report_shadow_coverage(session, "shadow_document_unreadable");
+            }
             return;
         };
-        let mut pending = vec![&root];
-        let mut incomplete = false;
-        while let Some(node) = pending.pop() {
-            pending.extend(&node.children);
-            if let Some(document) = node.content_document.as_deref() {
-                pending.push(document);
-            }
-            for shadow in &node.shadow_roots {
-                let kind = match shadow.shadow_root_type.as_deref() {
-                    Some(kind @ ("open" | "closed")) => kind,
-                    Some("user-agent") => continue,
-                    _ => {
-                        incomplete = true;
-                        continue;
-                    }
-                };
-                if kind == "open" {
-                    pending.push(shadow);
-                }
-                if !node.backend_node_id.is_some_and(|backend| {
-                    self.observe_shadow_host(conn, session, (backend, kind), deadline)
-                        .is_ok()
-                }) {
-                    incomplete = true;
+        let walk = deadline.capped(SHADOW_WALK_BUDGET);
+        let mut complete = !shadows.incomplete;
+        if !shadows.open.is_empty() {
+            let worlds = self.frames().filter(|world| world.session_id == session);
+            for world in worlds {
+                let ms = walk.remaining_ms();
+                if ms == 0 || !reconcile_open(conn, world, walk, ms) {
+                    complete = false;
+                    break;
                 }
             }
         }
-        if incomplete {
-            self.report_shadow_coverage(session, "shadow_host_unreadable");
+        for backend in shadows.closed {
+            if walk.is_expired() {
+                complete = false;
+                break;
+            }
+            if self
+                .observe_shadow_host(conn, session, (backend, "closed"), walk)
+                .is_err()
+            {
+                complete = false;
+            }
+        }
+        if !complete {
+            self.report_shadow_coverage(
+                session,
+                if walk.is_expired() {
+                    "shadow_retrack_budget"
+                } else {
+                    "shadow_host_unreadable"
+                },
+            );
         }
     }
 
@@ -106,7 +80,7 @@ impl Mirror {
         }
         let result = self.observe_shadow(conn, session, event, deadline);
         if result.is_err() {
-            self.invalidate_shadow_tracking(session, "shadow_host_unreadable");
+            self.report_shadow_coverage(session, "shadow_host_unreadable");
         }
     }
 
@@ -185,13 +159,6 @@ impl Mirror {
                 ))
             })
             .collect::<Vec<_>>();
-        if events.is_empty() {
-            self.enqueue(MirrorEvent {
-                session_id: session.to_owned(),
-                frame_id: String::new(),
-                kind: MirrorEventKind::ShadowCoverage(self.shadow_resync("", reason)),
-            });
-        }
         for event in events {
             self.enqueue(event);
         }
@@ -207,14 +174,14 @@ impl Mirror {
         self.record_baseline(&world.frame_id, dump);
         match opaque_hosts(conn, world, 0, deadline) {
             Ok(ids) => dump.opaque = ids,
-            Err(_) => {
-                self.schedule_shadow_tracking(&world.session_id);
+            Err(_) if self.note_unreadable_shadow_reply(&world.session_id) => {
                 self.enqueue(world.event(MirrorEventKind::ShadowCoverage(Resync {
                     doc: dump.doc.clone(),
                     seq: dump.seq,
                     reason: "shadow_dump_unreadable".to_owned(),
                 })));
             }
+            Err(_) => {}
         }
         dump.opaque
             .retain(|id| self.baseline_contains(&world.frame_id, *id));
@@ -311,36 +278,26 @@ fn opaque_hosts(
             deadline,
         )
         .and_then(|id| conn.reply(id, deadline))
-        .and_then(pierced_reply);
+        .and_then(|reply| pierced_reply(reply, false));
     world.release(conn, &object_id, deadline);
     tracking?;
-    let root = reply?
-        .node
-        .ok_or_else(|| AppError::internal("Pierced DOM reply has no node"))?;
-    let mut pending = vec![&root];
-    let mut ids = Vec::new();
-    while let Some(node) = pending.pop() {
-        pending.extend(&node.children);
-        for shadow in &node.shadow_roots {
-            match shadow.shadow_root_type.as_deref() {
-                Some("open") => {
-                    pending.push(shadow);
-                    if id != 0
-                        && let Some(backend) = node.backend_node_id
-                        && let Some(id) = world.id_of(conn, backend, deadline)?
-                    {
-                        track_open(conn, world, id, deadline)?;
-                    }
-                }
-                Some("closed") => {
-                    if let Some(backend) = node.backend_node_id
-                        && let Some(id) = world.id_of(conn, backend, deadline)?
-                    {
-                        ids.push(id);
-                    }
-                }
-                _ => {}
+    let shadows = reply?;
+    if shadows.incomplete {
+        return Err(AppError::internal(
+            "Pierced DOM reply has an unresolved shadow host",
+        ));
+    }
+    if id != 0 {
+        for backend in shadows.open {
+            if let Some(id) = world.id_of(conn, backend, deadline)? {
+                track_open(conn, world, id, deadline)?;
             }
+        }
+    }
+    let mut ids = Vec::new();
+    for backend in shadows.closed {
+        if let Some(id) = world.id_of(conn, backend, deadline)? {
+            ids.push(id);
         }
     }
     ids.sort_unstable();
@@ -389,4 +346,30 @@ fn track_open(
         deadline,
     )?;
     check_evaluation(&reply)
+}
+
+fn reconcile_open(
+    conn: &mut CdpConnection,
+    world: &FrameWorld,
+    deadline: Deadline,
+    ms: u64,
+) -> bool {
+    world
+        .call(
+            conn,
+            "Runtime.evaluate",
+            json!({
+                "expression": format!("{OBSERVER}.reconcileShadows({ms})"),
+                "contextId": world.context_id,
+                "returnByValue": true,
+                "timeout": ms,
+            }),
+            deadline,
+        )
+        .is_ok_and(|reply| {
+            reply
+                .pointer("/result/value")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+        })
 }

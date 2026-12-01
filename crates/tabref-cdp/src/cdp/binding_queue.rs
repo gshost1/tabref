@@ -99,6 +99,7 @@ impl CdpConnection {
             method,
             "DOM.getDocument" | "DOM.getFlattenedDocument" | "DOM.disable" | "DOM.enable"
         ) && let Some(session) = session
+            && (method != "DOM.enable" || !self.ledger.dom_enabled(session))
             && let Some(bindings) = self.bindings.as_deref_mut()
         {
             bindings.route_lifecycle(&CdpEvent {
@@ -117,13 +118,15 @@ impl CdpConnection {
         session: &str,
         deadline: tabref_core::Deadline,
     ) -> Result<Value, tabref_core::AppError> {
-        let enable = self.send_request(
-            ("DOM.enable", serde_json::json!({})),
-            Some(session),
-            deadline,
-            false,
-        )?;
-        self.reply(enable, deadline)?;
+        if !self.ledger.dom_enabled(session) {
+            let enable = self.send_request(
+                ("DOM.enable", serde_json::json!({})),
+                Some(session),
+                deadline,
+                false,
+            )?;
+            self.reply(enable, deadline)?;
+        }
         let document = self.send_request(
             (
                 "DOM.getDocument",

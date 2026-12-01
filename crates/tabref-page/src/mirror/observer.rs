@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::time::Duration;
 
 use tabref_cdp::{BindingCall, BindingEvent, CdpConnection, PageSession};
 use tabref_core::{AppError, Deadline};
@@ -30,6 +31,7 @@ pub struct Mirror {
     pending: Vec<MirrorEvent>,
     ready: Vec<MirrorEvent>,
     shadow_retrack: BTreeSet<String>,
+    shadow_unreadable: BTreeSet<String>,
     root_session: Option<String>,
 }
 
@@ -41,6 +43,7 @@ impl Mirror {
     ) -> Result<Self, AppError> {
         let mut mirror = Self::new();
         mirror.root_session = Some(tab.session_id.clone());
+        mirror.shadow_retrack.insert(tab.session_id.clone());
         conn.watch_binding_sessions(mirror.binding_name(), &tab.session_id, mirror.world_name());
         let setup = mirror
             .injection
@@ -71,6 +74,7 @@ impl Mirror {
             pending: Vec::new(),
             ready: Vec::new(),
             shadow_retrack: BTreeSet::new(),
+            shadow_unreadable: BTreeSet::new(),
             root_session: None,
         }
     }
@@ -97,6 +101,8 @@ impl Mirror {
     ) -> Result<Vec<MirrorEvent>, AppError> {
         let mut first_error = conn.poll_pending(deadline).err();
         let mut retracked = false;
+        let mut shadow_push_deadline = None;
+        let mut skipped_shadow_sessions = BTreeSet::new();
         loop {
             let events = conn.take_binding_events(self.binding_name());
             if events.is_empty() {
@@ -116,12 +122,26 @@ impl Mirror {
                 match event {
                     BindingEvent::Call(call) => self.on_call(call),
                     BindingEvent::Lifecycle(event) => {
-                        if let Err(error) = self.on_lifecycle(conn, event, deadline) {
+                        let limit = if event.method == "DOM.shadowRootPushed" {
+                            let limit = *shadow_push_deadline
+                                .get_or_insert_with(|| deadline.capped(Duration::from_millis(50)));
+                            if limit.is_expired() {
+                                skipped_shadow_sessions.extend(event.session_id);
+                                continue;
+                            }
+                            limit
+                        } else {
+                            deadline
+                        };
+                        if let Err(error) = self.on_lifecycle(conn, event, limit) {
                             first_error.get_or_insert(error);
                         }
                     }
                 }
             }
+        }
+        for session in skipped_shadow_sessions {
+            self.report_shadow_coverage(&session, "shadow_push_budget");
         }
         if conn.take_binding_overflow(self.binding_name()) {
             for world in self.frames.values() {
@@ -155,12 +175,25 @@ impl Mirror {
     }
 
     pub(super) fn invalidate_shadow_tracking(&mut self, session: &str, reason: &str) {
+        self.shadow_unreadable.remove(session);
         self.report_shadow_coverage(session, reason);
-        self.schedule_shadow_tracking(session);
+        self.shadow_retrack.insert(session.to_owned());
     }
 
-    pub(super) fn schedule_shadow_tracking(&mut self, session: &str) {
-        self.shadow_retrack.insert(session.to_owned());
+    pub(super) fn note_unreadable_shadow_reply(&mut self, session: &str) -> bool {
+        self.shadow_unreadable.insert(session.to_owned())
+    }
+
+    pub(super) fn clear_shadow_tracking(&mut self, session: &str) {
+        self.shadow_retrack.remove(session);
+        self.shadow_unreadable.remove(session);
+    }
+
+    pub(super) fn retrack_after_unreadable_dom_event(&mut self, session: &str) {
+        self.report_shadow_coverage(session, "shadow_dom_event_unreadable");
+        if !self.shadow_unreadable.contains(session) {
+            self.shadow_retrack.insert(session.to_owned());
+        }
     }
 
     pub(super) fn record_baseline(&mut self, frame: &str, dump: &Dump) {

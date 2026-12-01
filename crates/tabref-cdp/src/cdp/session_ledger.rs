@@ -12,6 +12,8 @@ const MAX_DETACHED_SESSIONS: usize = 1024;
 const BROWSER: &str = "";
 
 const DOMAINS: &[(&str, &str)] = &[("Page.enable", "Page.disable")];
+const DOM_ENABLE: &str = "DOM.enable";
+const DOM_DISABLE: &str = "DOM.disable";
 const TOGGLES: &[(&str, &str)] = &[
     ("Page.setLifecycleEventsEnabled", "enabled"),
     ("Target.setDiscoverTargets", "discover"),
@@ -25,6 +27,12 @@ pub(crate) struct SessionLedger {
 }
 
 impl SessionLedger {
+    pub(crate) fn dom_enabled(&self, session: &str) -> bool {
+        self.switched_on
+            .get(session)
+            .is_some_and(|on| on.iter().any(|name| name == DOM_ENABLE))
+    }
+
     pub(crate) fn is_detached(&self, session_id: &str) -> bool {
         self.detached.contains(session_id)
     }
@@ -51,9 +59,10 @@ impl SessionLedger {
 
     /// Whether a reply to `method` can change what the ledger records.
     pub(crate) fn tracks(method: &str) -> bool {
-        DOMAINS
-            .iter()
-            .any(|(enable, disable)| *enable == method || *disable == method)
+        matches!(method, DOM_ENABLE | DOM_DISABLE)
+            || DOMAINS
+                .iter()
+                .any(|(enable, disable)| *enable == method || *disable == method)
             || TOGGLES.iter().any(|(name, _)| *name == method)
     }
 
@@ -76,7 +85,10 @@ impl SessionLedger {
     /// Records the effect of a request the browser accepted.
     pub(crate) fn record(&mut self, method: &str, params: &Value, session_id: Option<&str>) {
         let session = session_id.unwrap_or(BROWSER);
-        if let Some(switch) = switch_on(method, params) {
+        if let Some(switch) = (method == DOM_ENABLE)
+            .then_some(DOM_ENABLE)
+            .or_else(|| switch_on(method, params))
+        {
             let on = self.switched_on.entry(session.to_owned()).or_default();
             if !on.iter().any(|name| name == switch) {
                 on.push(switch.to_owned());
@@ -103,6 +115,9 @@ fn switch_on<'a>(method: &'a str, params: &Value) -> Option<&'a str> {
 }
 
 fn switch_off<'a>(method: &str, params: &Value) -> Option<&'a str> {
+    if method == DOM_DISABLE {
+        return Some(DOM_ENABLE);
+    }
     if let Some((enable, _)) = DOMAINS.iter().find(|(_, disable)| *disable == method) {
         return Some(enable);
     }

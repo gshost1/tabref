@@ -47,6 +47,26 @@ fn dom_reset_sends_notify_only_the_watched_session_before_the_reply() {
 }
 
 #[test]
+fn already_enabled_dom_does_not_notify_until_disabled() {
+    let transport = ScriptedTransport::new()
+        .expect("DOM.enable", json!({}))
+        .expect("DOM.enable", json!({}))
+        .expect("DOM.disable", json!({}))
+        .expect("DOM.enable", json!({}));
+    let mut conn = CdpConnection::new(transport.boxed());
+    conn.watch_binding_sessions("mirror", "S", "world");
+    let deadline = Deadline::after(1_000).unwrap();
+    let mut call = |method| {
+        conn.call(method, json!({}), Some("S"), deadline).unwrap();
+        conn.take_binding_events("mirror")
+    };
+    assert_eq!(call("DOM.enable").len(), 1);
+    assert!(call("DOM.enable").is_empty());
+    assert_eq!(call("DOM.disable").len(), 1);
+    assert_eq!(call("DOM.enable").len(), 1);
+}
+
+#[test]
 fn only_registered_bindings_survive_legacy_buffer_consumption_and_eviction() {
     let transport = ScriptedTransport::new()
         .expect_with_events(

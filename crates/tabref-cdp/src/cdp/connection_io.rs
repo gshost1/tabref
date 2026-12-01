@@ -66,6 +66,9 @@ impl CdpConnection {
                 Ok(None)
             }
             Some(Incoming::UnreadableReply { id }) => {
+                if self.route_large_frame(text) {
+                    return Ok(None);
+                }
                 if self.replies.take_late_script_session(id).is_some() {
                     self.health.closed = true;
                 }

@@ -14,14 +14,14 @@ impl Mirror {
         let session = event.session_id.as_deref().unwrap_or_default();
         match event.method.as_str() {
             "Target.attachedToTarget" => self.install_child(conn, &event, deadline)?,
-            "DOM.documentUpdated" | "DOM.bindingInvalidated" | "DOM.unreadable" => {
+            "DOM.documentUpdated" | "DOM.bindingInvalidated" => {
                 let reason = match event.method.as_str() {
                     "DOM.documentUpdated" => "shadow_document_updated",
-                    "DOM.bindingInvalidated" => "shadow_binding_invalidated",
-                    _ => "shadow_dom_event_unreadable",
+                    _ => "shadow_binding_invalidated",
                 };
                 self.invalidate_shadow_tracking(session, reason);
             }
+            "DOM.unreadable" => self.retrack_after_unreadable_dom_event(session),
             "DOM.shadowRootPushed" | "DOM.shadowRootPopped" => {
                 self.on_shadow(conn, session, &event, deadline);
             }
@@ -36,6 +36,7 @@ impl Mirror {
             "Target.detachedFromTarget" => {
                 if let Some(detached) = event.params["sessionId"].as_str() {
                     self.injection.scripts.remove(detached);
+                    self.clear_shadow_tracking(detached);
                     self.drop_session(detached);
                     let frames: Vec<_> = self
                         .seen_worlds
@@ -129,6 +130,7 @@ impl Mirror {
         });
         match result {
             Ok(()) => {
+                self.shadow_retrack.insert(session.to_owned());
                 conn.ready_binding_child(self.binding_name(), session);
             }
             Err(error) => {

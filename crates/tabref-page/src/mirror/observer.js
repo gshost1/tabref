@@ -225,6 +225,22 @@
     append({shadow: root, target: identify(host)});
   }
 
+  function reconcileShadows(ms) {
+    const until = performance.now() + ms;
+    const todo = [document];
+    while (todo.length) {
+      if (performance.now() >= until) return false;
+      const node = todo.pop();
+      const root = node.shadowRoot;
+      if (root) {
+        if (!observed.has(root)) trackShadow(node);
+        todo.push(root);
+      }
+      for (let child = node.lastElementChild; child; child = child.previousElementSibling) todo.push(child);
+    }
+    return true;
+  }
+
   function shadowHostId(host) {
     if (host.ownerDocument !== document || !host.isConnected) return null;
     for (let root = host.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
@@ -373,7 +389,7 @@
     delete globalThis[key];
   }
 
-  globalThis[key] = {dump, facts, flush, node, idOf, doc, trackShadow, shadowHostId, stop};
+  globalThis[key] = {dump, facts, flush, node, idOf, doc, trackShadow, reconcileShadows, shadowHostId, stop};
   observe(document);
   scan(document);
   binding(JSON.stringify({t: 'hello', v: 1, doc, seq, url: location.href.toWellFormed(), title: document.title.toWellFormed()}));
