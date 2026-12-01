@@ -14,6 +14,8 @@ use super::{
 pub enum Target {
     Id(NodeId),
     Locate(Locator),
+    Page,
+    Css(String),
     Block(String),
 }
 
@@ -38,8 +40,8 @@ pub enum Action {
 pub enum ScrollTo {
     Into(NodeId),
     By { dx: f64, dy: f64 },
-    Until { text: String },
-    End,
+    Until { text: String, dx: f64, dy: f64 },
+    End { dx: f64, dy: f64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
