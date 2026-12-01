@@ -1,16 +1,18 @@
-use tabref_core::contract::{ActOptions, Action, Engine, EngineConfig, RefusalCode, Target};
+use tabref_core::contract::{
+    ActOptions, Action, Delivery, Engine, EngineConfig, RefusalCode, Target,
+};
 use tabref_page::{LegacyEngine, engine::MirrorEngine};
 
 use crate::common::{connect_to, deadline, launch, live, open_tab, serve};
 
 #[test]
-fn wrong_element_kinds_are_act_only_and_match_legacy() {
+fn element_kind_refusals_and_plain_text_fill_match_legacy() {
     if !live() {
         return;
     }
     let port = serve(&[(
         "/",
-        "<button>Operate</button><label>Due <input type=date></label>",
+        "<button>Operate</button><label>Due <input type=date></label><label>Name <input type=text></label>",
     )]);
     let chrome = launch();
     let mut command = connect_to(&chrome);
@@ -88,6 +90,27 @@ fn wrong_element_kinds_are_act_only_and_match_legacy() {
                 })
             );
         }
+    }
+    for (engine, model, text) in [
+        (&mut mirror as &mut dyn Engine, &mirror_model, "Ada"),
+        (&mut legacy, &legacy_model, "Grace"),
+    ] {
+        let id = model
+            .ref_order
+            .iter()
+            .find(|node| node.name.as_deref() == Some("Name"))
+            .unwrap()
+            .id;
+        let target = Target::Id(id);
+        let fill = Action::Fill { text: text.into() };
+        assert_eq!(
+            engine.resolve(tab, &target, Some(&fill), deadline()),
+            Ok(id)
+        );
+        let outcome = engine
+            .act(tab, target, fill.clone(), ActOptions::default(), deadline())
+            .unwrap();
+        assert_eq!(outcome.delivery, Delivery::Delivered { verified: true });
     }
     mirror.shutdown(deadline());
 }

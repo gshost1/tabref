@@ -1,4 +1,6 @@
-use serde_json::json;
+use std::collections::HashMap;
+
+use serde_json::{Value, json};
 use tabref_core::{
     AppError, Deadline,
     contract::{Action, Engine, NodeId, PageModel, Refusal, RefusalCode, ScrollTo, TabId, Target},
@@ -78,8 +80,7 @@ impl MirrorEngine {
         action: Option<&Action>,
         deadline: Deadline,
     ) -> Result<NodeId, Refusal> {
-        super::super::legacy::resolve::validate_request(action, deadline)
-            .map_err(mirror_refusal)?;
+        super::super::legacy::resolve::validate_request(None, deadline).map_err(mirror_refusal)?;
         self.sync(tab, deadline)
             .map_err(|error| mirror_refusal(refusal(error)))?;
         if let Target::Block(label) = target
@@ -153,11 +154,11 @@ impl MirrorEngine {
     pub(super) fn translate_refusal(
         &mut self,
         tab: &TabId,
-        mut error: Refusal,
+        error: Refusal,
         tokens: Vec<(NodeId, ElementToken)>,
         deadline: Deadline,
     ) -> Refusal {
-        let ids: std::collections::HashMap<_, _> = tokens
+        let ids = tokens
             .into_iter()
             .filter_map(|(id, token)| {
                 let mapped = if error.details["kind"] == "block" {
@@ -169,33 +170,40 @@ impl MirrorEngine {
                 mapped.map(|mapped| (id, mapped))
             })
             .collect();
-        let remap = |id: NodeId| {
-            ids.get(&id)
-                .copied()
-                .or_else(|| self.ids.check_id(tab, id).is_ok().then_some(id))
-        };
-        error.candidates = error.candidates.into_iter().filter_map(remap).collect();
-        let remap_details = |entry: &mut serde_json::Value| {
-            if let Some(id) = entry["id"].as_u64().map(NodeId) {
-                if let Some(mapped) = remap(id) {
-                    entry["id"] = json!(mapped);
-                } else if let Some(entry) = entry.as_object_mut() {
-                    entry.remove("id");
-                }
-            }
-        };
-        if let Some(target) = error.details.get_mut("target") {
-            remap_details(target);
-        }
-        if let Some(candidates) = error
-            .details
-            .get_mut("candidates")
-            .and_then(serde_json::Value::as_array_mut)
-        {
-            candidates.iter_mut().for_each(remap_details);
-        }
-        mirror_refusal(error)
+        remap_refusal(error, &ids)
     }
+}
+
+fn remap_refusal(mut error: Refusal, ids: &HashMap<NodeId, NodeId>) -> Refusal {
+    error.candidates = error
+        .candidates
+        .iter()
+        .filter_map(|id| ids.get(id).copied())
+        .collect();
+    let map_entry = |entry: &mut Value| -> bool {
+        let Some(mapped) = entry["id"].as_u64().and_then(|id| ids.get(&NodeId(id))) else {
+            return false;
+        };
+        entry["id"] = json!(mapped);
+        true
+    };
+    if let Some(target) = error.details.get_mut("target")
+        && !map_entry(target)
+        && let Some(target) = target.as_object_mut()
+    {
+        target.remove("id");
+    }
+    if let Some(candidates) = error
+        .details
+        .get_mut("candidates")
+        .and_then(Value::as_array_mut)
+    {
+        candidates.retain_mut(map_entry);
+    }
+    if error.code == RefusalCode::LocateAmbiguous && error.details.get("count").is_some() {
+        error.details["count"] = json!(error.candidates.len());
+    }
+    mirror_refusal(error)
 }
 
 #[allow(clippy::result_large_err)]
@@ -226,4 +234,28 @@ fn read_block(model: &PageModel, label: &str) -> Result<NodeId, Refusal> {
     };
     set_block_candidates(&mut result, &candidates);
     Err(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unmapped_candidate_is_dropped_even_if_it_equals_a_mapped_mirror_id() {
+        let error = Refusal {
+            code: RefusalCode::LocateAmbiguous,
+            details: json!({
+                "count": 2,
+                "candidates": [{ "id": 1, "name": "Mapped" }, { "id": 2, "name": "Unmapped" }],
+            }),
+            candidates: vec![NodeId(1), NodeId(2)],
+            legacy: None,
+        };
+        let result = remap_refusal(error, &HashMap::from([(NodeId(1), NodeId(2))]));
+        assert_eq!(result.candidates, [NodeId(2)]);
+        assert_eq!(
+            result.details,
+            json!({ "count": 1, "candidates": [{ "id": 2, "name": "Mapped" }] })
+        );
+    }
 }

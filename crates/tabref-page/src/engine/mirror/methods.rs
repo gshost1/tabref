@@ -216,9 +216,9 @@ impl Engine for MirrorEngine {
         }
         #[cfg(feature = "fault-inject")]
         if self.connection.connection().input_sends() > sends_before
-            && let Err(error) = self.fault_after_dispatch(tab, deadline)
+            && matches!(result.delivery, Delivery::Delivered { .. })
         {
-            result.delivery = uncertain(&error);
+            self.fault_after_dispatch(tab, deadline);
         }
         let synced = if let Some(start) = start {
             let settled = self

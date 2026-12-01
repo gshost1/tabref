@@ -258,7 +258,7 @@ impl Engine for LegacyEngine<'_> {
         action: Option<&Action>,
         deadline: Deadline,
     ) -> Result<NodeId, Refusal> {
-        resolve::validate_request(action, deadline)?;
+        resolve::validate_request(if self.mirror_action { None } else { action }, deadline)?;
         let mut details = action.map_or_else(
             || refusal_details::ActionDetails::for_resolution(target),
             |action| refusal_details::ActionDetails::new(target, action),

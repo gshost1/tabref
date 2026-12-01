@@ -143,11 +143,6 @@ impl Tab {
             return Ok(());
         };
         let url = frame.dom.url.clone();
-        let title = if frame.dom.title.is_empty() {
-            url.clone()
-        } else {
-            frame.dom.title.clone()
-        };
         let [width, height] = frame
             .environment
             .as_ref()
@@ -165,7 +160,7 @@ impl Tab {
             tab: tab.clone(),
             version: ids.first_version(),
             url: url.clone(),
-            title,
+            title: frame.dom.title.clone(),
             body: empty_block(body, BlockKind::Generic),
             dialogs: empty_block(dialogs, BlockKind::Dialogs),
             ref_order: vec![],

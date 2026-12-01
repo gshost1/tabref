@@ -76,28 +76,56 @@ fn resolve_matches_address_refusals_and_skips_act_only_checks() {
         let actual = mirror
             .resolve(tab, &target, Some(&action), deadline())
             .unwrap_err();
-        let mut legacy_refusal = legacy
+        let legacy_refusal = legacy
             .resolve(tab, legacy_target, Some(&action), deadline())
             .expect_err(&format!(
                 "LegacyEngine accepted {legacy_target:?} for {action:?}"
             ));
-        legacy_refusal.legacy = None;
-        if matches!(target, Target::Id(_)) {
-            assert_eq!(actual.code, legacy_refusal.code, "{target:?}");
-        } else {
-            assert_eq!(actual.candidates.len(), legacy_refusal.candidates.len());
-            let mut normalized = actual.clone();
-            normalized.candidates.clone_from(&legacy_refusal.candidates);
-            if let Some(candidates) = normalized
-                .details
-                .get_mut("candidates")
-                .and_then(serde_json::Value::as_array_mut)
-            {
-                for (candidate, id) in candidates.iter_mut().zip(&legacy_refusal.candidates) {
-                    candidate["id"] = serde_json::json!(id);
+        assert_eq!(actual.code, legacy_refusal.code, "{target:?}");
+        if !matches!(target, Target::Id(_)) {
+            let mut expected = Vec::new();
+            match &target {
+                Target::Locate(_) => {
+                    for candidate in legacy_refusal.details["candidates"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                    {
+                        let node = model
+                            .ref_order
+                            .iter()
+                            .find(|node| {
+                                node.name.as_deref() == candidate["name"].as_str()
+                                    && !expected.contains(&node.id)
+                            })
+                            .unwrap();
+                        expected.push(node.id);
+                    }
                 }
+                Target::Block(label) if legacy_refusal.code == RefusalCode::LocateAmbiguous => {
+                    expected = blocks_with_label(&model.body, label);
+                }
+                _ => {}
             }
-            assert_eq!(normalized, legacy_refusal, "{target:?}");
+            assert_eq!(actual.candidates, expected, "{target:?}");
+            let strip_candidate_ids = |mut details: serde_json::Value, ids: &[NodeId]| {
+                if let Some(entries) = details
+                    .get_mut("candidates")
+                    .and_then(serde_json::Value::as_array_mut)
+                {
+                    assert_eq!(entries.len(), ids.len());
+                    for (entry, id) in entries.iter_mut().zip(ids) {
+                        assert_eq!(entry["id"], serde_json::json!(id));
+                        entry.as_object_mut().unwrap().remove("id");
+                    }
+                }
+                details
+            };
+            assert_eq!(
+                strip_candidate_ids(actual.details.clone(), &expected),
+                strip_candidate_ids(legacy_refusal.details, &legacy_refusal.candidates),
+                "{target:?}"
+            );
         }
         let expected = mirror.act(
             tab,
@@ -129,7 +157,6 @@ fn resolve_matches_address_refusals_and_skips_act_only_checks() {
             click.clone(),
         ),
         (Target::Id(NodeId(0)), click.clone()),
-        (named("Operate"), Action::Click { count: 0 }),
         (Target::Css("[".into()), upload.clone()),
         (Target::Css("#no-match".into()), upload.clone()),
         (Target::Css("input[type=file]".into()), upload.clone()),
