@@ -1,0 +1,446 @@
+# Output format 0.3
+
+Status: DRAFT 1 (2026-11-30). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
+Source of truth for the types: `spec/engine-contract-0.3.md` (contract v2). Section numbers in brackets
+(`[C§4]`) point there.
+
+This file pins every line tabref 0.3 prints in its default text format. `--format 0.2` is pinned by
+`spec/format-0.2.md`.
+
+**Two parts.**
+- **Part A, the core**, is shared with deskref 2.0. deskref's `spec/format-2.0.md` pins it by commit and adds a
+  desktop appendix. Nothing in Part A names a browser, a page, a frame or a URL.
+- **Part B, the web section**, holds what only tabref prints: the page header, dialogs and frames, settle
+  constants, navigation, browser events and the browser-only error codes.
+
+Part A uses placeholders that each tool fills in its own section:
+
+| Placeholder | tabref (Part B) | deskref 2.0 (its appendix) |
+|---|---|---|
+| `{tool}` | `tabref` | `deskref` |
+| `{see}` | `tabref see` | `deskref snap` |
+| `{find TEXT}` | `tabref see --find TEXT` | `deskref find TEXT` |
+| `{rows A-}` | `tabref see --rows A-` | `deskref snap --rows A-` |
+| `{cap}` | `5s` (contract §7 `hard_cap_ms`) | `5s` |
+| `{subject}` | `page` | `app` |
+
+Every example in this file is a golden (§A14). An example the binary does not print byte for byte is a defect in
+one of the two.
+
+---
+
+# Part A: core (shared with deskref 2.0)
+
+## A1. Reply shapes
+
+Every reply is one of these, top to bottom. Blank lines are never printed.
+
+| Reply | Lines |
+|---|---|
+| View (`{see}`, a first look) | header (Part B / desktop), notes line, modal blocks, body, footer |
+| Action | receipt, settle line, events, notes line, then the delta **or** a reason line and the full view |
+| Find | match count line, match lines |
+| Error | error line, hint line, then the view or delta the error leaves the agent without |
+
+A reply never replaces a view with a delta silently: a delta only follows a receipt, and the full view is always
+one `{see}` away.
+
+## A2. Refs
+
+- A ref is `e` + a decimal number: `e5`. No session prefix, no padding.
+- One counter per session, across all tabs (deskref: all apps). It only grows and is kept on disk with the session.
+  A number is never given to two elements, not across tabs, not across daemon or resident-process restarts.
+- A node gets its number the first time it is **printed**, in print order. Nodes never printed never take a
+  number. So the first view of a session reads `e1`, `e2`, `e3`… with no gaps.
+- A node keeps its number for as long as the engine holds it, in every later view and delta.
+- A ref is printed only on a control the engine marks `addressable` [C§3]. A control that is not addressable
+  prints its token without a ref: `[disclosure More examples (collapsed)]`.
+- A ref the surface no longer maps fails with `stale_ref`; a ref that belongs to another tab (app) fails with
+  `ref_other_tab` (§A11). Neither is ever sent to the engine.
+
+## A3. Control token
+
+```
+[eN role name = "value" options: A | B | C (state) (state)]
+```
+
+- Order: ref, role word, name, ` = "value"`, ` options: `, then each state in its own parentheses.
+- Role words are a small fixed set the engine maps to (deskref's appendix lists its own mapping): `button`,
+  `textbox`, `checkbox`, `radio`, `switch`, `select`, `slider`, `tab`, `menuitem`, `disclosure`, `row`, `cell`,
+  `item`. Part B adds the link form.
+- A control with no name prints its role alone: `[e7 button]`.
+- Name: as the engine gives it, cut at 80 characters with `…`; `]` and `[` inside a name are escaped as `\]`
+  and `\[` so page text cannot close the token.
+- Value: double-quoted, one line (newlines print as `⏎`), cut at 80 characters with `…`. Password and secure
+  fields print `"••••"`.
+- Options: only when the engine read them; the first 20, each cut at 40 characters, then `| … N more`.
+- States, in this order when several apply: `focused`, `selected`, `checked`, `mixed`, `expanded`, `collapsed`,
+  `disabled`, `readonly`, `required`, `invalid`.
+- Several controls on one line are separated by one space. Controls that sit next to each other share a line up
+  to 110 characters.
+
+Examples:
+
+```
+[e5 button Save]
+[e6 textbox Email = "ada@example.com" (required)]
+[e7 select Size = "M" options: S | M | L]
+[e8 checkbox Terms (checked)]
+[e9 button Economics (collapsed)]
+```
+
+## A4. Body: blocks, text, lists, tables
+
+- Text prints as plain lines, in reading order. Headings print with `#` marks by level (`# `, `## `, `### `).
+- A labelled block prints `label:` and its items indented two spaces. A block with no label prints its kind
+  as the label (`header:`, `nav:`, `alert:`, `form:`); a plain group with no label prints no line of its own. A block whose items fit one line prints on
+  that line: `footer: [e12 Terms -> /terms]`. Nested blocks indent two more spaces per level.
+- A list prints `N items:` then one `- ` line per item.
+- A table prints `table N rows: Col | Col | Col`, then one line per row with ` | ` between cells, indented two
+  spaces. With `--rows`, each row starts with `#N ` (its position among data rows).
+- Modal blocks (Part B: dialogs; desktop: sheets, alerts, menus) print before the body, because they take input
+  first: `<kind> "<label>":` then their items indented two spaces.
+
+## A5. Footer, budgets and cut markers
+
+The last line of every view is the footer.
+
+```
+-- 10 lines, 690 chars, all shown
+-- 24 lines, 1.5k chars; cut: 10 rows; more: {rows 21-} | {find <text>}
+```
+
+- `N lines` counts printed body lines. Characters print exact under 1,000 (`690 chars`), else with one decimal and
+  `k` (`1.5k chars`).
+- `all shown`, or `cut: ` and what was left out (`10 rows`, `3 sections`, `2 paragraphs`), then `more: ` and the
+  commands that show it, joined by ` | `.
+- A cut inside the body prints a marker line where the cut is, naming the command that shows it:
+  `… 10 more rows (30 in all): {rows 21-}`.
+- The print budget is the surface's (contract §3); the engine's own read limit is `truncated` and prints per
+  Part B / the desktop appendix.
+
+## A6. When a reply carries the full view
+
+A reply carries the full view, instead of a delta, in exactly these cases. Each has a fixed reason line, printed
+on its own line just before the view, so a model can learn why:
+
+| Case | Reason line |
+|---|---|
+| First look by this caller at this document (or tab / app) | `first look: full view` |
+| The {subject} navigated to a new document [C§4 `navigated`], or `Gone` [C§4] | `page changed: full view` |
+| `overflow` [C§4], or the rendered delta is ≥ 60% of the rendered full view | `too many changes: full view` |
+| An action opened a modal block (dialog; desktop: window, sheet, menu) | `opened <kind> "<label>":` then that block in full (not the whole view) |
+
+- `first look` does not print for a plain `{see}`: `{see}` always prints the full view, so it needs no reason.
+  It prints when an action reply is this caller's first look (e.g. the first action after switching tabs).
+- An opened modal block is a first look at that block: it prints whole, with every control and ref, under
+  `opened dialog "Sign in":`, and the rest of the delta follows it.
+- A full view resets this caller's cursor to the view's version [C§4].
+
+## A7. Action reply
+
+```
+ok click [e12 button Add to cart]
+~ in "Cart": "Cart (0)" -> "Cart (1)"
++ alert: Added to cart. [e231 View cart -> /cart]
+~ [e12 button Add to cart (disabled)]
+```
+
+### A7.1 Receipt (first line, always)
+
+`ok <verb> <target>[ <readback>]` where `<target>` is the control token as printed after the action
+(states included). History tools copy this line verbatim; it is the only place the outcome is stated.
+
+| Outcome [C§5] | Receipt |
+|---|---|
+| Delivered | `ok click [e12 button Add to cart]` |
+| Delivered, Field readback | `ok fill [e3 textbox Email = "ada@example.com"]` (value read back, inside the token) |
+| Delivered, Selected readback | `ok select [e7 select Size = "M"]` |
+| Delivered, check/uncheck | `ok check [e8 checkbox Terms (checked)]` |
+| Delivered, press | `ok press Enter in [e3 textbox Search]`; with no target `ok press Escape` |
+| Delivered, Scroll readback | `ok scroll down: moved 640px` / `ok scroll down: moved 120px, at end` / `ok scroll down: did not move, at end` |
+| Delivered, Focus readback false | `ok focus [e3 textbox Search]; focus did not stay` |
+| Delivered, Files readback | `ok upload [e4 button Choose file] = report.pdf, notes.txt` |
+| Uncertain | `sent click [e12 button Pay], result unknown (<code>): {see} before you retry` |
+| Refused | no receipt; the error line (§A11) |
+
+- A readback that differs from what was asked prints both: `ok fill [e3 textbox Price = "62.00"]; asked "62"`.
+- `verified` [C§5 `Delivered { verified }`] adds nothing to the text; it is in `--json`.
+
+### A7.2 Settle line (second line, only when the wait was cut)
+
+| `SettleEnd` [C§7] | Line |
+|---|---|
+| `Quiet`, `Busy` | nothing |
+| `Capped` | `settle: cap {cap}, still changing` |
+| `Deadline` | `settle: deadline, still changing` |
+
+Both lines are fixed text: no measured number ever prints in them. `{cap}` is a per-tool constant.
+
+### A7.3 Events
+
+Events the action set off print next, one line each (Part B / desktop appendix list them), capped at 5 lines,
+then `… N more events`.
+
+### A7.4 Notes line
+
+See §A10. Printed after events, before the delta.
+
+### A7.5 Delta
+
+The changes from just before dispatch to settle end [C§5], printed by §A8 and capped by §A9. When nothing
+visible changed, exactly one line:
+
+```
+no visible page change
+```
+
+When parts were not watched [C§4 `coverage`], that line is never printed alone; it becomes
+`no visible page change; not checked: <what>` (Part B names `<what>`).
+
+## A8. Delta lines
+
+One line per change. Order: the action's own changes first, in the engine's fixed record order [C§4]; the
+background churn line last.
+
+| Change [C§4] | Line |
+|---|---|
+| `Added` control or text | `+ [e44 button Export]`, `+ Added to cart.` |
+| `Added`, parent is not the body root | `+ in "<block label>": <item>` |
+| `Added` block (not modal) | `+ <kind> "<label>":` then its items indented two spaces, under the same caps as a view |
+| `Added` modal block | `opened <kind> "<label>":` + the block in full (§A6) |
+| `Removed` control | `- [e7 button Delete]` (the item as it was, label included) |
+| `Removed` text | `- "Old draft"` |
+| `Removed` modal block | `closed <kind> "<label>"` |
+| `Text` | `~ "3 items" -> "4 items"`; inside a labelled block `~ in "Cart": "3 items" -> "4 items"` |
+| `Value` | `~ [e9 textbox Name = "ab"] was "a"` |
+| `States` | `~ [e5 checkbox Bold (checked)]` (the control with its new states) |
+| `Replaced` control | `~ [e5 button Following] was [e5 button Follow]` |
+| `BlockMeta` | `~ <kind> "<new label>" was "<old label>"` |
+| Many `Moved` in one block (a sort) | `~ <kind> "<label>" reordered: <N> of <M> items moved` (one line) |
+| One `Moved` | `~ moved [e5 button Remove] to "<new block label>"` |
+| `Title` | `~ title "Cart" -> "Cart (1)"` |
+| `Url` | Part B (`-> /cart?step=2`) |
+| `Meta` | nothing in text (frames and truncation lines come from Part B when they change what is shown) |
+| `churn` [C§4] | `~ also changing on its own: N places (not listed)` |
+
+- Text in delta lines is quoted and cut at 80 characters with `…`, like a value.
+- A Removed + Added pair with equal content in the same parent is a move, not two lines.
+- Repeated equal lines fold into one with ` ×N`: `+ Required ×2`.
+- Changes inside a part the view does not show (a cut region, rows outside the printed window) print no line
+  each; they print one marker: `… 3 changes in parts not shown: <command that shows them>`.
+
+## A9. Delta cap
+
+- At most **30 lines** or **2,000 characters** of delta, whichever comes first, in the order of §A8.
+- Past the cap: one summary line, then nothing more:
+  `… 182 more changes (150 text, 30 added, 2 removed): {see}`
+  The counts list only non-zero kinds, in this order: `text`, `added`, `removed`, `changed` (Value, States,
+  Replaced, BlockMeta), `moved`.
+- If the delta as rendered (before the cap) is ≥ 60% of the full view as rendered, print the full view instead,
+  with `too many changes: full view` (§A6).
+
+## A10. Notes line
+
+A short list of facts the agent pins so they survive navigation and full views.
+
+- Pin: `{tool} do note "TEXT"` (a `do` step; deskref: its own verb or step, same text). Clear all:
+  `{tool} do note --clear`.
+- Kept per caller [C§4 cursors], across tabs (apps), documents and navigation, until cleared or the session ends.
+- Size: at most 5 notes of at most 80 characters each (longer text is refused with `note_too_long`). A sixth note
+  evicts the oldest.
+- Printed only when non-empty, as one line, notes joined by ` · ` in pin order:
+  `notes: order 4411 · total $62.00 · ship to Lyon`
+- Position: in a view, right after the header (before modal blocks); in an action reply, right after the
+  receipt, settle and event lines (before the delta or the reason line). Errors print it after the hint.
+- The `note` step's own receipt is `ok note (N of 5)`.
+
+## A11. Errors
+
+```
+error <code>: <message>
+hint: <one suggestion>
+```
+
+- `<code>` is snake_case: an engine code from the closed sets in core [C§5], or one of the few surface codes
+  marked (surface) below, which the surface raises itself and which are not engine refusals. The line has no other
+  class or prefix.
+- `hint:` prints only when the table gives one. A `detail:` line never prints in text; details are in `--json`.
+- After an error that leaves the agent without a current picture (`stale_ref`, `locate_not_found` with nothing
+  close, `ref_other_tab`), the reply adds the delta since this caller's cursor, or the full view under the §A6
+  rules.
+- A refused command moves no cursor [C§4].
+
+Core codes (both tools print these lines; Part B / the desktop appendix add only their own codes):
+
+| Code | Line(s) |
+|---|---|
+| `locate_not_found` | `error locate_not_found: no control matches button "Sav"; closest: [e5 button Save], [e9 button Save draft]` / with nothing close: `error locate_not_found: no control matches "Sav"` + the delta or view |
+| `locate_ambiguous` | `error locate_ambiguous: 3 controls match "Edit": [e21 Edit], [e26 Edit], [e31 Edit]` + `hint: add nth N or in "<text near it>"` |
+| `locate_nth_out_of_range` | `error locate_nth_out_of_range: "Edit" nth 5 asks past the 3 matches` |
+| `locate_scope_not_found` | `error locate_scope_not_found: no text "Order 4411" to look near` |
+| `stale_ref` | `error stale_ref: e12 is gone (was [e12 button Save])` + `hint: fresh: [e40 button Save]` when one control has the same stable key, else the delta or view |
+| `ref_other_tab` | `error ref_other_tab: e12 belongs to tab 2, not the current tab` + `hint: {tool} tabs 2` (deskref: app) |
+| `ref_malformed` | `error ref_malformed: "e1x" is not a ref; refs look like e12` |
+| `element_disabled` | `error element_disabled: [e5 button Save (disabled)] is disabled` |
+| `element_hidden` | `error element_hidden: [e5 button Save] is not visible` + `hint: {tool} do scroll e5` |
+| `element_readonly` | `error element_readonly: [e3 textbox Total (readonly)] is read-only` |
+| `element_zero_size` | `error element_zero_size: [e5 button Save] has no size on screen` |
+| `element_not_pressable` | `error element_not_pressable: [e5 item Row] takes no input` |
+| `deadline_before_send` | `error deadline_before_send: the time limit ran out before anything was sent` + `hint: raise --timeout` |
+| `wait_timeout` (surface) | `error wait_timeout: "Saved" did not appear in 10s` + the delta since the wait began |
+| `note_too_long` (surface) | `error note_too_long: a note holds at most 80 characters` |
+| `usage` (surface) | `error usage: <clap's first line>` + `hint: {tool} --help` |
+
+- Messages name controls by their token (§A3), never by a bare ref, so a model can act on them.
+- Every refusal says nothing was sent by its code alone (contract §5: a Refusal means nothing was sent); no extra
+  line is printed for that.
+
+## A12. Find
+
+```
+5 matches for "econ." (4 hidden)
+- Category guide > Economics | econ.EM (Econometrics) (hidden; expand [e175 button Economics (collapsed)])
+- Category guide > Archive | See econ.EM for methods.
+```
+
+- First line: `N matches for "<text>"`, then ` (K hidden)` when some are hidden. No match:
+  `no match for "<text>"` (not an error).
+- One line per hit [C§6 `Hit`]: `- ` + the section path joined by ` > ` + ` | ` + the line; a hit on a control
+  prints its token as the line. Hidden hits end with `(hidden)` or `(hidden; expand <token>)`.
+- At most 20 lines, then `… N more matches: {find "<longer text>"}`.
+
+## A13. `--json`
+
+`{"format": "0.3", "ok": true, "command": "<command>", "text": "<the text reply>", "data": {…}}`, or `"ok": false`
+with `"error": {"code", "message", "hint", "details"}`. `data` holds the contract values with refs added:
+`view` (PageModel / AppModel), `outcome` (ActionOutcome), `changes`, `events`, `notes`. `StableKey`, `verified`,
+`coverage` and refusal `details` appear only here.
+
+## A14. Determinism and goldens
+
+- Given the same contract values and the same session state (counter, cursors, notes), the text is the same byte
+  for byte. No clock time, no measured millisecond, no random id ever prints in text.
+- Records print in the engine's fixed order [C§4 "Order is fixed"]; the surface never re-sorts except to put the
+  action's own changes before churn.
+- Goldens: `crates/tabref/tests/golden/0.3/<name>.json` (recorded contract values + the command line + session
+  state) and `<name>.txt` (expected stdout), replayed with no browser. Every example in this file is one of them.
+  Required set: each reply shape (A1), each full-view reason (A6), each receipt row (A7.1), each settle row
+  (A7.2), each delta row (A8), the cap line (A9), the notes line in a view, an action and after navigation
+  (A10), each error row (A11), find with and without hidden hits (A12).
+
+---
+
+# Part B: web section (tabref only)
+
+## B1. Commands
+
+The five commands (old commands stay as hidden aliases through 0.3, and are dropped in 0.4):
+
+| Command | Does |
+|---|---|
+| `tabref open URL` | goes to URL, prints the full view |
+| `tabref see [T]` | the full view, or the part inside T; `--find TEXT`, `--text [T]`, `--rows A-B`, `--png[=FILE]` |
+| `tabref do STEP` / `tabref do <<'EOF'` | one action, or several steps, one per line; `wait …` and `note …` are steps |
+| `tabref js EXPR` | evaluates EXPR in the page, prints the value |
+| `tabref tabs [N]` | lists tabs, or switches to tab N; `--close [N]`, `--quit` |
+
+Commands named in printed lines use these forms only (never `snap`, `find`, `read`, `click`…):
+`tabref see --rows 21-`, `tabref see --find <text>`, `tabref see --text`, `tabref tabs 2`, `tabref do scroll e5`.
+
+## B2. Page header
+
+```
+page "gleam | Word Book" http://127.0.0.1:PORT/definitions
+```
+
+`page "<title>" <url>`; secret query values redacted [C§8], fragment dropped. An empty title prints `page (untitled)`.
+
+## B3. Links
+
+A link with an address prints with no role word and `-> <short href>`: `[e7 glint -> /w/glint]`. Same-site
+addresses print as a path; others as `host/path`; queries cut at 120 characters total with `…`. A clickable with
+no role and no href prints its name alone: `[e5 gleam]`.
+
+## B4. Dialogs and frames
+
+- Page dialogs (`role=dialog`/`alertdialog` blocks under `dialogs` [C§3]) are the web's modal blocks (§A4):
+  `dialog "Privacy choices":` / `alert "Session expired":`.
+- An in-page frame that was read prints inline as `frame: <items>` (one line) or `frame "<title>":` + items.
+- Frames not read print one line before the footer:
+  `frames: 2 not shown: 1 cross-origin (ads, widgets), 1 tiny or hidden`.
+- Engine truncation [C§3 `truncated`] prints one line before the footer:
+  `not read: 1,240 nodes past the engine budget; tabref see eN reads one part` (`eN` = the largest block left out
+  that has a ref, or `tabref see --find <text>` when none has).
+- Coverage [C§4] in `no visible page change; not checked: <what>`: `<what>` is `1 frame from another site`,
+  `2 frames from other sites`, `3 blocks too large to check`, joined by `, `.
+
+## B5. Settle (constants for §A7.2)
+
+`{cap}` = `5s` (contract §7 `hard_cap_ms` 5,000). Lines:
+
+```
+settle: cap 5s, still changing
+settle: deadline, still changing
+```
+
+`near_empty` [C§7] adds, after the settle line position:
+`note: the page was still rendering; tabref do wait --text <words you expect>, then tabref see`
+
+## B6. Navigation and tabs in action replies
+
+- A navigation the action caused: after the receipt, `-> <short url> "<title>"` (`; page reloaded` when the URL
+  is the same), then `page changed: full view` and the view.
+- A new tab (`TabOpened` [C§8]): `-> new tab 3 "<title>", now the current tab`, then that tab's view under
+  `first look: full view`.
+- `Url` record without a new document (pushState): `~ -> /cart?step=2`.
+
+## B7. Browser events (§A7.3)
+
+| Event [C§8] | Line |
+|---|---|
+| `Dialog` (JS alert/confirm/prompt) | `dialog confirm "Sure?" dismissed` / `dialog alert "Hi" accepted` / `dialog prompt "Name?" answered "Ada"`; repeats fold with ` ×N` |
+| `Download` | `download report.pdf 1.2 MB saved: <path>` / `download report.pdf canceled (over 500 MB)` (0.2.1's download lines otherwise) |
+| `Exception` | `page error: TypeError: x is undefined (app.js:12)`, cut at 160 characters, at most 3, then `… N more page errors` |
+| `Console` (error level only) | `console error: Failed to load resource`, same caps |
+| `Request` | never in text; `--json` only |
+
+## B8. Web error codes
+
+These print `error <code>: <message>` with 0.2.1's message text, command names rewritten as in §B1, and the
+`hint:` 0.2.1 printed as its suggestion. Codes: the `cdp_*`, `download_*`, `dialog_unused`, `tab_busy`,
+`page_left` sets in core (`RefusalCode`, `UncertainCode` and the connection errors). Lines that differ from 0.2.1
+beyond command names:
+
+| Code | Line |
+|---|---|
+| `cdp_click_intercepted` | `error cdp_click_intercepted: another element covers [e5 button Save]: [e88 button Accept all]` + `hint: close it first: tabref do click e88` |
+| `cdp_node_gone` | `error cdp_node_gone: [e5 button Save] left the page before input was sent` + the delta |
+| `cdp_option_unavailable` | `error cdp_option_unavailable: [e7 select Size] has no option "XL"; options: S \| M \| L` |
+| `cdp_option_ambiguous` | `error cdp_option_ambiguous: 2 options of [e7 select Size] match "M": M, M/L` |
+| `cdp_not_editable` | `error cdp_not_editable: [e5 button Save] takes no text` |
+| `tab_busy` | `error tab_busy: another command is acting in this tab` + `hint: retry after it ends` |
+
+## B9. Root views
+
+`tabref see eN` prints only that block or control and its subtree, with the page header and a footer. Under
+MirrorEngine the subtree comes from the model and may differ from 0.2's `snap --root` in what the AX tree would
+have grouped differently; that difference is accepted for the 0.3 format (contract §6). `--format 0.2` keeps
+0.2.1's output (LegacyEngine).
+
+---
+
+# Part C: open points
+
+1. deskref's draft prints `no visible change`; the core pins `no visible page change` (contract §4, agreed with
+   agent-data-gen). deskref keeps the core text or asks the orchestrator to change both.
+2. deskref's draft prints SCREAMING_CASE codes (`STALE_REF`); the core pins snake_case.
+3. deskref's `Verified { signal }` phrases: `--json` only in the core; deskref may add `(verified: …)` to its
+   receipt in its appendix if agent-data-gen agrees.
+4. Note pinning in deskref (`do note` vs a verb): deskref's call; the line text is core.
+5. Option and editability refusals are `cdp_*` codes today, so they sit in Part B. If deskref needs the same
+   lines, the orchestrator can add tool-neutral codes (`option_unavailable`, `option_ambiguous`, `not_editable`)
+   to core and both parts move them to §A11.
+6. The 60% full-view rule and the 30-line / 2,000-character cap are first values; S3 measures them on 3 dev pages
+   (token check) and may move them with agent-data-gen's yes.
