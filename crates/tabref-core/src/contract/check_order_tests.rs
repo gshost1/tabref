@@ -34,3 +34,28 @@ fn a_surviving_anchor_does_not_tie_a_move_to_the_removal() {
         .is_err()
     );
 }
+
+#[test]
+fn title_then_url_each_at_most_once() {
+    use super::ApplyErrorReason::TitleOrUrlNotFirst;
+    use super::apply_rejection_tests::assert_error;
+    let title = Change::Title {
+        old: "old".into(),
+        new: "new".into(),
+    };
+    let url = Change::Url {
+        old: "https://example.test/old".into(),
+        new: "https://example.test/new".into(),
+    };
+    let before = model();
+    let both = set(vec![title.clone(), url.clone()]);
+    let after = apply(&before, &both).unwrap();
+    assert_eq!(check_order(&before, &after, &both), Ok(()));
+    assert_error(
+        vec![url.clone(), title.clone()],
+        Some(1),
+        TitleOrUrlNotFirst,
+    );
+    assert_error(vec![title.clone(), title], Some(1), TitleOrUrlNotFirst);
+    assert_error(vec![url.clone(), url], Some(1), TitleOrUrlNotFirst);
+}
