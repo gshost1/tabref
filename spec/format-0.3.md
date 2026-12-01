@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 12 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 14 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -178,6 +178,8 @@ on its own line just before the view, so a model can learn why:
 - An opened modal block is a first look at that block: it prints whole, with every control and ref, under
   `opened dialog "Sign in":`, and the rest of the delta follows it.
 - A full view resets this caller's cursor to the view's version [C§4].
+- When the page can't be read after a delivered action, the reply keeps its receipt and prints
+  `page changed: view unavailable` instead of a delta or view; the cursor does not move.
 
 ## A7. Action reply
 
@@ -367,7 +369,7 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 | `locate_not_found` | `error locate_not_found: no control matches button "Sav"; closest: [e5 button Save], [e9 button Save draft]` / with nothing close: `error locate_not_found: no control matches "Sav"` + the delta or view / a block (§A14): `error locate_not_found: no scrollable block is labelled "Files"` |
 | `locate_ambiguous` | `error locate_ambiguous: 3 controls match "Edit": [e21 Edit], [e26 Edit], [e31 Edit]` + `hint: add nth N or in "<text near it>"` / blocks (§A14): `error locate_ambiguous: 2 blocks are labelled "Files": [list Files], [table Files]` + `hint: {scroll} down <ref of a control inside it>` |
 | `locate_nth_out_of_range` | `error locate_nth_out_of_range: "Edit" nth 5 asks past the 3 matches` |
-| `target_kind` | `error target_kind: click takes a control, not a block` (`<verb> takes a control, not <a block / the page / a selector>`) |
+| `target_kind` | `error target_kind: click takes a control, not a block` (`<verb> takes a control, not <a block / the page / a selector>`); when the refusal names what the verb expects: `error target_kind: select takes a select, not a button` (`<verb> takes <expected>, not <target kind>`: select on a non-select, check on a non-checkbox, upload on a non-file input). A refusal while resolving `{see} T` names the verb `see`. |
 | `locate_scope_not_found` | `error locate_scope_not_found: no text "Order 4411" to look near` |
 | `stale_ref` | `error stale_ref: e12 is gone (was [e12 button Save])` + `hint: fresh: [e40 button Save]` when one control has the same stable key, else the delta or view |
 | `ref_other_tab` | `error ref_other_tab: e12 belongs to tab 2, not the current tab` + `hint: {tool} tabs 2` (deskref: app) |
@@ -381,7 +383,7 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 | `option_ambiguous` | `error option_ambiguous: 2 options of [e7 select Size] match "M": M, M/L` |
 | `not_editable` | `error not_editable: [e5 button Save] takes no text` |
 | `deadline_before_send` | `error deadline_before_send: the time limit ran out before anything was sent` + `hint: raise --timeout` |
-| `wait_timeout` (surface) | `error wait_timeout: "Saved" did not appear in 10s` + the delta since the wait began |
+| `wait_timeout` (surface) | `error wait_timeout: "Saved" did not appear in 10s` + the delta since the wait began (the time the wait was given, never the time measured: whole seconds `10s`, else one decimal `2.5s`) |
 | `note_too_long` (surface) | `error note_too_long: a note holds at most 80 characters` |
 | `usage` (surface) | `error usage: <clap's first line>` + `hint: {tool} --help` |
 
@@ -519,6 +521,8 @@ settle: deadline, still changing
   is the same), then `page changed: full view` and the view.
 - A new tab (`TabOpened` [C§8]): `-> new tab 3 "<title>", now the current tab`, then that tab's view under
   `first look: full view`.
+- The action closed its own tab: after the receipt, `page changed: tab closed` and no view; the next `{see}` shows
+  the current tab.
 - `Url` record without a new document (pushState): `~ -> /cart?step=2`; when only the fragment changed,
   `~ -> #section`.
 

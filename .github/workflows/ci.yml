@@ -66,7 +66,7 @@ jobs:
         env:
           TABREF_LIVE: "1"
           TABREF_CHROME_ARGS: "--no-sandbox"
-        run: cargo test --locked -p tabref-page --test live_page --test live_legacy_engine --test live_mirror && cargo test --locked -p tabref --test live_cli --test live_bot_check --test user_chrome_prompts --test user_chrome_stale_port --test endpoint_owner --test launch_profile && cargo test --locked -p tabref --test live_dialogs && TABREF_NO_DAEMON=1 cargo test --locked -p tabref --test live_dialogs
+        run: cargo test --locked -p tabref-page --test live_page --test live_legacy_engine --test live_mirror && cargo test --locked -p tabref --test live_cli --test live_bot_check --test user_chrome_prompts --test user_chrome_stale_port --test endpoint_owner --test launch_profile && cargo test --locked -p tabref --test live_dialogs && TABREF_NO_DAEMON=1 cargo test --locked -p tabref --test live_dialogs && cargo test --locked -p tabref --test live_app_guard -- --test-threads=1
 
       - name: Live Windows download tests
         if: runner.os == 'Windows'
@@ -102,7 +102,7 @@ jobs:
 
       - name: Live suites
         run: >-
-          cargo test --locked -p tabref-page --test live_page --test live_legacy_engine --test live_mirror && cargo test --locked -p tabref --test live_cli --test live_bot_check --test user_chrome_prompts --test user_chrome_stale_port && cargo test --locked -p tabref --test live_dialogs && TABREF_NO_DAEMON=1 cargo test --locked -p tabref --test live_dialogs
+          cargo test --locked -p tabref-page --test live_page --test live_legacy_engine --test live_mirror && cargo test --locked -p tabref --test live_cli --test live_bot_check --test user_chrome_prompts --test user_chrome_stale_port && cargo test --locked -p tabref --test live_dialogs && TABREF_NO_DAEMON=1 cargo test --locked -p tabref --test live_dialogs && cargo test --locked -p tabref --test live_app_guard -- --test-threads=1
           && cargo test --locked -p tabref --test live_view
 
       - name: Conformance
@@ -115,7 +115,7 @@ jobs:
           else
             for suite in "${suites[@]}"; do
               name=${suite##*/}
-              cargo test --locked -p tabref-page --test "${name%.rs}"
+              cargo test --locked -p tabref-page --features fault-inject --test "${name%.rs}"
             done
           fi
 
