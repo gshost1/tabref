@@ -233,6 +233,7 @@ impl MirrorEngine {
         }
     }
 
+    /// The cache holds only the full-page model; scoped looks edit a private copy.
     pub(super) fn model_look(
         &self,
         tab: &TabId,

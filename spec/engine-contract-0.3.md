@@ -103,9 +103,10 @@ Truncation{ frames: Vec<{ frame: String, nodes_left: u32 }> }
 
 `Engine::look_shared` takes the same arguments as `look` (§6) and returns
 `SharedLook { model: Arc<PageModel>, since: Option<Since> }`. The engine can retain and reuse the
-same model allocation across unchanged calls. Callers must not mutate the shared model; make an
-private copy before editing a view. For the same tab, scope, and model version, `look_shared`
-and `look` return equal models. The default implementation wraps `look` without caching it.
+same full-page model allocation across unchanged calls. Scoped results are not cached. Callers
+must not mutate the shared model; make a private copy before editing a view. For the same tab,
+scope, and model version, `look_shared` and `look` return equal models. The default implementation
+wraps `look` without caching it.
 
 ## 4. Changes
 

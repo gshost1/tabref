@@ -35,7 +35,10 @@ fn shared_and_owned_looks_return_equal_models_on_both_engines() {
     if !live() {
         return;
     }
-    let port = serve(&[("/", "<main><p>Stable page</p><button>Go</button></main>")]);
+    let port = serve(&[(
+        "/",
+        "<main><button>Go</button><button>Outside</button></main>",
+    )]);
     let chrome = launch();
     let mut command = connect_to(&chrome);
     let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
@@ -45,16 +48,36 @@ fn shared_and_owned_looks_return_equal_models_on_both_engines() {
     let owned = mirror.look(tab, None, None, deadline()).unwrap();
     let shared = mirror.look_shared(tab, None, None, deadline()).unwrap();
     assert_eq!(shared.model.as_ref(), &owned.model, "Mirror");
+    let root = Some(owned.model.ref_order[0].id);
+    let scoped = mirror.look_shared(tab, root, None, deadline()).unwrap();
+    assert_ne!(scoped.model.body, shared.model.body);
+    let full_again = mirror.look_shared(tab, None, None, deadline()).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&shared.model, &full_again.model));
+    let scoped_again = mirror.look_shared(tab, root, None, deadline()).unwrap();
+    let scoped_owned = mirror.look(tab, root, None, deadline()).unwrap();
+    assert_eq!(scoped_again.model.as_ref(), &scoped_owned.model);
+    assert_eq!(scoped.model, scoped_again.model);
     mirror.shutdown(deadline());
 
     let mut connection = connect_to(&chrome);
-    let owned = LegacyEngine::new(&mut connection, EngineConfig::default(), None)
-        .look(tab, None, None, deadline())
-        .unwrap();
-    let shared = LegacyEngine::new(&mut connection, EngineConfig::default(), None)
-        .look_shared(tab, None, None, deadline())
-        .unwrap();
+    let (owned, scoped_owned, full_again_owned) = {
+        let mut legacy = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+        let full = legacy.look(tab, None, None, deadline()).unwrap();
+        let root = Some(full.model.ref_order[0].id);
+        let scoped = legacy.look(tab, root, None, deadline()).unwrap();
+        let full_again = legacy.look(tab, None, None, deadline()).unwrap();
+        (full, scoped, full_again)
+    };
+    let mut legacy = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+    let shared = legacy.look_shared(tab, None, None, deadline()).unwrap();
+    let root = Some(shared.model.ref_order[0].id);
+    let scoped = legacy.look_shared(tab, root, None, deadline()).unwrap();
+    let full_again = legacy.look_shared(tab, None, None, deadline()).unwrap();
     assert_eq!(shared.model.as_ref(), &owned.model, "Legacy");
+    assert_ne!(scoped.model.body, shared.model.body);
+    assert_eq!(scoped.model.as_ref(), &scoped_owned.model);
+    assert_eq!(full_again.model.as_ref(), &full_again_owned.model);
+    assert_eq!(full_again.model.body, shared.model.body);
 }
 
 #[test]
