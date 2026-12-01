@@ -92,8 +92,10 @@ pub(crate) fn wait_for(
             label,
             state,
         } => {
-            if !state.absent()
+            if deadline == session.deadline()
+                && !state.absent()
                 && let Some(bound) = BoundRef::lookup(session, target, |_| true)?
+                && bound.target().token.target_id == bound.target().tab_id
             {
                 let waited = bound.call(session, |engine, tab, id| {
                     engine

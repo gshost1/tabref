@@ -55,7 +55,7 @@ fn adopted_present_ref_wait_keeps_the_direct_trace() {
             "",
             true,
         ),
-        ("batch-ready", &["do"], &batch, true),
+        ("batch-ready", &["--timeout", "1400", "do"], &batch, true),
         (
             "short-value-timeout",
             &[
