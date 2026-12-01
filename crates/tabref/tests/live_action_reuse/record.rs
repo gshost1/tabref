@@ -46,12 +46,36 @@ impl Proof {
                     text = text.replace(line, "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it");
                 }
             }
+            if let Ok(json) = serde_json::from_str::<Value>(&text)
+                && let Some(warnings) = json["data"]["warnings"].as_array()
+            {
+                for warning in warnings {
+                    if warning.as_str().is_some_and(|warning| {
+                        warning.starts_with("port ")
+                            && warning.ends_with("not by a Chrome of this user; tabref attached only because --cdp names it")
+                    }) {
+                        text = text.replace(
+                            &serde_json::to_string(warning).unwrap(),
+                            r#""port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it""#,
+                        );
+                    }
+                }
+            }
             if let Some((prefix, rest)) = text.split_once("ok after ")
                 && let Some((elapsed, suffix)) = rest.split_once(" ms waiting for ")
                 && !elapsed.is_empty()
                 && elapsed.bytes().all(|b| b.is_ascii_digit())
             {
                 text = format!("{prefix}ok after <elapsed> ms waiting for {suffix}");
+            }
+            if let Some((prefix, rest)) = text.split_once("error TIMEOUT (wait_timeout): waited ")
+                && let Some((elapsed, suffix)) = rest.split_once(" ms for ")
+                && !elapsed.is_empty()
+                && elapsed.bytes().all(|b| b.is_ascii_digit())
+            {
+                text = format!(
+                    "{prefix}error TIMEOUT (wait_timeout): waited <elapsed> ms for {suffix}"
+                );
             }
             text
         };
