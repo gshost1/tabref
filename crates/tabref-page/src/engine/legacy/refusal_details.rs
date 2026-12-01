@@ -8,6 +8,32 @@ use tabref_core::{AccessibilityNode, ErrorCode, state};
 use super::control_id;
 use crate::ElementToken;
 
+fn with_indefinite_article(role: &str) -> String {
+    let article = match role.as_bytes().first().map(u8::to_ascii_lowercase) {
+        Some(b'a' | b'e' | b'i' | b'o' | b'u') => "an",
+        _ => "a",
+    };
+    format!("{article} {role}")
+}
+
+#[cfg(test)]
+#[test]
+fn dynamic_target_kinds_use_the_role_article() {
+    assert_eq!(with_indefinite_article("button"), "a button");
+    for role in [
+        "image",
+        "option",
+        "input",
+        "item",
+        "article",
+        "application",
+        "alert",
+        "alertdialog",
+    ] {
+        assert_eq!(with_indefinite_article(role), format!("an {role}"));
+    }
+}
+
 #[derive(Serialize)]
 pub(super) struct ControlDetails {
     id: NodeId,
@@ -103,7 +129,7 @@ impl ActionDetails {
             refusal.candidates = vec![id];
             let kind = self.resolution.control.as_ref().map_or_else(
                 || "an element".to_owned(),
-                |control| format!("a {}", control.role),
+                |control| with_indefinite_article(&control.role),
             );
             refusal.details = json!({
                 "kind": "target_kind",

@@ -1,11 +1,75 @@
+use serde_json::json;
 use tabref_core::AccessibilityNode;
-use tabref_core::contract::Hit;
+use tabref_core::contract::{Engine, EngineConfig, Hit};
 
 use super::hits as search_hits;
-use crate::engine::legacy::control_id;
+use crate::act::act_fixture::{deadline, session};
+use crate::engine::legacy::binding_tests::capture;
+use crate::engine::legacy::{LegacyEngine, control_id};
 use crate::outline::outline_builder::Loaders;
 use crate::outline::test_dom::TestDom;
-use crate::{ElementToken, OutlineInput, RefLabel, search_text};
+use crate::tree::snapshot_fixture::main_frame_only;
+use crate::{CdpConnection, ElementToken, OutlineInput, RefLabel, search_text};
+
+#[test]
+fn search_loader_requests_are_only_for_missing_target_origins() {
+    let tab = session().target_id;
+    let transport = capture().expect(
+        "Page.getLayoutMetrics",
+        json!({"cssLayoutViewport":{"clientWidth":800,"clientHeight":600}}),
+    );
+    let sent = transport.sent_log();
+    let mut connection = CdpConnection::new(transport.boxed());
+    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+    engine.adopt_session(&tab, session());
+    assert!(
+        !engine
+            .search(&tab, "Go", None, deadline())
+            .unwrap()
+            .is_empty()
+    );
+    let sent = sent.lock().unwrap();
+    let methods: Vec<_> = sent
+        .iter()
+        .map(|request| request["method"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        methods,
+        [
+            "Target.setAutoAttach",
+            "Page.getFrameTree",
+            "DOMSnapshot.captureSnapshot",
+            "Accessibility.getFullAXTree",
+            "Target.setAutoAttach",
+            "Page.getLayoutMetrics",
+        ]
+    );
+    eprintln!("Search with complete origins: {methods:?}");
+
+    let transport = capture()
+        .expect(
+            "Page.getLayoutMetrics",
+            json!({"cssLayoutViewport":{"clientWidth":800,"clientHeight":600}}),
+        )
+        .expect("Page.getFrameTree", main_frame_only());
+    let log = transport.sent_log();
+    let mut connection = CdpConnection::new(transport.boxed());
+    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+    engine.adopt_session(&tab, session());
+    let mut captured = engine.capture(&tab, deadline()).unwrap();
+    captured.snapshot.origins.clear();
+    captured.input.trees.push(captured.input.trees[0].clone());
+    let before = log.lock().unwrap().len();
+    let loaders = engine.read_loaders(&captured, deadline());
+    assert_eq!(loaders.get(&(tab, "MAIN".into())).unwrap(), "LM");
+    let log = log.lock().unwrap();
+    let extra: Vec<_> = log[before..]
+        .iter()
+        .map(|request| request["method"].as_str().unwrap())
+        .collect();
+    assert_eq!(extra, ["Page.getFrameTree"]);
+    eprintln!("Loader fallback for two documents on one target: {extra:?}");
+}
 
 fn hits(input: &OutlineInput, ax: &AccessibilityNode, text: &str, role: Option<&str>) -> Vec<Hit> {
     search_hits(
