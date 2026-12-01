@@ -53,6 +53,7 @@ pub(crate) mod tabs;
 pub(crate) mod target_spec;
 pub(crate) mod type_text;
 pub(crate) mod upload;
+mod v03;
 pub(crate) mod wait;
 pub(crate) mod wait_condition;
 pub(crate) mod wait_flags;
@@ -62,6 +63,7 @@ use tabref_core::AppError;
 
 use crate::cli::command::Command;
 use crate::cli::{Cli, OutputFormat};
+use crate::daemon::caller_state::CallerId;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
 use crate::session::session_options::SessionOptions;
@@ -78,7 +80,7 @@ pub(crate) fn run(cli: &Cli) -> Result<Outcome, AppError> {
     if !reads {
         session.note_page_action();
     }
-    let outcome = dispatch_cli(&mut session, cli);
+    let outcome = dispatch_cli(&mut session, cli, None);
     if !reads {
         session.note_page_action();
     }
@@ -93,9 +95,13 @@ pub(crate) fn run(cli: &Cli) -> Result<Outcome, AppError> {
 /// so a kept connection never carries it into the next one. The dialogs no
 /// part of the report took are added to it (or to its error), those from
 /// another tab marked so, and a result says when no dialog used the answer.
-pub(crate) fn dispatch_cli(session: &mut Session, cli: &Cli) -> Result<Outcome, AppError> {
+pub(crate) fn dispatch_cli(
+    session: &mut Session,
+    cli: &Cli,
+    caller: Option<CallerId>,
+) -> Result<Outcome, AppError> {
     let started_headless_profile = session.take_headless_profile_launch();
-    let outcome = dispatch(session, &cli.command);
+    let outcome = dispatch_with_caller(session, &cli.command, caller);
     let outcome = downloads::after_command(session, outcome);
     let unused = session.connection().take_dialog_choice();
     let left = dialog_report::navigation_dialogs(session, None);
@@ -179,8 +185,24 @@ pub(crate) fn session_options(cli: &Cli) -> SessionOptions {
 
 /// Runs `command` against `session`, in-process or inside the daemon.
 pub(crate) fn dispatch(session: &mut Session, command: &Command) -> Result<Outcome, AppError> {
-    match session.format() {
-        OutputFormat::V02 => dispatch_v02(session, command),
+    dispatch_with_caller(session, command, None)
+}
+
+fn dispatch_with_caller(
+    session: &mut Session,
+    command: &Command,
+    caller: Option<CallerId>,
+) -> Result<Outcome, AppError> {
+    match (session.format(), command) {
+        (
+            OutputFormat::V03,
+            Command::Skill { .. }
+            | Command::Daemon { .. }
+            | Command::Connect { .. }
+            | Command::Close { browser: true, .. },
+        )
+        | (OutputFormat::V02, _) => dispatch_v02(session, command),
+        (OutputFormat::V03, _) => v03::dispatch(session, command, caller),
     }
 }
 

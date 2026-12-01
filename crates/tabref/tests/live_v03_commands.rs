@@ -32,9 +32,13 @@ fn see_do_open_and_tabs_in_both_connection_modes() {
             let text = run(&["see", "--text"]);
             assert!(text["text"].as_str().unwrap().contains("Meaning of gleam"));
             assert!(!text["text"].as_str().unwrap().contains("Browse"));
-            let seen = run(&["see"]);
+            let seen = run_env(&harness, &["--format", "0.3", "--json"], &["see"], &env);
+            assert_eq!(seen.stdout.lines().count(), 1);
+            let seen = seen.json();
+            assert!(seen.is_object());
             assert_eq!(seen["version"], "0.3");
             assert_eq!(seen["data"]["view"]["tab"], opened["data"]["view"]["tab"]);
+            assert_eq!(run(&["js", "1 + 1"])["data"]["value"], 2);
             let hits = run(&["see", "--find", "lighthouse"]);
             assert!(!hits["data"]["hits"].as_array().unwrap().is_empty());
             let waited = run(&["do", "wait --text \"Meaning of gleam\""]);

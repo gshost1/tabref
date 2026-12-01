@@ -8,8 +8,12 @@ use super::outcome::Outcome;
 pub(crate) fn emit_ok(command: &str, outcome: Outcome, json: bool) {
     let mut stdout = std::io::stdout().lock();
     if json {
-        let envelope = Response::ok(command, outcome.data);
-        let _ = writeln!(stdout, "{}", to_json(&envelope));
+        if outcome.data["version"] == "0.3" {
+            let _ = writeln!(stdout, "{}", outcome.data);
+        } else {
+            let envelope = Response::ok(command, outcome.data);
+            let _ = writeln!(stdout, "{}", to_json(&envelope));
+        }
     } else if !outcome.text.is_empty() {
         let _ = writeln!(stdout, "{}", outcome.text);
     }
@@ -19,8 +23,17 @@ pub(crate) fn emit_ok(command: &str, outcome: Outcome, json: bool) {
 /// text on stderr.
 pub(crate) fn emit_error(command: &str, error: &AppError, json: bool) {
     if json {
-        let envelope = Response::err(command, ErrorPayload::from_error(error));
-        let _ = writeln!(std::io::stdout().lock(), "{}", to_json(&envelope));
+        let mut stdout = std::io::stdout().lock();
+        if let Some(envelope) = error
+            .details
+            .as_ref()
+            .and_then(|details| details.get("format_03"))
+        {
+            let _ = writeln!(stdout, "{envelope}");
+        } else {
+            let envelope = Response::err(command, ErrorPayload::from_error(error));
+            let _ = writeln!(stdout, "{}", to_json(&envelope));
+        }
         return;
     }
     let _ = writeln!(std::io::stderr().lock(), "{}", error_text(error));
@@ -39,6 +52,15 @@ pub(crate) fn error_text(error: &AppError) -> String {
         .filter_map(serde_json::Value::as_str)
     {
         text.push_str(&format!("warning: {warning}\n"));
+    }
+    if let Some(details) = error
+        .details
+        .as_ref()
+        .filter(|details| details["format_03"].is_object())
+        && let Some(rendered) = details["text"].as_str()
+    {
+        text.push_str(rendered.trim_end_matches('\n'));
+        return text;
     }
     text.push_str(&format!("error {}", error.code.as_str()));
     if let Some(kind) = error.kind() {

@@ -21,7 +21,7 @@ use crate::output::outcome::Outcome;
 pub(crate) fn run_request(
     state: &ServerState,
     request: WireRequest,
-    _caller: Option<CallerId>,
+    caller: Option<CallerId>,
     cancel: &Arc<AtomicBool>,
 ) -> Result<Outcome, AppError> {
     let argv = std::iter::once("tabref".to_owned()).chain(request.argv);
@@ -47,7 +47,7 @@ pub(crate) fn run_request(
         Command::Connect {
             user_chrome: true, ..
         } => commands::connect::report(&mut session),
-        _ => commands::dispatch_cli(&mut session, &cli),
+        _ => commands::dispatch_cli(&mut session, &cli, caller),
     };
     if !reads {
         state.captures.clear();

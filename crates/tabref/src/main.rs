@@ -26,7 +26,7 @@ fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(error) if cli::is_format_error(&error) => {
-            eprintln!("error usage: --format takes 0.2");
+            eprintln!("error usage: --format takes 0.2 or 0.3");
             return ExitCode::from(2);
         }
         Err(error) => error.exit(),

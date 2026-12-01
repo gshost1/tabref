@@ -78,6 +78,8 @@ pub(crate) enum OutputFormat {
     #[default]
     #[value(name = "0.2")]
     V02,
+    #[value(name = "0.3")]
+    V03,
 }
 
 pub(crate) fn is_format_error(error: &clap::Error) -> bool {
