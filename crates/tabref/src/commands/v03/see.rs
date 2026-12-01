@@ -1,13 +1,14 @@
 use std::path::Path;
 
 use serde_json::json;
-use tabref_core::contract::{Block, BlockKind, Item, Look, NodeId, Target};
+use tabref_core::contract::{Block, BlockKind, Item, Look, NodeId, Refusal, RefusalCode, Target};
 use tabref_core::{AppError, ErrorCode, resolve_state_root, write_atomic};
 use tabref_page::CapturedImage;
 
 use crate::commands::screenshot::saved;
 use crate::commands::screenshot_path::{default_out, screenshot_path};
 use crate::commands::target_spec::TargetSpec;
+use crate::daemon::caller_state::CallerState;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
 use crate::view::row_window::RowWindow as LegacyWindow;
@@ -69,8 +70,8 @@ pub(super) fn view(
                     {
                         Ok(id) => id,
                         Err(refusal) => {
-                            return Err(super::action::refused(
-                                &refusal, command, None, None, &look, &look, &cursor, &mut refs,
+                            return Err(refused_target(
+                                refusal, command, &look, &cursor, &mut refs,
                             ));
                         }
                     }
@@ -326,6 +327,25 @@ pub(super) fn ref_like(text: &str) -> bool {
         .is_some_and(u8::is_ascii_digit)
         || crate::commands::target_spec::looks_like_ref(text)
 }
+
+fn refused_target(
+    mut refusal: Refusal,
+    command: &str,
+    look: &Look,
+    caller: &CallerState,
+    refs: &mut RefBook,
+) -> AppError {
+    if refusal.code == RefusalCode::TargetKind
+        && let Some(details) = refusal.details.as_object_mut()
+    {
+        details.insert("verb".to_owned(), json!("see"));
+    }
+    super::action::refused(&refusal, command, None, None, look, look, caller, refs)
+}
+
+#[cfg(test)]
+#[path = "see/target_kind_tests.rs"]
+mod target_kind_tests;
 
 #[cfg(test)]
 mod tests {

@@ -182,8 +182,9 @@ pub(crate) fn display_target_refusal(
         ),
         TargetKind => line(
             format!(
-                "{} takes a control, not {}",
+                "{} takes {}, not {}",
                 field("verb")?,
+                field("expected").unwrap_or("a control"),
                 field("target_kind")?
             ),
             None,
@@ -351,6 +352,10 @@ fn token(context: &mut RefusalContext<'_>, control: &Control) -> (String, Option
         .remember_control(control, &context.model.tab, &context.model.url, false);
     (control_token(control, number, &context.model.url), number)
 }
+
+#[cfg(test)]
+#[path = "errors/target_kind_tests.rs"]
+mod target_kind_tests;
 
 #[cfg(test)]
 mod timeout_tests {
