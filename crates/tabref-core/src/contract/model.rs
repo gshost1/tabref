@@ -34,6 +34,7 @@ pub struct Block {
     pub key: Option<String>,
     pub label: Option<String>,
     pub stable: Option<StableKey>,
+    pub rows_below: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
