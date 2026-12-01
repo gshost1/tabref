@@ -44,6 +44,7 @@ pub enum RefusalCode {
     NoFileInput,
     RefOtherTab,
     StaleRef,
+    TargetKind,
     TabNotFound,
     UploadCssInvalidSelector,
     UploadCssMultipleMatches,

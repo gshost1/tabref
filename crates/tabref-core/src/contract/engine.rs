@@ -8,7 +8,11 @@ use super::{
 };
 
 pub type Json = serde_json::Value;
-pub type Png = Vec<u8>;
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Screenshot {
+    pub png: Vec<u8>,
+    pub device_scale: f64,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Look {
@@ -89,7 +93,7 @@ pub trait Engine {
         tab: &TabId,
         root: Option<NodeId>,
         deadline: Deadline,
-    ) -> Result<Png, AppError>;
+    ) -> Result<Screenshot, AppError>;
     fn tabs(&mut self) -> Result<Vec<TabInfo>, AppError>;
     fn open(
         &mut self,
