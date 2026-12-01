@@ -127,6 +127,122 @@ fn moves_before_removal_and_after_adding_destination() {
 }
 
 #[test]
+fn moves_into_an_evacuated_block_before_removing_its_old_ancestor() {
+    let mut before = model();
+    let parent = Item::Block(block(6, BlockKind::Generic, vec![]));
+    let child = text(7, "child");
+    before.body.items = vec![Item::Block(block(
+        3,
+        BlockKind::Paragraph,
+        vec![parent, child.clone()],
+    ))];
+    let mut after = before.clone();
+    after.version = 3;
+    after.body.items = vec![Item::Block(block(6, BlockKind::Generic, vec![child]))];
+    let move_parent = Change::Moved {
+        id: NodeId(6),
+        parent: before.body.id,
+        after: None,
+    };
+    let move_child = Change::Moved {
+        id: NodeId(7),
+        parent: NodeId(6),
+        after: None,
+    };
+    let remove_ancestor = Change::Removed {
+        id: NodeId(3),
+        item: Item::Block(block(3, BlockKind::Paragraph, vec![])),
+    };
+    let changes = set(vec![
+        move_parent.clone(),
+        move_child.clone(),
+        remove_ancestor.clone(),
+    ]);
+    assert_eq!(check_order(&before, &after, &changes), Ok(()));
+    assert_eq!(apply(&before, &changes), Ok(after.clone()));
+    assert_eq!(
+        check_order(
+            &before,
+            &after,
+            &set(vec![move_parent, remove_ancestor, move_child])
+        ),
+        Err(ApplyError {
+            index: Some(1),
+            reason: OutOfOrder(NodeId(3))
+        })
+    );
+}
+
+#[test]
+fn uses_an_evacuated_anchor_before_removing_its_old_ancestor() {
+    let before = model();
+    let move_anchor = Change::Moved {
+        id: NodeId(4),
+        parent: before.body.id,
+        after: None,
+    };
+    let add_after_anchor = Change::Added {
+        parent: before.body.id,
+        after: Some(NodeId(4)),
+        item: Item::Break { id: NodeId(6) },
+    };
+    let remove_ancestor = Change::Removed {
+        id: NodeId(3),
+        item: Item::Block(block(3, BlockKind::Paragraph, vec![])),
+    };
+    let changes = set(vec![move_anchor, add_after_anchor, remove_ancestor]);
+    let after = apply(&before, &changes).unwrap();
+    assert_eq!(check_order(&before, &after, &changes), Ok(()));
+}
+
+#[test]
+fn rejects_second_move_and_mixed_replacement_edits() {
+    let id = NodeId(4);
+    let first_move = Change::Moved {
+        id,
+        parent: NodeId(1),
+        after: None,
+    };
+    let second_move = Change::Moved {
+        id,
+        parent: NodeId(1),
+        after: Some(NodeId(5)),
+    };
+    assert_error(vec![first_move, second_move], Some(1), DuplicateRecord(id));
+    assert_error(
+        vec![
+            Change::Replaced {
+                id,
+                item: text(4, "replaced"),
+            },
+            Change::Text {
+                id,
+                old: "replaced".into(),
+                new: "edited".into(),
+            },
+        ],
+        Some(1),
+        DuplicateRecord(id),
+    );
+    let id = NodeId(5);
+    assert_error(
+        vec![
+            Change::Value {
+                id,
+                old: Some("previous".into()),
+                new: None,
+            },
+            Change::Replaced {
+                id,
+                item: Item::Control(control(5)),
+            },
+        ],
+        Some(1),
+        DuplicateRecord(id),
+    );
+}
+
+#[test]
 fn inserts_a_state_before_an_existing_state() {
     let mut before = model();
     let mut control = control(5);

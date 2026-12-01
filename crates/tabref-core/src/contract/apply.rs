@@ -1,8 +1,8 @@
-use std::{collections::HashSet, error::Error, fmt, mem::discriminant};
+use std::{collections::HashSet, error::Error, fmt};
 
 use serde::{Deserialize, Serialize};
 
-use super::changes::check_record_placement;
+use super::changes::{RecordEdits, check_record_placement};
 use super::state_order::state_key;
 use super::{Block, BlockKind, Change, ChangeSet, Item, NodeId, PageModel};
 
@@ -102,25 +102,17 @@ pub fn apply(model: &PageModel, set: &ChangeSet) -> Result<PageModel, ApplyError
         })?;
     }
     added.clear();
-    let mut edits = HashSet::new();
+    let mut edits = RecordEdits::default();
     let mut past_headers = false;
     for (index, record) in set.records.iter().enumerate() {
         check_record_placement(record, index, set.records.len(), &mut past_headers)?;
-        if let Change::Text { id, .. }
-        | Change::Value { id, .. }
-        | Change::States { id, .. }
-        | Change::Replaced { id, .. } = record
-            && !edits.insert((*id, discriminant(record)))
-        {
-            return Err(ApplyError {
+        edits
+            .check(record)
+            .and_then(|()| apply_record(&mut model, record, &mut seen, &mut added))
+            .map_err(|reason| ApplyError {
                 index: Some(index),
-                reason: DuplicateRecord(*id),
-            });
-        }
-        apply_record(&mut model, record, &mut seen, &mut added).map_err(|reason| ApplyError {
-            index: Some(index),
-            reason,
-        })?;
+                reason,
+            })?;
     }
     model.version = set.to;
     Ok(model)

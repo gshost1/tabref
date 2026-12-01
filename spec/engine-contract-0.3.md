@@ -295,7 +295,9 @@ outside your area: ask the orchestrator; do not make it.
    byte-identical to the v0.2.1 binary on `bench/golden/script-0.2.txt` (views, receipts, each refusal
    code, waits, tabs, dialogs, downloads, change reports, empty and no-change pages, cut markers, and
    `--json` of each). Allowed normalizations only: `@sXXXX:` prefixes removed, fixture port → `PORT`,
-   temp paths → `TMP`, `\b\d+ms\b` → `Nms`. Goldens are captured by running the v0.2.1 tag binary,
+   temp paths → `TMP`, `\b\d+ ?ms\b` → `Nms`, `"elapsed_ms":\d+` → `"elapsed_ms":N`,
+   target ids (8 or 32 hex characters in tabs/close output) → `TARGET`, and the PID printed by
+   `close --browser` → `PID`. Goldens are captured by running the v0.2.1 tag binary,
    never by blessing new code [G-F5].
 4. Conformance suite (offline `apply` tests on recorded streams + live tests per §2-§8) green on both
    engines; rows that don't apply to legacy assert `Gone`, not a wrong set.

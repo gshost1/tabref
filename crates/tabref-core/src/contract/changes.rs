@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -107,4 +109,32 @@ pub(super) fn check_record_placement(
         index: Some(index),
         reason,
     })
+}
+
+#[derive(Default)]
+pub(super) struct RecordEdits(HashMap<NodeId, u8>);
+
+impl RecordEdits {
+    pub(super) fn check(&mut self, record: &Change) -> Result<(), ApplyErrorReason> {
+        const MOVED: u8 = 1 << 0;
+        const TEXT: u8 = 1 << 1;
+        const VALUE: u8 = 1 << 2;
+        const STATES: u8 = 1 << 3;
+        const REPLACED: u8 = 1 << 4;
+
+        let (id, flag, incompatible) = match record {
+            Change::Moved { id, .. } => (id, MOVED, 0),
+            Change::Text { id, .. } => (id, TEXT, REPLACED),
+            Change::Value { id, .. } => (id, VALUE, REPLACED),
+            Change::States { id, .. } => (id, STATES, REPLACED),
+            Change::Replaced { id, .. } => (id, REPLACED, TEXT | VALUE | STATES),
+            _ => return Ok(()),
+        };
+        let seen = self.0.entry(*id).or_default();
+        if *seen & (flag | incompatible) != 0 {
+            return Err(ApplyErrorReason::DuplicateRecord(*id));
+        }
+        *seen |= flag;
+        Ok(())
+    }
 }
