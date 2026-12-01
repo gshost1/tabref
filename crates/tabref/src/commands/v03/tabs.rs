@@ -80,7 +80,8 @@ pub(super) fn close(
 
 pub(super) fn tabs(session: &mut Session) -> Result<Vec<TabInfo>, AppError> {
     let order = session.tabs()?;
-    let mut tabs = with_engine(session, |engine| engine.tabs())?;
+    let deadline = session.deadline();
+    let mut tabs = with_engine(session, |engine| engine.tabs(deadline))?;
     order_tabs(&order, &mut tabs);
     Ok(tabs)
 }

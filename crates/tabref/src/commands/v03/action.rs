@@ -81,7 +81,7 @@ pub(super) fn run(
         });
         let popup = last_popup.and_then(|id| {
             let info = engine
-                .tabs()
+                .tabs(deadline)
                 .ok()
                 .and_then(|tabs| tabs.into_iter().find(|tab| &tab.id == id));
             let look = engine.look(id, None, None, deadline).ok()?;
