@@ -30,6 +30,7 @@ pub(crate) enum Command {
         download_max_mb: Option<u64>,
     },
     /// Print the page view: text in reading order, controls with refs
+    #[command(hide = true)]
     Snap {
         /// Print navigation, header and footer whole, with a larger budget
         #[arg(short = 'a', long)]
@@ -51,50 +52,59 @@ pub(crate) enum Command {
         to: Option<usize>,
     },
     /// Click an element
+    #[command(hide = true)]
     Click {
         #[arg(value_name = "TARGET")]
         target: String,
     },
     /// Click an element twice at one point, firing its double-click
+    #[command(hide = true)]
     DoubleClick {
         #[arg(value_name = "TARGET")]
         target: String,
     },
     /// Replace a field's text and read it back
+    #[command(hide = true)]
     Fill {
         #[arg(value_name = "TARGET")]
         target: String,
         text: String,
     },
     /// Add text after what a field holds, without clearing it, and read it back
+    #[command(hide = true)]
     Type {
         #[arg(value_name = "TARGET")]
         target: String,
         text: String,
     },
     /// Choose an option of a <select> by its label, value or text
+    #[command(hide = true)]
     Select {
         #[arg(value_name = "TARGET")]
         target: String,
         option: String,
     },
     /// Tick a checkbox, radio button or switch
+    #[command(hide = true)]
     Check {
         #[arg(value_name = "TARGET")]
         target: String,
     },
     /// Clear a checkbox or switch
+    #[command(hide = true)]
     Uncheck {
         #[arg(value_name = "TARGET")]
         target: String,
     },
     /// Press a key (Enter, Tab, Escape, ArrowDown, Control+a, ...), in REF when given
+    #[command(hide = true)]
     Press {
         key: String,
         #[arg(value_name = "TARGET")]
         target: Option<String>,
     },
     /// Move the keyboard focus to an element
+    #[command(hide = true)]
     Focus {
         #[arg(value_name = "TARGET")]
         target: String,
@@ -103,6 +113,7 @@ pub(crate) enum Command {
     ///
     /// The PNG holds whatever the page shows, logged-in content included, and
     /// lands in this directory (often a repository) unless --out names another.
+    #[command(hide = true)]
     Screenshot {
         #[arg(value_name = "TARGET")]
         target: Option<String>,
@@ -111,11 +122,13 @@ pub(crate) enum Command {
         out: Option<PathBuf>,
     },
     /// Move the pointer over an element
+    #[command(hide = true)]
     Hover {
         #[arg(value_name = "TARGET")]
         target: String,
     },
     /// Scroll the page (down, up, left, right) or bring REF into view
+    #[command(hide = true)]
     Scroll {
         /// down, up, left, right, or a ref to scroll into view
         #[arg(default_value = "down", value_name = "DIRECTION|REF")]
@@ -134,6 +147,7 @@ pub(crate) enum Command {
         to_end: bool,
     },
     /// Set the files of an <input type=file>
+    #[command(hide = true)]
     Upload {
         /// Ref, visible name, or css=SELECTOR for one file input in the main document
         #[arg(value_name = "TARGET")]
@@ -142,6 +156,7 @@ pub(crate) enum Command {
         files: Vec<PathBuf>,
     },
     /// Search the whole page, text included, for TEXT
+    #[command(hide = true)]
     Find {
         /// The text; several words are searched as one text
         #[arg(required = true, num_args = 1..)]
@@ -151,6 +166,7 @@ pub(crate) enum Command {
         role: Option<String>,
     },
     /// Print the main content as text, a section, or one element
+    #[command(hide = true)]
     Read {
         #[arg(value_name = "TARGET")]
         target: Option<String>,
@@ -171,6 +187,7 @@ pub(crate) enum Command {
         to: Option<usize>,
     },
     /// Wait until a condition holds (bounded by --timeout)
+    #[command(hide = true)]
     Wait {
         /// Until the page shows this text
         #[arg(long)]
@@ -194,7 +211,7 @@ pub(crate) enum Command {
         #[arg(long, value_name = "STATE", requires = "target")]
         state: Option<String>,
     },
-    /// Run several steps in one call, one per line, from STEPS or stdin
+    /// Run one action or a batch of steps
     Do {
         /// The steps; read from stdin when left out or `-`
         steps: Option<String>,
@@ -208,11 +225,13 @@ pub(crate) enum Command {
     /// it waits for what each scroll loads, where a script that scrolls and
     /// sleeps can only guess.
     Js { expression: String },
-    /// List the open tabs
+    /// List, switch, or close tabs, or quit the browser
     Tabs,
     /// Switch to a tab by index or id
+    #[command(hide = true)]
     Tab { tab: String },
     /// Close a tab (the current one by default), or quit the browser 'open --launch' started
+    #[command(hide = true)]
     Close {
         #[arg(conflicts_with = "browser")]
         tab: Option<String>,
@@ -224,6 +243,7 @@ pub(crate) enum Command {
         list: bool,
     },
     /// Opt in to driving your own, logged-in Chrome, or stop (--off)
+    #[command(hide = true)]
     Connect {
         /// Attach to your own running browser, found through its remote-debugging file
         #[arg(long, conflicts_with = "off")]
@@ -236,11 +256,13 @@ pub(crate) enum Command {
         off: bool,
     },
     /// Print the agent guide (`more` adds the rare commands)
+    #[command(hide = true)]
     Skill {
         #[arg(value_parser = ["more"])]
         topic: Option<String>,
     },
     /// Start, inspect or stop the background daemon that keeps the browser connection
+    #[command(hide = true)]
     Daemon {
         #[arg(value_parser = ["start", "status", "stop"])]
         action: String,
