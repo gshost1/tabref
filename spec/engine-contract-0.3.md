@@ -249,7 +249,7 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
   the matching existing code.
 - `resolve(tab, target, action: Option<&Action>, deadline) -> Result<NodeId, Refusal>`: no input or settle.
   With `Some(action)`, it uses the same intent and target-resolution refusals as `act` for that action,
-  except act-only checks (including Block on non-Scroll and checks during dispatch).
+  except act-only checks. act-only: target-kind checks per action (Css outside Upload, Block outside Scroll, Page combinations), element-kind checks that need a page read (select on a non-select, check on a non-checkbox, upload on a non-file input), actionability, editability, option availability, file validation.
   With `None`, it uses 0.2's read intent (`snap eN` / `read`).
 - `look(tab, root: Option<NodeId>, since: Option<u64>, deadline: Deadline) -> Result<Look, AppError>`.
   `Look { model: PageModel, since: Option<Since> }`: model and changes from the same version

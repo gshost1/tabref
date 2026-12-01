@@ -8,9 +8,7 @@ use super::{
     refusals::{refusal, target_kind, with_fresh_marker},
 };
 use crate::locate::locate_node::locate_with_candidates;
-use crate::{
-    ElementToken, FocusTarget, LocateIntent, PageSession, locate, snapshot_page_within_budget,
-};
+use crate::{ElementToken, LocateIntent, PageSession, locate, snapshot_page_within_budget};
 
 pub(super) struct Resolved {
     pub(super) token: ElementToken,
@@ -32,12 +30,6 @@ impl ResolvedTarget {
             Self::Element(element) => element.id,
         }
     }
-}
-
-pub(super) struct PreparedTarget {
-    pub(super) target: ResolvedTarget,
-    pub(super) already_checked: bool,
-    pub(super) focus: Option<FocusTarget>,
 }
 
 pub(super) enum RefResolution {
@@ -63,47 +55,15 @@ pub(super) fn validate_request(action: Option<&Action>, deadline: Deadline) -> R
 
 impl LegacyEngine<'_> {
     #[allow(clippy::result_large_err, clippy::too_many_arguments)]
-    pub(super) fn resolve_target(
+    pub(super) fn resolve_address(
         &mut self,
         tab: &TabId,
         target: &Target,
         action: Option<&Action>,
-        deadline: Deadline,
-        details: &mut ResolutionDetails,
-    ) -> Result<PreparedTarget, Refusal> {
-        let resolved = self.resolve_address(tab, target, action, deadline, details)?;
-        let (already_checked, focus) = match action {
-            Some(action) if !matches!(target, Target::Block(_)) => {
-                self.action_preflight(&resolved, action, deadline)?
-            }
-            _ => (false, None),
-        };
-        Ok(PreparedTarget {
-            target: resolved,
-            already_checked,
-            focus,
-        })
-    }
-
-    #[allow(clippy::result_large_err, clippy::too_many_arguments)]
-    fn resolve_address(
-        &mut self,
-        tab: &TabId,
-        target: &Target,
-        action: Option<&Action>,
+        acting: bool,
         deadline: Deadline,
         details: &mut ResolutionDetails,
     ) -> Result<ResolvedTarget, Refusal> {
-        if matches!(
-            action,
-            Some(Action::Press {
-                in_target: false,
-                ..
-            })
-        ) && !matches!(target, Target::Page)
-        {
-            return Err(refusal(target_kind()));
-        }
         if let Target::Block(label) = target
             && action.is_some()
         {
@@ -118,15 +78,12 @@ impl LegacyEngine<'_> {
                 }));
             }
         }
-        if matches!(action, Some(Action::Scroll(_))) && matches!(target, Target::Css(_)) {
-            return Err(refusal(target_kind()));
-        }
         if let Some(Action::Scroll(ScrollTo::Into(id))) = action {
             return self
                 .resolve_control(
                     tab,
                     &Target::Id(*id),
-                    LocateIntent::Click,
+                    (LocateIntent::Click, acting),
                     deadline,
                     Some(details),
                 )
@@ -134,26 +91,17 @@ impl LegacyEngine<'_> {
                 .map_err(refusal);
         }
         match target {
-            Target::Page
-                if matches!(
-                    action,
-                    Some(
-                        Action::Press {
-                            in_target: false,
-                            ..
-                        } | Action::Scroll(_)
-                    )
-                ) =>
-            {
+            Target::Page if action.is_some() => {
                 return Ok(ResolvedTarget::Page(
                     super::id::hash(tab),
                     self.attach(tab, deadline).map_err(refusal)?,
                 ));
             }
-            Target::Css(selector) if matches!(action, Some(Action::Upload { .. })) => {
+            Target::Css(selector) if action.is_some() => {
                 let page = self.attach(tab, deadline).map_err(refusal)?;
-                let token = super::upload_css::resolve(self.connection, &page, selector, deadline)
-                    .map_err(refusal)?;
+                let token =
+                    super::upload_css::resolve(self.connection, &page, selector, acting, deadline)
+                        .map_err(refusal)?;
                 return Ok(ResolvedTarget::Element(Resolved {
                     id: super::control_id(&token),
                     page,
@@ -164,7 +112,8 @@ impl LegacyEngine<'_> {
             }
             _ => {}
         }
-        let mut find = |intent| self.resolve_control(tab, target, intent, deadline, Some(details));
+        let mut find =
+            |intent| self.resolve_control(tab, target, (intent, acting), deadline, Some(details));
         let result = match action {
             Some(Action::Focus) if matches!(target, Target::Locate(_)) => field_then_control(find),
             Some(Action::Fill { .. } | Action::Type { .. } | Action::Append { .. }) => {
@@ -294,13 +243,17 @@ impl LegacyEngine<'_> {
         &mut self,
         tab: &TabId,
         target: &Target,
-        intent: LocateIntent,
+        (intent, acting): (LocateIntent, bool),
         deadline: Deadline,
         mut details: Option<&mut ResolutionDetails>,
     ) -> Result<Resolved, AppError> {
         let (id, token, subject, known) = match target {
             Target::Id(id) => {
-                let resolution = resolution_for(intent);
+                let resolution = if acting {
+                    resolution_for(intent)
+                } else {
+                    RefResolution::Read
+                };
                 (
                     *id,
                     self.resolve_id(
@@ -361,6 +314,7 @@ impl LegacyEngine<'_> {
         };
         if let Some(details) = details {
             details.token = Some(token.clone());
+            details.addressed = Some(id);
         }
         let page = self.attach(&token.target_id, deadline)?;
         Ok(Resolved {

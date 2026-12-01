@@ -211,9 +211,16 @@ impl Engine for LegacyEngine<'_> {
             || refusal_details::ActionDetails::for_resolution(target),
             |action| refusal_details::ActionDetails::new(target, action),
         );
-        self.resolve_target(tab, target, action, deadline, &mut details.resolution)
-            .map(|prepared| prepared.target.id())
-            .map_err(|error| details.enrich(error))
+        self.resolve_address(
+            tab,
+            target,
+            action,
+            false,
+            deadline,
+            &mut details.resolution,
+        )
+        .map(|resolved| resolved.id())
+        .map_err(|error| details.enrich(error))
     }
 
     fn search(

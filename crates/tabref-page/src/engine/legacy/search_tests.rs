@@ -1,10 +1,21 @@
 use tabref_core::AccessibilityNode;
 use tabref_core::contract::Hit;
 
-use super::hits;
+use super::hits as search_hits;
 use crate::engine::legacy::control_id;
+use crate::outline::outline_builder::Loaders;
 use crate::outline::test_dom::TestDom;
 use crate::{ElementToken, OutlineInput, RefLabel, search_text};
+
+fn hits(input: &OutlineInput, ax: &AccessibilityNode, text: &str, role: Option<&str>) -> Vec<Hit> {
+    search_hits(
+        input,
+        (&Loaders::new(), &mut Default::default()),
+        ax,
+        text,
+        role,
+    )
+}
 
 #[test]
 fn search_preserves_each_dom_match_including_hidden_text_and_its_expander() {
@@ -84,6 +95,38 @@ fn search_preserves_each_dom_match_including_hidden_text_and_its_expander() {
     assert_eq!(actual[1].section, ["Inventory"]);
     assert!(actual[2].hidden);
     assert_eq!(actual[2].expander.as_ref().unwrap().id, control_id(&token));
+
+    let mut origin = token.clone();
+    origin.loader_id = "current-loader".into();
+    let loaders = Loaders::from([(
+        (origin.target_id.clone(), origin.frame_id.clone()),
+        origin.loader_id.clone(),
+    )]);
+    let tracked = crate::outline::build::outline_with_origins(&input, Some(&loaders));
+    let mut look_tokens = Default::default();
+    super::ModelBuilder {
+        input: &input,
+        tokens: &mut look_tokens,
+    }
+    .block(
+        tracked.outline.body,
+        tabref_core::contract::NodeId(1),
+        tracked.body,
+    );
+    let mut search_tokens = Default::default();
+    let hits = search_hits(
+        &input,
+        (&loaders, &mut search_tokens),
+        &AccessibilityNode::default(),
+        "Edit",
+        None,
+    );
+    let id = control_id(&origin);
+    assert_ne!(id, control_id(&token));
+    assert_eq!(look_tokens.get(&id), Some(&origin));
+    assert_eq!(search_tokens.get(&id), Some(&origin));
+    assert_eq!(hits[1].control.as_ref().unwrap().id, id);
+    assert_eq!(hits[2].expander.as_ref().unwrap().id, id);
 }
 
 #[test]
@@ -93,6 +136,7 @@ fn role_filter_matches_ax_sources_before_suppressing_ancestor_hits() {
         ..AccessibilityNode::default()
     };
     root.identity.value = Some("Edit draft".into());
+    root.ref_id = Some("s1:e2".into());
     let mut child = AccessibilityNode {
         role: "statictext".into(),
         ..AccessibilityNode::default()
@@ -102,10 +146,15 @@ fn role_filter_matches_ax_sources_before_suppressing_ancestor_hits() {
     let input = OutlineInput::default();
     let typed = hits(&input, &root, "edit", Some(" TextBox "));
     assert_eq!(typed.len(), 1);
-    assert_eq!(typed[0].line, "Edit draft");
+    assert_eq!(typed[0].line, "s1:e2 textfield value=\"Edit draft\"");
+    assert!(typed[0].control.is_none());
     let all = hits(&input, &root, "edit", None);
     assert_eq!(all.len(), 1);
-    assert_eq!(all[0].line, "Edit label");
+    assert_eq!(
+        all[0].line,
+        "text \"Edit label\" in s1:e2 textfield value=\"Edit draft\""
+    );
+    assert!(all[0].control.is_none());
 }
 
 #[test]

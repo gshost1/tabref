@@ -14,7 +14,7 @@ use super::refusal_details::ResolutionDetails;
 use super::refusals::{
     after_delivery, delivery_after_input, input_error, refusal, target_kind, uncertain,
 };
-use super::resolve::{PreparedTarget, Resolved, ResolvedTarget, validate_request};
+use super::resolve::{Resolved, ResolvedTarget, validate_request};
 use crate::press_key;
 use crate::{
     ActionNeed, FocusTarget, FocusWatch, WatchedAction, focus, focus_kept, focus_target,
@@ -33,15 +33,30 @@ impl LegacyEngine<'_> {
         details: &mut ResolutionDetails,
     ) -> Result<ActionOutcome, Refusal> {
         validate_request(Some(&action), deadline)?;
-        if matches!(target, Target::Block(_)) && !matches!(action, Action::Scroll(_)) {
+        if match (&target, &action) {
+            (
+                Target::Page,
+                Action::Press {
+                    in_target: false, ..
+                }
+                | Action::Scroll(_),
+            )
+            | (Target::Block(_), Action::Scroll(_))
+            | (Target::Css(_), Action::Upload { .. }) => false,
+            (Target::Page | Target::Block(_) | Target::Css(_), _)
+            | (
+                _,
+                Action::Press {
+                    in_target: false, ..
+                },
+            ) => true,
+            _ => false,
+        } {
             return Err(refusal(target_kind()));
         }
         let started = Instant::now();
-        let PreparedTarget {
-            target: resolved,
-            already_checked,
-            focus: chosen,
-        } = self.resolve_target(tab, &target, Some(&action), deadline, details)?;
+        let resolved =
+            self.resolve_address(tab, &target, Some(&action), true, deadline, details)?;
         match &action {
             Action::Scroll(scroll) => return self.scroll(resolved, scroll, deadline, started),
             Action::Upload { files } => {
@@ -58,6 +73,7 @@ impl LegacyEngine<'_> {
             }
             _ => {}
         }
+        let (already_checked, chosen) = self.action_preflight(&resolved, &action, deadline)?;
         let follow_late = opts.follow_late_navigation
             && matches!(
                 action,

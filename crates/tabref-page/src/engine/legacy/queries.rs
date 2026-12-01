@@ -17,8 +17,15 @@ impl LegacyEngine<'_> {
         role: Option<&str>,
         deadline: Deadline,
     ) -> Result<Vec<Hit>, AppError> {
-        let capture = self.capture(tab, deadline)?;
-        let hits = super::search::hits(&capture.input, &capture.snapshot.tree, text, role);
+        let mut capture = self.capture(tab, deadline)?;
+        let loaders = self.read_loaders(&capture, deadline);
+        let hits = super::search::hits(
+            &capture.input,
+            (&loaders, &mut capture.tokens),
+            &capture.snapshot.tree,
+            text,
+            role,
+        );
         self.identities
             .entry(tab.clone())
             .or_default()
