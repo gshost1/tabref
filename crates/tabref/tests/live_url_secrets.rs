@@ -70,6 +70,7 @@ fn addresses(value: &serde_json::Value) -> String {
 fn batch(tabref: &Harness, json: bool, steps: &str) -> Run {
     let mut command = Command::new(env!("CARGO_BIN_EXE_tabref"));
     command.args(["--cdp", &tabref.browser.port.to_string()]);
+    command.args(["--timeout", "30000"]);
     if json {
         command.arg("--json");
     }

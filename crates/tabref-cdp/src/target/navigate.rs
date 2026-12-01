@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use tabref_core::{AppError, Deadline, DeliverySemantics, ErrorCode};
+use tabref_core::{AppError, Deadline, DeliverySemantics, ErrorCode, redact_url};
 
 use super::frame_tree::list_frames;
 use crate::transport::transport_error::{is_timeout, transport_failed};
@@ -176,10 +176,10 @@ fn is_document_event(
 fn navigation_failed(url: &str, error_text: &str) -> AppError {
     AppError::new(
         ErrorCode::ActionFailed,
-        format!("Navigation to {url} failed"),
+        format!("Navigation to {} failed", redact_url(url)),
     )
     .with_platform_detail(error_text)
-    .with_details(json!({ "kind": "cdp_navigation_failed", "url": url }))
+    .with_details(json!({ "kind": "cdp_navigation_failed", "url": redact_url(url) }))
     .with_disposition(DeliverySemantics::delivered_unverified())
 }
 
@@ -187,22 +187,28 @@ fn commit_timeout(error: AppError, url: &str) -> AppError {
     if !is_timeout(&error) {
         return error;
     }
-    AppError::timeout(format!("{url} did not respond before the deadline"))
-        .with_suggestion(
-            "A slow server, or a browser that has just started and is still loading its \
+    AppError::timeout(format!(
+        "{} did not respond before the deadline",
+        redact_url(url)
+    ))
+    .with_suggestion(
+        "A slow server, or a browser that has just started and is still loading its \
              profile, holds a navigation back; a longer --timeout gives it more time",
-        )
-        .with_details(json!({ "kind": "cdp_navigation_pending", "url": url }))
-        .with_disposition(DeliverySemantics::delivered_unverified())
+    )
+    .with_details(json!({ "kind": "cdp_navigation_pending", "url": redact_url(url) }))
+    .with_disposition(DeliverySemantics::delivered_unverified())
 }
 
 fn load_timeout(error: AppError, what: &str) -> AppError {
     if !is_timeout(&error) {
         return error;
     }
-    AppError::timeout(format!("{what} did not finish loading before the deadline"))
-        .with_details(json!({ "kind": "cdp_load_timeout" }))
-        .with_disposition(DeliverySemantics::delivered_unverified())
+    AppError::timeout(format!(
+        "{} did not finish loading before the deadline",
+        redact_url(what)
+    ))
+    .with_details(json!({ "kind": "cdp_load_timeout" }))
+    .with_disposition(DeliverySemantics::delivered_unverified())
 }
 
 #[cfg(test)]
