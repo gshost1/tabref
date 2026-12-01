@@ -17,6 +17,7 @@ pub enum BlockKind {
     HeaderCell,
     Landmark(String),
     Dialog,
+    AlertDialog,
     Details,
     Pre,
     Frame,
@@ -36,6 +37,7 @@ impl BlockKind {
                 | Self::Table
                 | Self::Landmark(_)
                 | Self::Dialog
+                | Self::AlertDialog
                 | Self::Frame
                 | Self::Pre
         )
