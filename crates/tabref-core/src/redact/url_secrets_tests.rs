@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use super::{
     REDACTED, SECRET_KEY_SUFFIXES, SECRET_QUERY_KEYS, redact_url, secret_key, shown_title,
 };
@@ -17,6 +19,93 @@ fn every_listed_key_has_its_value_redacted() {
 }
 
 #[test]
+fn additional_credential_keys_match_across_spellings() {
+    for (plain, mixed, hyphenated, underscored) in [
+        ("ticket", "TiCkEt", "tic-ket", "tic_ket"),
+        ("sessionid", "SessionID", "session-id", "session_id"),
+        ("pass", "PaSs", "pa-ss", "pa_ss"),
+        ("pwd", "PwD", "p-wd", "p_wd"),
+        ("otp", "OtP", "o-tp", "o_tp"),
+        (
+            "client_assertion",
+            "Client_Assertion",
+            "client-assertion",
+            "clientassertion",
+        ),
+        (
+            "SAMLResponse",
+            "sAmLrEsPoNsE",
+            "SAML-Response",
+            "SAML_Response",
+        ),
+    ] {
+        for key in [plain, mixed, hyphenated, underscored] {
+            for spelling in [key.to_owned(), format!("outer[{key}]")] {
+                assert_eq!(
+                    shown(&format!("https://a.test/?{spelling}=v")),
+                    format!("https://a.test/?{spelling}=REDACTED")
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn redacting_a_two_megabyte_query_stays_under_the_budget() {
+    let pair = "filter[sort]=date&";
+    let query = pair.repeat(2_000_000 / pair.len());
+    let url = format!("https://a.test/?{query}token=synthetic");
+    let started = Instant::now();
+    let redacted = redact_url(&url);
+    let elapsed = started.elapsed();
+    assert_eq!(redacted, format!("https://a.test/?{query}token=REDACTED"));
+    let budget = Duration::from_millis(if cfg!(debug_assertions) { 2_000 } else { 200 });
+    assert!(elapsed < budget, "{elapsed:?} exceeded {budget:?}");
+}
+
+#[test]
+fn compound_and_legacy_credential_keys_are_secret_in_queries_and_fragments() {
+    for key in [
+        "authcode",
+        "auth_code",
+        "privatekey",
+        "sessionkey",
+        "x-api-key",
+        "passwd",
+        "passphrase",
+        "phpsessid",
+    ] {
+        assert_eq!(
+            shown(&format!("https://a.test/?{key}=value")),
+            format!("https://a.test/?{key}=REDACTED")
+        );
+        assert_eq!(
+            shown(&format!("https://a.test/#{key}=value")),
+            "https://a.test/"
+        );
+    }
+}
+
+#[test]
+fn similar_non_secret_keys_stay_raw() {
+    for key in [
+        "passenger",
+        "bypass",
+        "compass",
+        "ticketId",
+        "ticket_id",
+        "service_ticket",
+        "otpauth",
+        "totp",
+    ] {
+        let url = format!("https://a.test/?{key}=value#{key}=value");
+        let redacted = redact_url(&url);
+        assert!(matches!(redacted, std::borrow::Cow::Borrowed(_)), "{key}");
+        assert_eq!(redacted, url);
+    }
+}
+
+#[test]
 fn every_suffix_makes_a_key_secret() {
     for suffix in SECRET_KEY_SUFFIXES {
         for key in [
@@ -30,6 +119,7 @@ fn every_suffix_makes_a_key_secret() {
     for key in [
         "csrf_token",
         "pageToken",
+        "nextPageToken",
         "webhookSecret",
         "X-Goog-Signature",
         "new_password",
@@ -191,6 +281,35 @@ fn any_other_fragment_is_kept() {
         shown("https://a.test/doc#/route?page=2"),
         "https://a.test/doc#/route?page=2"
     );
+    for url in [
+        "https://a.test/#barcode=123",
+        "https://a.test/#monkey=capuchin",
+        "https://a.test/#/search?zipcode=12345",
+    ] {
+        assert!(matches!(redact_url(url), std::borrow::Cow::Borrowed(_)));
+    }
+}
+
+#[test]
+fn a_secret_fragment_key_can_follow_punctuation_or_another_equals_sign() {
+    for fragment in [
+        "!code=abc",
+        "state:code=abc",
+        "a,code=abc",
+        "a=b|code=x",
+        "a=1 token=abc",
+        "a+code=x",
+        "\"code=x\"",
+        "x==token=y",
+        "=token=x",
+        "a%7Couter%5Bcode%5D%3Dx",
+    ] {
+        assert_eq!(
+            shown(&format!("https://a.test/#{fragment}")),
+            "https://a.test/",
+            "{fragment}"
+        );
+    }
 }
 
 #[test]
@@ -254,4 +373,28 @@ fn a_title_without_the_userinfo_or_trailing_slash_is_the_address() {
 fn a_title_is_kept_even_when_it_looks_like_a_query() {
     let url = "https://a.test/p";
     assert_eq!(shown_title("Docs ?token=x", url), "Docs ?token=x");
+}
+
+#[test]
+fn a_host_prefixed_title_needs_an_address_boundary_to_be_redacted() {
+    let title = "a.test — Home #1 key=foo";
+    assert_eq!(shown_title(title, "https://a.test/"), title);
+    assert_eq!(shown_title(title, "https://a.test/?key=foo"), title);
+    assert_eq!(
+        shown_title("a.test/?key=foo", "https://a.test/?key=foo"),
+        "a.test/?key=REDACTED"
+    );
+    assert_eq!(
+        shown_title("a.test/?token=x", "https://a.test/"),
+        "a.test/?token=REDACTED"
+    );
+    assert_eq!(
+        shown_title("https://a.test/old?token=x", "https://a.test/new"),
+        "https://a.test/old?token=REDACTED"
+    );
+    for title in ["a.test/old?view=list", "a.testing — Home #1 key=foo"] {
+        assert!(
+            matches!(shown_title(title, "https://a.test/new"), std::borrow::Cow::Borrowed(value) if value == title)
+        );
+    }
 }

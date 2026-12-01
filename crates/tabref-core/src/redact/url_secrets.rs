@@ -4,6 +4,7 @@
 //! stays byte for byte.
 
 use std::borrow::Cow;
+use std::sync::LazyLock;
 
 /// Query keys whose values are never printed. A key matches once its
 /// percent escapes are decoded, its case folded and its `-` and `_`
@@ -31,7 +32,28 @@ pub const SECRET_QUERY_KEYS: &[&str] = &[
     "session",
     "sid",
     "jwt",
+    "ticket",
+    "sessionid",
+    "pass",
+    "pwd",
+    "otp",
+    "client_assertion",
+    "SAMLResponse",
+    "authcode",
+    "privatekey",
+    "sessionkey",
+    "xapikey",
+    "passwd",
+    "passphrase",
+    "phpsessid",
 ];
+
+static NORMALISED_QUERY_KEYS: LazyLock<Vec<Vec<u8>>> = LazyLock::new(|| {
+    SECRET_QUERY_KEYS
+        .iter()
+        .map(|key| normalised(key.as_bytes()))
+        .collect()
+});
 
 /// A key that ends in one of these, normalised as for
 /// [`SECRET_QUERY_KEYS`], is secret too: `csrf_token`, `webhookSecret`,
@@ -40,11 +62,6 @@ pub const SECRET_KEY_SUFFIXES: &[&str] = &["token", "secret", "signature", "pass
 
 /// What a secret value is printed as.
 pub const REDACTED: &str = "REDACTED";
-
-/// A fragment holding any of these, after decoding and without regard to
-/// case, is dropped whole, as is one with a secret key anywhere in it
-/// (`#/reset?key=…`, `#state=1&code=…`).
-const FRAGMENT_MARKS: &[&str] = &["token=", "code=", "key="];
 
 /// `url` with its `user:password@` part and the values of its secret
 /// query keys replaced by `REDACTED`, and a fragment holding a secret
@@ -95,15 +112,17 @@ pub fn redact_url(url: &str) -> Cow<'_, str> {
 
 /// The title to print for a page at `url`. Chrome titles an untitled page
 /// with its address, without the scheme or `user:password@` and with
-/// spaces and other characters unescaped; a title that starts with the
-/// address up to its query, compared after decoding, is redacted as an
-/// address is. Any other title is printed as it is.
+/// spaces and other characters unescaped. A title that starts with a
+/// decoded address head, followed by `/`, `?`, `#`, or the end of the
+/// title, is redacted as an address. Other titles are printed as they are.
 pub fn shown_title<'a>(title: &'a str, url: &str) -> Cow<'a, str> {
     let bare = percent_decoded(title.trim());
-    let is_address = !bare.is_empty()
-        && address_heads(url)
-            .iter()
-            .any(|head| !head.is_empty() && bare.starts_with(head));
+    let is_address = address_heads(url).iter().any(|head| {
+        !head.is_empty()
+            && bare
+                .strip_prefix(head.as_slice())
+                .is_some_and(|tail| matches!(tail.first(), None | Some(b'/' | b'?' | b'#')))
+    });
     if is_address {
         redact_url(title)
     } else {
@@ -123,9 +142,7 @@ fn secret_name(decoded: &[u8]) -> bool {
         .map(normalised)
         .filter(|part| !part.is_empty())
         .any(|part| {
-            SECRET_QUERY_KEYS
-                .iter()
-                .any(|secret| normalised(secret.as_bytes()) == part)
+            NORMALISED_QUERY_KEYS.contains(&part)
                 || SECRET_KEY_SUFFIXES
                     .iter()
                     .any(|suffix| part.ends_with(suffix.as_bytes()))
@@ -145,18 +162,16 @@ fn secret_pair(pair: &str) -> bool {
 
 fn secret_fragment(fragment: &str) -> bool {
     let decoded = percent_decoded(fragment);
-    let folded = decoded.to_ascii_lowercase();
-    FRAGMENT_MARKS.iter().any(|mark| {
-        folded
-            .windows(mark.len())
-            .any(|window| window == mark.as_bytes())
-    }) || decoded
-        .split(|byte| matches!(byte, b'&' | b'?' | b'#' | b';' | b'/'))
-        .filter_map(|pair| {
-            let at = pair.iter().position(|byte| *byte == b'=')?;
-            Some(&pair[..at])
-        })
-        .any(secret_name)
+    let mut start = 0;
+    for (index, &byte) in decoded.iter().enumerate() {
+        if byte == b'=' && start < index && secret_name(&decoded[start..index]) {
+            return true;
+        }
+        if !byte.is_ascii_alphanumeric() && !matches!(byte, b'_' | b'-' | b'[' | b']') {
+            start = index + 1;
+        }
+    }
+    false
 }
 
 /// The byte range of `base`'s `user:password@` part, `@` excluded, when it
@@ -170,26 +185,21 @@ fn userinfo_span(base: &str) -> Option<(usize, usize)> {
     Some((start, start + at))
 }
 
-/// `url` up to its query or fragment as Chrome may show it in a title:
-/// whole, without its scheme, without `user:password@`, and without a
-/// bare host's trailing `/`; each decoded.
+/// The decoded authority of `url`, with and without its scheme and user
+/// info, or the address head itself for a URL without an authority.
 fn address_heads(url: &str) -> Vec<Vec<u8>> {
     let head = url.split(['?', '#']).next().unwrap_or(url);
-    let mut forms = vec![head.to_owned()];
-    if let Some((_, rest)) = head.split_once("://") {
-        forms.push(rest.to_owned());
-        if let Some((start, end)) = userinfo_span(head) {
-            let plain = format!("{}{}", &head[..start], &head[end + 1..]);
-            forms.push(plain[start..].to_owned());
-            forms.push(plain);
-        }
+    let Some((scheme, rest)) = head.split_once("://") else {
+        return vec![percent_decoded(head)];
+    };
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let with_scheme = &head[..scheme.len() + 3 + authority.len()];
+    let mut forms = vec![percent_decoded(with_scheme), percent_decoded(authority)];
+    if let Some((_, host)) = authority.rsplit_once('@') {
+        forms.push(percent_decoded(host));
+        forms.push(percent_decoded(&format!("{scheme}://{host}")));
     }
-    let trimmed: Vec<String> = forms
-        .iter()
-        .filter_map(|form| form.strip_suffix('/').map(str::to_owned))
-        .collect();
-    forms.extend(trimmed);
-    forms.iter().map(|form| percent_decoded(form)).collect()
+    forms
 }
 
 /// `text`'s bytes with each valid `%XX` escape decoded; an escape that is
