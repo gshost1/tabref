@@ -1,9 +1,66 @@
 use tabref_core::contract::{
-    ActOptions, Action, Delivery, Engine, EngineConfig, RefusalCode, Target,
+    ActOptions, Action, Block, BlockKind, Delivery, Engine, EngineConfig, Item, RefusalCode, Target,
 };
 use tabref_page::{LegacyEngine, engine::MirrorEngine};
 
 use crate::common::{connect_to, deadline, launch, live, open_tab, serve};
+
+#[test]
+fn table_cells_remain_blocks_with_nested_controls() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[(
+        "/",
+        "<table><tr><th scope='col'><button>Sort</button></th></tr><tr><td>Shipment</td></tr></table><fieldset><legend>Type</legend><button>Pick</button></fieldset>",
+    )]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    fn walk(block: &Block, entries: &mut Vec<String>) {
+        if matches!(
+            block.kind,
+            BlockKind::HeaderCell | BlockKind::Cell | BlockKind::Paragraph
+        ) {
+            entries.push(format!("{:?}", block.kind));
+        }
+        for item in &block.items {
+            match item {
+                Item::Block(child) => walk(child, entries),
+                Item::Control(control) => {
+                    entries.push(format!("{}:{}", control.role, control.name))
+                }
+                Item::Text { text, .. } => entries.push(text.clone()),
+                Item::Break { .. } => {}
+            }
+        }
+    }
+    let mut engine = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let mut legacy_connection = connect_to(&chrome);
+    let mut legacy = LegacyEngine::new(&mut legacy_connection, EngineConfig::default(), None);
+    for reader in [&mut engine as &mut dyn Engine, &mut legacy] {
+        let model = reader
+            .look(&page.target_id, None, None, deadline())
+            .unwrap()
+            .model;
+        let mut entries = vec![];
+        walk(&model.body, &mut entries);
+        assert_eq!(
+            entries,
+            [
+                "HeaderCell",
+                "button:Sort",
+                "Cell",
+                "Shipment",
+                "Paragraph",
+                "Type",
+                "button:Pick"
+            ]
+        );
+        assert!(model.ref_order.iter().any(|node| node.role == "cell"));
+    }
+    engine.shutdown(deadline());
+}
 
 #[test]
 fn element_kind_refusals_and_plain_text_fill_match_legacy() {

@@ -183,7 +183,10 @@ fn compare_outline(
         };
         let preformatted = preformatted || *kind == BlockKind::Pre;
         entries.insert(path.clone(), format!("block:{kind:?}"));
-        for (index, item) in block.items.iter().enumerate() {
+        let items = block.items.iter().filter(|item| {
+            preformatted || !matches!(item, Item::Text { text, .. } if text.trim().is_empty())
+        });
+        for (index, item) in items.enumerate() {
             path.push(index);
             let signature = match item {
                 Item::Text { text, .. } => {
@@ -386,6 +389,8 @@ mod tests {
     fn normalizes_text_edge_whitespace_only_outside_preformatted_blocks() {
         let mut want = block(vec![text(" one two ")]);
         let mut have = block(vec![text("one two")]);
+        assert_eq!(differences(want.clone(), have.clone()), (vec![], vec![]));
+        want.items.insert(0, text(" \n "));
         assert_eq!(differences(want.clone(), have.clone()), (vec![], vec![]));
         want.kind = BlockKind::Pre;
         have.kind = BlockKind::Pre;

@@ -264,7 +264,7 @@ impl Projection {
             }));
         }
         let kind = block_kind(node, facts);
-        let control = if let Some(ax) = input.ax.controls.get(&dom) {
+        let control = if let Some(ax) = input.ax.controls.get(&dom).filter(|ax| ax.role != "cell") {
             let id = self.id(dom, Kind::Control, input, ids)?;
             let name = ax.name.clone().unwrap_or_default();
             let options = if tag == "select" {

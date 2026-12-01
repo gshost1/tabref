@@ -55,7 +55,7 @@ pub(super) fn block_kind(node: &Node, facts: Option<&Facts>) -> Option<BlockKind
     }
     Some(match tag {
         "html" | "body" => return None,
-        "p" => BlockKind::Paragraph,
+        "p" | "legend" => BlockKind::Paragraph,
         "h1" => BlockKind::Heading(1),
         "h2" => BlockKind::Heading(2),
         "h3" => BlockKind::Heading(3),
