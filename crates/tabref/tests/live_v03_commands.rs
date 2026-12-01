@@ -18,6 +18,9 @@ fn v03_line_ranges_are_usage_errors() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[path = "live_v03_commands/callers.rs"]
+mod callers;
 mod common;
 #[path = "live_v03_commands/queries.rs"]
 mod queries;
