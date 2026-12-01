@@ -85,7 +85,9 @@ fn child_install_error_preserves_later_lifecycle_and_calls() {
         .expect_error("Page.enable", -32601, "child enable failed")
         .expect("Runtime.enable", json!({}))
         .expect("DOM.enable", json!({}))
-        .expect_error("Runtime.addBinding", -32601, "later reply also failed");
+        .expect_error("Runtime.addBinding", -32601, "later reply also failed")
+        .expect("DOM.enable", json!({}))
+        .expect("DOM.getDocument", json!({"root":{"nodeType":9}}));
     let mut conn = CdpConnection::new(transport.boxed());
     conn.watch_binding_sessions(mirror.binding_name(), "root", mirror.world_name());
     let deadline = Deadline::after(1_000).unwrap();
@@ -95,7 +97,7 @@ fn child_install_error_preserves_later_lifecycle_and_calls() {
         Some("child enable failed")
     );
     let events = mirror.pump(&mut conn, deadline).unwrap();
-    assert_eq!(events.len(), 7, "{events:?}");
+    assert_eq!(events.len(), 8, "{events:?}");
     assert!(matches!(&events[0].kind, MirrorEventKind::Hello(_)));
     assert_eq!(events[1].frame_id, "child-frame");
     assert!(
@@ -107,7 +109,42 @@ fn child_install_error_preserves_later_lifecycle_and_calls() {
         matches!(&events[3].kind, MirrorEventKind::Resync(r) if r.reason == "malformed_binding_payload" && r.seq == 1)
     );
     assert!(matches!(&events[4].kind, MirrorEventKind::Batch(b) if b.seq == 2));
-    for event in &events[5..] {
+    for event in &events[5..7] {
         assert!(matches!(&event.kind, MirrorEventKind::Resync(r) if r.reason == "unknown_context"));
     }
+    assert!(
+        matches!(&events[7].kind, MirrorEventKind::ShadowCoverage(r) if r.reason == "shadow_binding_invalidated")
+    );
+}
+
+#[test]
+fn unreadable_track_reply_signals_coverage_and_retries_once_on_the_next_pump() {
+    let mut mirror = Mirror::new();
+    let world = FrameWorld {
+        session_id: "S".into(),
+        frame_id: "F".into(),
+        context_id: 1,
+    };
+    mirror.frames.insert(world.frame_id.clone(), world);
+    let transport = ScriptedTransport::new()
+        .push_inbound(json!({"method":"DOM.documentUpdated", "sessionId":"S"}))
+        .expect("DOM.enable", json!({}))
+        .expect("DOM.getDocument", json!({}))
+        .expect("DOM.enable", json!({}))
+        .expect("DOM.getDocument", json!({"root":{"nodeType":9}}));
+    let mut conn = CdpConnection::new(transport.boxed());
+    conn.watch_binding_sessions(mirror.binding_name(), "S", mirror.world_name());
+    let deadline = Deadline::after(1_000).unwrap();
+    let events = mirror.pump(&mut conn, deadline).unwrap();
+    assert_eq!(events.len(), 2, "{events:?}");
+    for (event, reason) in events
+        .iter()
+        .zip(["shadow_document_updated", "shadow_document_unreadable"])
+    {
+        assert_eq!(event.frame_id, "F");
+        assert!(matches!(&event.kind, MirrorEventKind::ShadowCoverage(r) if r.reason == reason));
+    }
+    assert!(mirror.shadow_retrack.contains("S"));
+    assert!(mirror.pump(&mut conn, deadline).unwrap().is_empty());
+    assert!(mirror.shadow_retrack.is_empty());
 }

@@ -12,6 +12,41 @@ fn binding(name: &str, payload: &str) -> Value {
 }
 
 #[test]
+fn dom_reset_sends_notify_only_the_watched_session_before_the_reply() {
+    let methods = [
+        "DOM.getDocument",
+        "DOM.getFlattenedDocument",
+        "DOM.disable",
+        "DOM.enable",
+    ];
+    let transport = methods
+        .into_iter()
+        .fold(ScriptedTransport::new(), |transport, method| {
+            transport
+                .expect(method, json!({}))
+                .expect(method, json!({}))
+        });
+    let mut connection = CdpConnection::new(transport.boxed());
+    connection.watch_binding_sessions("mirror", "S", "world");
+    let deadline = Deadline::after(1_000).unwrap();
+    for method in methods {
+        let id = connection
+            .send(method, json!({}), Some("S"), deadline)
+            .unwrap();
+        assert!(matches!(
+            connection.take_binding_events("mirror").as_slice(),
+            [BindingEvent::Lifecycle(event)] if event.method == "DOM.bindingInvalidated"
+                && event.session_id.as_deref() == Some("S") && event.params["method"] == method
+        ));
+        connection.reply(id, deadline).unwrap();
+        connection
+            .call(method, json!({}), Some("other"), deadline)
+            .unwrap();
+        assert!(connection.take_binding_events("mirror").is_empty());
+    }
+}
+
+#[test]
 fn only_registered_bindings_survive_legacy_buffer_consumption_and_eviction() {
     let transport = ScriptedTransport::new()
         .expect_with_events(
@@ -125,4 +160,27 @@ fn watched_dom_flood_does_not_evict_a_dialog_or_other_sessions_events() {
         matches!(connection.take_binding_events("mirror").as_slice(),
         [BindingEvent::Lifecycle(event)] if event.method == "DOM.shadowRootPushed")
     );
+}
+
+#[test]
+fn large_child_node_notifications_remain_available_on_unwatched_sessions() {
+    let event = |session| {
+        json!({
+            "method":"DOM.setChildNodes", "sessionId":session,
+            "params":{"nodes":[{"nodeValue":"x".repeat(70_000)}]}
+        })
+    };
+    let transport = ScriptedTransport::new()
+        .push_inbound(event("S"))
+        .push_inbound(event("other"));
+    let mut connection = CdpConnection::new(transport.boxed());
+    connection.watch_binding_sessions("mirror", "S", "world");
+    connection
+        .poll_pending(Deadline::after(1_000).unwrap())
+        .unwrap();
+    let events = connection.take_events();
+    assert!(matches!(events.as_slice(), [event]
+        if event.session_id.as_deref() == Some("other")
+            && event.params["nodes"][0]["nodeValue"].as_str().unwrap().len() == 70_000));
+    assert!(connection.take_binding_events("mirror").is_empty());
 }

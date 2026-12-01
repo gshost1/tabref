@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use tabref_cdp::{BindingCall, BindingEvent, CdpConnection, PageSession};
 use tabref_core::{AppError, Deadline};
@@ -29,6 +29,7 @@ pub struct Mirror {
     baselines: HashMap<String, Baseline>,
     pending: Vec<MirrorEvent>,
     ready: Vec<MirrorEvent>,
+    shadow_retrack: BTreeSet<String>,
     root_session: Option<String>,
 }
 
@@ -45,10 +46,7 @@ impl Mirror {
             .injection
             .configure(conn, &tab.session_id, deadline)
             .and_then(|()| mirror.injection.ensure_existing(conn, tab, deadline))
-            .and_then(|()| {
-                mirror.track_document(conn, &tab.session_id, deadline);
-                mirror.pump(conn, deadline)
-            });
+            .and_then(|()| mirror.pump(conn, deadline));
         match setup {
             Ok(events) => {
                 mirror.ready = events;
@@ -72,6 +70,7 @@ impl Mirror {
             baselines: HashMap::new(),
             pending: Vec::new(),
             ready: Vec::new(),
+            shadow_retrack: BTreeSet::new(),
             root_session: None,
         }
     }
@@ -97,9 +96,20 @@ impl Mirror {
         deadline: Deadline,
     ) -> Result<Vec<MirrorEvent>, AppError> {
         let mut first_error = conn.poll_pending(deadline).err();
+        let mut retracked = false;
         loop {
             let events = conn.take_binding_events(self.binding_name());
             if events.is_empty() {
+                if !retracked {
+                    retracked = true;
+                    for session in std::mem::take(&mut self.shadow_retrack) {
+                        if conn.has_binding_session(&session) && !conn.is_session_detached(&session)
+                        {
+                            self.track_document(conn, &session, deadline);
+                        }
+                    }
+                    continue;
+                }
                 break;
             }
             for event in events {
@@ -142,6 +152,15 @@ impl Mirror {
 
     pub(super) fn enqueue(&mut self, event: MirrorEvent) {
         self.pending.push(event);
+    }
+
+    pub(super) fn invalidate_shadow_tracking(&mut self, session: &str, reason: &str) {
+        self.report_shadow_coverage(session, reason);
+        self.schedule_shadow_tracking(session);
+    }
+
+    pub(super) fn schedule_shadow_tracking(&mut self, session: &str) {
+        self.shadow_retrack.insert(session.to_owned());
     }
 
     pub(super) fn record_baseline(&mut self, frame: &str, dump: &Dump) {

@@ -94,6 +94,51 @@ impl BindingQueue {
 }
 
 impl CdpConnection {
+    pub(super) fn note_dom_reset(&mut self, method: &str, session: Option<&str>) {
+        if matches!(
+            method,
+            "DOM.getDocument" | "DOM.getFlattenedDocument" | "DOM.disable" | "DOM.enable"
+        ) && let Some(session) = session
+            && let Some(bindings) = self.bindings.as_deref_mut()
+        {
+            bindings.route_lifecycle(&CdpEvent {
+                method: "DOM.bindingInvalidated".into(),
+                params: serde_json::json!({"method":method}),
+                session_id: Some(session.to_owned()),
+            });
+        }
+    }
+
+    /// Re-enable DOM and bind the pierced document after a binding watcher has
+    /// reported invalidation. The watcher reconciles this reply itself, so
+    /// these two recovery requests do not enqueue another invalidation for it.
+    pub fn recover_binding_document(
+        &mut self,
+        session: &str,
+        deadline: tabref_core::Deadline,
+    ) -> Result<Value, tabref_core::AppError> {
+        let enable = self.send_request(
+            ("DOM.enable", serde_json::json!({})),
+            Some(session),
+            deadline,
+            false,
+        )?;
+        self.reply(enable, deadline)?;
+        let document = self.send_request(
+            (
+                "DOM.getDocument",
+                serde_json::json!({"depth":-1,"pierce":true}),
+            ),
+            Some(session),
+            deadline,
+            false,
+        )?;
+        self.replies.mark_raw(document);
+        self.reply(document, deadline)
+    }
+}
+
+impl CdpConnection {
     /// Routes future calls for this binding outside the general event buffer.
     pub fn register_binding(&mut self, name: impl Into<String>) {
         self.bindings

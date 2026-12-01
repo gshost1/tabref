@@ -99,6 +99,7 @@ impl BindingSessions {
             | "Runtime.executionContextsCleared"
             | "Page.frameDetached"
             | "DOM.documentUpdated"
+            | "DOM.bindingInvalidated"
             | "DOM.unreadable"
             | "DOM.shadowRootPushed"
             | "DOM.shadowRootPopped" => true,

@@ -38,7 +38,7 @@ impl CdpConnection {
         text: &str,
         deadline: Deadline,
     ) -> Result<Option<CdpEvent>, AppError> {
-        if text.len() >= RAW_SCAN_MIN && self.settle_raw(text) {
+        if text.len() >= RAW_SCAN_MIN && self.route_large_frame(text) {
             return Ok(None);
         }
         match Incoming::parse(text) {
@@ -135,14 +135,18 @@ impl CdpConnection {
         }
     }
 
-    /// Settles a large reply someone wants raw from its id and error alone,
-    /// without building the rest of it. `false` when the frame is not one.
-    pub(super) fn settle_raw(&mut self, text: &str) -> bool {
+    /// Handle raw replies and discard a mirror's bulk child notifications
+    /// without constructing their full JSON trees.
+    fn route_large_frame(&mut self, text: &str) -> bool {
         let Ok(envelope) = serde_json::from_str::<FrameEnvelope>(text) else {
             return false;
         };
         let Some(id) = envelope.id else {
-            return false;
+            return envelope.method.as_deref() == Some("DOM.setChildNodes")
+                && envelope
+                    .session_id
+                    .as_deref()
+                    .is_some_and(|session| self.has_binding_session(session));
         };
         let Some(waiter) = self.replies.waiter(id).filter(|waiter| waiter.raw) else {
             return false;

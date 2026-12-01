@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{Value, json};
 use tabref_cdp::{CdpConnection, CdpEvent};
 use tabref_core::{AppError, Deadline};
 
@@ -12,6 +13,37 @@ use super::wire::{Dump, MirrorEvent, MirrorEventKind, NodeId, NodeKind, Record, 
 const MAX_SUBTREE_NODES: usize = 32;
 const MAX_SUBTREE_PROBES: usize = 8;
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PiercedNode {
+    backend_node_id: Option<i64>,
+    node_type: Option<u8>,
+    shadow_root_type: Option<String>,
+    content_document: Option<Box<PiercedNode>>,
+    #[serde(default)]
+    children: Vec<PiercedNode>,
+    #[serde(default)]
+    shadow_roots: Vec<PiercedNode>,
+}
+
+#[derive(Deserialize)]
+struct PiercedReply {
+    root: Option<PiercedNode>,
+    node: Option<PiercedNode>,
+}
+
+fn pierced_reply(reply: Value) -> Result<PiercedReply, AppError> {
+    #[derive(Deserialize)]
+    struct Envelope {
+        result: PiercedReply,
+    }
+    reply
+        .as_str()
+        .and_then(|text| serde_json::from_str::<Envelope>(text).ok())
+        .map(|envelope| envelope.result)
+        .ok_or_else(|| AppError::internal("Unreadable pierced DOM reply"))
+}
+
 impl Mirror {
     pub(super) fn track_document(
         &mut self,
@@ -19,16 +51,45 @@ impl Mirror {
         session: &str,
         deadline: Deadline,
     ) {
-        let result = conn
-            .send_raw(
-                "DOM.getDocument",
-                json!({"depth":-1,"pierce":true}),
-                Some(session),
-                deadline,
-            )
-            .and_then(|id| conn.reply(id, deadline));
-        if result.is_err() {
-            self.report_shadow_coverage(session, "shadow_document_unreadable");
+        let Some(root) = conn
+            .recover_binding_document(session, deadline)
+            .and_then(pierced_reply)
+            .ok()
+            .and_then(|reply| reply.root)
+            .filter(|root| root.node_type == Some(9))
+        else {
+            self.invalidate_shadow_tracking(session, "shadow_document_unreadable");
+            return;
+        };
+        let mut pending = vec![&root];
+        let mut incomplete = false;
+        while let Some(node) = pending.pop() {
+            pending.extend(&node.children);
+            if let Some(document) = node.content_document.as_deref() {
+                pending.push(document);
+            }
+            for shadow in &node.shadow_roots {
+                let kind = match shadow.shadow_root_type.as_deref() {
+                    Some(kind @ ("open" | "closed")) => kind,
+                    Some("user-agent") => continue,
+                    _ => {
+                        incomplete = true;
+                        continue;
+                    }
+                };
+                if kind == "open" {
+                    pending.push(shadow);
+                }
+                if !node.backend_node_id.is_some_and(|backend| {
+                    self.observe_shadow_host(conn, session, (backend, kind), deadline)
+                        .is_ok()
+                }) {
+                    incomplete = true;
+                }
+            }
+        }
+        if incomplete {
+            self.report_shadow_coverage(session, "shadow_host_unreadable");
         }
     }
 
@@ -45,7 +106,7 @@ impl Mirror {
         }
         let result = self.observe_shadow(conn, session, event, deadline);
         if result.is_err() {
-            self.report_shadow_coverage(session, "shadow_host_unreadable");
+            self.invalidate_shadow_tracking(session, "shadow_host_unreadable");
         }
     }
 
@@ -56,10 +117,15 @@ impl Mirror {
         event: &CdpEvent,
         deadline: Deadline,
     ) -> Result<(), AppError> {
-        let kind = event.params["root"]["shadowRootType"].as_str();
-        if kind == Some("user-agent") {
-            return Ok(());
-        }
+        let kind = match event.params["root"]["shadowRootType"].as_str() {
+            Some(kind @ ("open" | "closed")) => kind,
+            Some("user-agent") => return Ok(()),
+            _ => {
+                return Err(AppError::internal(
+                    "Shadow event has no recognized root type",
+                ));
+            }
+        };
         let host_id = event.params["hostId"]
             .as_i64()
             .ok_or_else(|| AppError::internal("Shadow event has no host ID"))?;
@@ -72,6 +138,16 @@ impl Mirror {
         let backend = reply["node"]["backendNodeId"]
             .as_i64()
             .ok_or_else(|| AppError::internal("Shadow host has no backend ID"))?;
+        self.observe_shadow_host(conn, session, (backend, kind), deadline)
+    }
+
+    fn observe_shadow_host(
+        &mut self,
+        conn: &mut CdpConnection,
+        session: &str,
+        (backend, kind): (i64, &str),
+        deadline: Deadline,
+    ) -> Result<(), AppError> {
         let mut found = false;
         for world in self
             .frames()
@@ -83,9 +159,9 @@ impl Mirror {
                 continue;
             };
             found = true;
-            if kind == Some("open") {
+            if kind == "open" {
                 track_open(conn, &world, id, deadline)?;
-            } else if kind == Some("closed") {
+            } else {
                 let doc = self
                     .current_document(&world.frame_id)
                     .unwrap_or_default()
@@ -131,11 +207,14 @@ impl Mirror {
         self.record_baseline(&world.frame_id, dump);
         match opaque_hosts(conn, world, 0, deadline) {
             Ok(ids) => dump.opaque = ids,
-            Err(_) => self.enqueue(world.event(MirrorEventKind::ShadowCoverage(Resync {
-                doc: dump.doc.clone(),
-                seq: dump.seq,
-                reason: "shadow_dump_unreadable".to_owned(),
-            }))),
+            Err(_) => {
+                self.schedule_shadow_tracking(&world.session_id);
+                self.enqueue(world.event(MirrorEventKind::ShadowCoverage(Resync {
+                    doc: dump.doc.clone(),
+                    seq: dump.seq,
+                    reason: "shadow_dump_unreadable".to_owned(),
+                })));
+            }
         }
         dump.opaque
             .retain(|id| self.baseline_contains(&world.frame_id, *id));
@@ -222,44 +301,45 @@ fn opaque_hosts(
         return Ok(Vec::new());
     };
     let tracking = track_subtree(conn, world, &object_id, deadline);
-    let reply = world.call(
-        conn,
-        "DOM.describeNode",
-        json!({
-            "objectId": object_id, "depth": -1, "pierce": true
-        }),
-        deadline,
-    );
+    let reply = conn
+        .send_raw(
+            "DOM.describeNode",
+            json!({
+                "objectId": object_id, "depth": -1, "pierce": true
+            }),
+            Some(&world.session_id),
+            deadline,
+        )
+        .and_then(|id| conn.reply(id, deadline))
+        .and_then(pierced_reply);
     world.release(conn, &object_id, deadline);
     tracking?;
-    let reply = reply?;
-    let mut pending = vec![&reply["node"]];
+    let root = reply?
+        .node
+        .ok_or_else(|| AppError::internal("Pierced DOM reply has no node"))?;
+    let mut pending = vec![&root];
     let mut ids = Vec::new();
     while let Some(node) = pending.pop() {
-        if let Some(children) = node["children"].as_array() {
-            pending.extend(children);
-        }
-        if let Some(shadows) = node["shadowRoots"].as_array() {
-            for shadow in shadows {
-                match shadow["shadowRootType"].as_str() {
-                    Some("open") => {
-                        pending.push(shadow);
-                        if id != 0
-                            && let Some(backend) = node["backendNodeId"].as_i64()
-                            && let Some(id) = world.id_of(conn, backend, deadline)?
-                        {
-                            track_open(conn, world, id, deadline)?;
-                        }
+        pending.extend(&node.children);
+        for shadow in &node.shadow_roots {
+            match shadow.shadow_root_type.as_deref() {
+                Some("open") => {
+                    pending.push(shadow);
+                    if id != 0
+                        && let Some(backend) = node.backend_node_id
+                        && let Some(id) = world.id_of(conn, backend, deadline)?
+                    {
+                        track_open(conn, world, id, deadline)?;
                     }
-                    Some("closed") => {
-                        if let Some(backend) = node["backendNodeId"].as_i64()
-                            && let Some(id) = world.id_of(conn, backend, deadline)?
-                        {
-                            ids.push(id);
-                        }
-                    }
-                    _ => {}
                 }
+                Some("closed") => {
+                    if let Some(backend) = node.backend_node_id
+                        && let Some(id) = world.id_of(conn, backend, deadline)?
+                    {
+                        ids.push(id);
+                    }
+                }
+                _ => {}
             }
         }
     }

@@ -14,8 +14,14 @@ impl Mirror {
         let session = event.session_id.as_deref().unwrap_or_default();
         match event.method.as_str() {
             "Target.attachedToTarget" => self.install_child(conn, &event, deadline)?,
-            "DOM.documentUpdated" => self.track_document(conn, session, deadline),
-            "DOM.unreadable" => self.report_shadow_coverage(session, "shadow_dom_event_unreadable"),
+            "DOM.documentUpdated" | "DOM.bindingInvalidated" | "DOM.unreadable" => {
+                let reason = match event.method.as_str() {
+                    "DOM.documentUpdated" => "shadow_document_updated",
+                    "DOM.bindingInvalidated" => "shadow_binding_invalidated",
+                    _ => "shadow_dom_event_unreadable",
+                };
+                self.invalidate_shadow_tracking(session, reason);
+            }
             "DOM.shadowRootPushed" | "DOM.shadowRootPopped" => {
                 self.on_shadow(conn, session, &event, deadline);
             }
@@ -123,7 +129,6 @@ impl Mirror {
         });
         match result {
             Ok(()) => {
-                self.track_document(conn, session, deadline);
                 conn.ready_binding_child(self.binding_name(), session);
             }
             Err(error) => {
