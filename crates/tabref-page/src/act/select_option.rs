@@ -13,7 +13,7 @@ const DETAILED: usize = 30;
 
 const READ_OPTIONS: &str = r"function() {
   if (this.localName !== 'select') return { error: 'not_select' };
-  return { selected: this.selectedIndex, options: Array.from(this.options).map(o => ({
+  return { options: Array.from(this.options).map(o => ({
     label: o.label, text: o.text, value: o.value,
     disabled: o.disabled || (o.parentElement && o.parentElement.localName === 'optgroup' && o.parentElement.disabled),
   })) };
@@ -45,27 +45,8 @@ pub fn select_option(
     choice: &str,
     deadline: Deadline,
 ) -> Result<SelectOutcome, AppError> {
-    select(connection, session, token, (choice, false), deadline)
-}
-
-pub(crate) fn select(
-    connection: &mut CdpConnection,
-    session: &PageSession,
-    token: &ElementToken,
-    (choice, trusted): (&str, bool),
-    deadline: Deadline,
-) -> Result<SelectOutcome, AppError> {
-    let (options, index, selected) = resolve_option(connection, session, token, choice, deadline)?;
-    if trusted {
-        return choose_trusted(
-            connection,
-            session,
-            token,
-            (&options, index, selected),
-            deadline,
-        );
-    }
-    choose_legacy(
+    let (options, index) = resolve_option(connection, session, token, choice, deadline)?;
+    choose_option(
         connection,
         session,
         token,
@@ -74,13 +55,13 @@ pub(crate) fn select(
     )
 }
 
-pub(crate) fn resolve_option(
+fn resolve_option(
     connection: &mut CdpConnection,
     session: &PageSession,
     token: &ElementToken,
     choice: &str,
     deadline: Deadline,
-) -> Result<(Vec<OptionEntry>, usize, Option<usize>), AppError> {
+) -> Result<(Vec<OptionEntry>, usize), AppError> {
     let read = call_on_element(
         connection,
         session,
@@ -103,85 +84,10 @@ pub(crate) fn resolve_option(
         OptionPick::Chosen(index) => index,
         other => return Err(refused(&options, choice, &other)),
     };
-    let selected = read["selected"]
-        .as_u64()
-        .and_then(|value| usize::try_from(value).ok())
-        .filter(|&selected| selected < options.len());
-    Ok((options, index, selected))
+    Ok((options, index))
 }
 
-fn choose_trusted(
-    connection: &mut CdpConnection,
-    session: &PageSession,
-    token: &ElementToken,
-    (options, index, selected): (&[OptionEntry], usize, Option<usize>),
-    deadline: Deadline,
-) -> Result<SelectOutcome, AppError> {
-    let before = selected.and_then(|i| options.get(i));
-    if selected != Some(index) {
-        connection.call_input(
-            "DOM.focus",
-            json!({"backendNodeId": token.backend_node_id}),
-            Some(&session.session_id),
-            deadline,
-        )?;
-        let key = if selected.is_some_and(|old| index < old) {
-            "ArrowUp"
-        } else {
-            "ArrowDown"
-        };
-        let count = selected.map_or_else(
-            || {
-                options[..=index]
-                    .iter()
-                    .filter(|option| !option.disabled)
-                    .count()
-            },
-            |old| {
-                let range = if old < index {
-                    old + 1..=index
-                } else {
-                    index..=old - 1
-                };
-                options[range]
-                    .iter()
-                    .filter(|option| !option.disabled)
-                    .count()
-            },
-        );
-        for _ in 0..count {
-            crate::press_key(connection, session, key, deadline)?;
-        }
-    }
-    let selected = call_on_element(
-        connection,
-        session,
-        token,
-        ElementCall {
-            function: "function() { return this.selectedIndex; }",
-            arguments: Vec::new(),
-        },
-        deadline,
-    )?;
-    if selected
-        .as_u64()
-        .and_then(|value| usize::try_from(value).ok())
-        != Some(index)
-    {
-        return Err(AppError::new(
-            ErrorCode::ActionFailed,
-            "The select did not reach the requested option",
-        )
-        .with_disposition(DeliverySemantics::uncertain()));
-    }
-    Ok(SelectOutcome {
-        value: options[index].value.clone(),
-        label: options[index].label.trim().to_owned(),
-        previous: before.map(|option| option.label.trim().to_owned()),
-    })
-}
-
-fn choose_legacy(
+fn choose_option(
     connection: &mut CdpConnection,
     session: &PageSession,
     token: &ElementToken,

@@ -68,7 +68,7 @@ fn is_target_event(event: &CdpEvent) -> bool {
     event.session_id.is_none() && event.method.starts_with("Target.target")
 }
 
-fn popup(event: &CdpEvent) -> Option<(TabId, Event)> {
+pub(in crate::engine) fn popup(event: &CdpEvent) -> Option<(TabId, Event)> {
     let info = event.params.get("targetInfo")?;
     let field = |key| info.get(key).and_then(serde_json::Value::as_str);
     if event.method != "Target.targetCreated" || field("type")? != "page" {

@@ -9,6 +9,8 @@ mod password;
 mod resolution;
 #[path = "live_mirror_engine/review.rs"]
 mod review;
+#[path = "live_mirror_engine/round_one.rs"]
+mod round_one;
 
 use serde_json::json;
 use tabref_core::contract::{

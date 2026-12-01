@@ -12,7 +12,9 @@ pub(super) struct EventLog {
     events: VecDeque<(EventCursor, Event)>,
     requests: VecDeque<(EventCursor, Event)>,
     pending: HashMap<(String, String), Request>,
-    network_activity: Option<Instant>,
+    observation_drops: u64,
+    idle_since: Option<Instant>,
+    idle_activity: Option<Instant>,
     frames: HashSet<String>,
     downloads: Vec<crate::DownloadRecord>,
     download_cursor: EventCursor,
@@ -22,14 +24,36 @@ struct Request {
     method: String,
     url: String,
     started: f64,
+    tracked_since: Option<Instant>,
     response: Option<(f64, Option<u16>, u64)>,
     published: Option<EventCursor>,
 }
 
 impl EventLog {
-    pub(super) fn idle(&self, since: Instant, quiet: Duration) -> bool {
-        self.pending.is_empty()
-            && self.network_activity.unwrap_or(since).max(since).elapsed() >= quiet
+    pub(super) fn watch_idle(&mut self, since: Option<Instant>) {
+        self.idle_since = since;
+        self.idle_activity = since;
+    }
+
+    pub(super) fn idle(&self, quiet: Duration, cap: Duration) -> bool {
+        self.idle_activity
+            .is_some_and(|last| last.elapsed() >= quiet)
+            && !self.pending.values().any(|request| {
+                request.tracked_since.is_some_and(|at| {
+                    self.idle_since.is_some_and(|start| at >= start) && at.elapsed() < cap
+                })
+            })
+    }
+
+    pub(super) fn retain_sessions(&mut self, mut retain: impl FnMut(&str) -> bool) {
+        self.pending.retain(|(session, _), _| retain(session));
+    }
+
+    pub(super) fn observation_drops(&mut self, total: u64) {
+        self.cursor = self
+            .cursor
+            .saturating_add(total.saturating_sub(self.observation_drops));
+        self.observation_drops = self.observation_drops.max(total);
     }
 
     pub(super) fn next_download(&mut self) -> Option<Event> {
@@ -109,6 +133,9 @@ impl EventLog {
     pub(super) fn absorb(&mut self, tab: &str, event: CdpEvent, config: &EngineConfig) {
         let params = &event.params;
         let item = match event.method.as_str() {
+            "Target.targetCreated" => super::super::legacy::events::popup(&event)
+                .filter(|(opener, _)| opener == tab)
+                .map(|(_, item)| item),
             "Page.frameAttached" => {
                 self.frames.insert(string(params, "frameId"));
                 None
@@ -158,12 +185,9 @@ impl EventLog {
                     source: info["url"].as_str().map(redact_url),
                 })
             }
-            method if method.starts_with("Network.") => self.network(
-                event.session_id.unwrap_or_default(),
-                method,
-                params,
-                config.request_cap,
-            ),
+            method if method.starts_with("Network.") => {
+                self.network(event.session_id.unwrap_or_default(), method, params, config)
+            }
             _ => None,
         };
         if let Some(item) = item {
@@ -200,12 +224,17 @@ impl EventLog {
         session: String,
         method: &str,
         params: &Value,
-        cap: usize,
+        config: &EngineConfig,
     ) -> Option<Event> {
         let key = (session, params["requestId"].as_str()?.to_owned());
         match method {
             "Network.requestWillBeSent" => {
-                self.network_activity = Some(Instant::now());
+                let tracked_since =
+                    crate::settle::settle_tracker::tracked_request(params).then(Instant::now);
+                if self.idle_since.is_some() && tracked_since.is_some() {
+                    self.idle_activity = tracked_since;
+                }
+                let cap = config.request_cap;
                 if self.pending.len() >= cap.saturating_mul(2).max(1)
                     && let Some(oldest) = self
                         .pending
@@ -222,6 +251,7 @@ impl EventLog {
                         method: string(request, "method"),
                         url: redact_url(request["url"].as_str()?),
                         started: params["timestamp"].as_f64()?,
+                        tracked_since,
                         response: None,
                         published: None,
                     },
@@ -238,7 +268,13 @@ impl EventLog {
             }
             "Network.loadingFinished" | "Network.loadingFailed" => {
                 let record = self.pending.remove(&key)?;
-                self.network_activity = Some(Instant::now());
+                if record.tracked_since.is_some_and(|at| {
+                    self.idle_since.is_some_and(|start| at >= start)
+                        && at.elapsed()
+                            < Duration::from_millis(u64::from(config.settle.network_cap_ms))
+                }) {
+                    self.idle_activity = Some(Instant::now());
+                }
                 let event = record.event(
                     &key.1,
                     params["timestamp"].as_f64()?,

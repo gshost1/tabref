@@ -160,8 +160,9 @@ impl Engine for MirrorEngine {
                 legacy.acted_token.clone(),
             ))
         })();
-        let start = dispatch.map(|(start, earlier)| {
+        let start = dispatch.map(|(start, earlier, dropped)| {
             if let Some(state) = self.tabs.get_mut(tab) {
+                state.event_log.observation_drops(dropped);
                 for event in earlier {
                     state.event_log.absorb(tab, event, &self.config);
                 }
@@ -281,7 +282,7 @@ impl Engine for MirrorEngine {
     ) -> Result<ElementReading, AppError> {
         self.sync(tab, deadline)?;
         let (page, token) = self.token(tab, id, deadline)?;
-        super::password::read_element(self.connection.connection(), &page, &token, deadline)
+        crate::read_element(self.connection.connection(), &page, &token, deadline)
     }
 
     fn wait(

@@ -43,7 +43,7 @@ impl LegacyEngine<'_> {
         action: &Action,
         deadline: Deadline,
     ) -> Result<(bool, Option<FocusTarget>), Refusal> {
-        let poll = !self.mirror_action;
+        let poll = true;
         let ResolvedTarget::Element(target) = target else {
             return Ok((false, None));
         };
@@ -75,18 +75,6 @@ impl LegacyEngine<'_> {
             Ok(Some(blocked)) => return Err(refusal(blocked.error(&target.subject))),
             Ok(None) => {}
             Err(error) => return Err(refusal(error)),
-        }
-        if self.mirror_action
-            && let Action::Select { option } = action
-        {
-            crate::act::select_option::resolve_option(
-                self.connection,
-                &target.page,
-                &target.token,
-                option,
-                deadline,
-            )
-            .map_err(refusal)?;
         }
         if matches!(action, Action::Focus) {
             let chosen = focus_target(self.connection, &target.page, &target.token, deadline)

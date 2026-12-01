@@ -3,6 +3,7 @@ use std::hash::BuildHasher;
 
 use serde_json::{Value, json};
 use tabref_cdp::{CdpConnection, PageSession, is_protocol_error, list_frames};
+use tabref_core::contract::HIDDEN_VALUE;
 use tabref_core::{AppError, Deadline};
 
 use super::OBSERVER_SOURCE;
@@ -26,16 +27,15 @@ impl Injection {
         );
         let binding = format!("__tabref_{token}");
         Self {
-            source: OBSERVER_SOURCE
-                .replace(
-                    "__TABREF_OBSERVER_SNAPSHOT__",
-                    include_str!("observer_snapshot.js"),
-                )
-                .replace("__TABREF_BINDING_NAME__", &json!(binding).to_string())
-                .replace(
-                    "__TABREF_HIDDEN_VALUE__",
-                    &json!(super::password::HIDDEN_VALUE).to_string(),
-                ),
+            source: crate::secret_value::with_secret_observer(
+                &OBSERVER_SOURCE
+                    .replace(
+                        "__TABREF_OBSERVER_SNAPSHOT__",
+                        include_str!("observer_snapshot.js"),
+                    )
+                    .replace("__TABREF_BINDING_NAME__", &json!(binding).to_string())
+                    .replace("__TABREF_HIDDEN_VALUE__", &json!(HIDDEN_VALUE).to_string()),
+            ),
             world: format!("tabref-mirror-{token}"),
             binding,
             scripts: HashMap::new(),

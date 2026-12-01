@@ -14,6 +14,7 @@ use super::MirrorEngine;
 
 const SAMPLE: Duration = Duration::from_millis(10);
 const TURN_CAP: Duration = Duration::from_millis(100);
+const LATE_NAVIGATION: Duration = Duration::from_millis(60);
 
 impl MirrorEngine {
     pub(super) fn settle_action(
@@ -66,6 +67,7 @@ impl MirrorEngine {
             return Err(error);
         }
         let mut dom_start = None;
+        let mut late_until = None;
         let mut last_change = Instant::now();
         let mut version = self.tabs[tab].history.current().map(|model| model.version);
         loop {
@@ -86,10 +88,8 @@ impl MirrorEngine {
             let wait = tracker.next_wait(now, network_quiet);
             if limit.is_expired() {
                 return Ok(match wait {
-                    SettleWait::Navigation | SettleWait::Network | SettleWait::QuietUntil(_) => {
-                        SettleEnd::Capped
-                    }
-                    SettleWait::Done => SettleEnd::Quiet,
+                    SettleWait::Navigation | SettleWait::Network => SettleEnd::Capped,
+                    SettleWait::QuietUntil(_) | SettleWait::Done => SettleEnd::Quiet,
                 });
             }
             sync?;
@@ -99,7 +99,12 @@ impl MirrorEngine {
                 last_change = now;
             }
             if !tracker.navigating() && !tracker.same_document() && !tracker.saw_network() {
-                return Ok(SettleEnd::Quiet);
+                let until = *late_until.get_or_insert(now + LATE_NAVIGATION);
+                if now >= until {
+                    return Ok(SettleEnd::Quiet);
+                }
+                std::thread::sleep(limit.remaining().min(SAMPLE).min(until - now));
+                continue;
             }
             let network_ready = match wait {
                 SettleWait::Navigation => false,

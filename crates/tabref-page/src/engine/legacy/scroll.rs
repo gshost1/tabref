@@ -33,6 +33,7 @@ impl LegacyEngine<'_> {
         };
         if let ScrollTo::Into(_) = scroll {
             let Some(token) = &token else { unreachable!() };
+            self.begin_mirror_dispatch(tab, deadline).map_err(refusal)?;
             let before = self.connection.input_sends();
             return match scroll_into_view(self.connection, &page, token, deadline) {
                 Ok(()) => Ok(standalone_outcome(
@@ -73,11 +74,7 @@ impl LegacyEngine<'_> {
             None => false,
         };
         let before = self.connection.input_sends();
-        if self.mirror_action {
-            self.connection.poll_pending(deadline).map_err(refusal)?;
-            self.mirror_dispatch =
-                Some((Instant::now(), self.connection.take_observed_events(tab).0));
-        }
+        self.begin_mirror_dispatch(tab, deadline).map_err(refusal)?;
         let result = match step_loop {
             None if self.mirror_action => super::super::shared::wheel::wheel_step(
                 self.connection,
@@ -86,9 +83,9 @@ impl LegacyEngine<'_> {
                 delta,
                 deadline,
             )
-            .map(|(result, moved)| (result, moved, None)),
+            .map(|(result, moved, fallback)| (result, moved, None, fallback)),
             None => settle_step(self.connection, &page, site, (delta, false), deadline)
-                .map(|(result, moved)| (result, moved, None)),
+                .map(|(result, moved)| (result, moved, None, false)),
             Some(until) => scroll_loop(
                 self.connection,
                 &page,
@@ -96,9 +93,9 @@ impl LegacyEngine<'_> {
                 (delta, until, found, self.mirror_action),
                 loop_deadline,
             )
-            .map(|(result, moved, head)| (result, moved, Some(head))),
+            .map(|(result, moved, head, fallback)| (result, moved, Some(head), fallback)),
         };
-        let (result, moved, head) = match result {
+        let (result, moved, head, fallback) = match result {
             Ok(result) => result,
             Err(error) => {
                 return standalone_error(
@@ -113,7 +110,13 @@ impl LegacyEngine<'_> {
         let readback = Readback::Scroll {
             moved_px: movement(moved),
             at_end: result.at_end,
-            site: if token.is_some() { "element" } else { "page" }.into(),
+            site: match (token.is_some(), fallback) {
+                (true, false) => "element",
+                (false, false) => "page",
+                (true, true) => "element (page-script fallback)",
+                (false, true) => "page (page-script fallback)",
+            }
+            .into(),
         };
         let mut outcome = standalone_outcome(
             id,
@@ -189,7 +192,11 @@ impl LegacyEngine<'_> {
     }
 }
 
-fn labeled_blocks<'a>(block: &'a Block, label: &str, matches: &mut Vec<&'a Block>) {
+pub(in crate::engine) fn labeled_blocks<'a>(
+    block: &'a Block,
+    label: &str,
+    matches: &mut Vec<&'a Block>,
+) {
     if block.label.as_deref() == Some(label) {
         matches.push(block);
     }

@@ -1,6 +1,10 @@
   function shownValue(node, value) {
-    return value && node instanceof HTMLInputElement && node.type === 'password'
-      ? hiddenValue : value.toWellFormed();
+    const facts = secretFacts(node);
+    if (secretInputTypes.includes(facts.inputType)) passwordFields.add(node);
+    const secret = passwordFields.has(node) ||
+      (facts.inputType !== null && facts.autocomplete?.toLowerCase().split(/[\t\n\f\r ]+/).includes(secretAutocomplete)) ||
+      (facts.textSecurity?.trim() && facts.textSecurity.trim().toLowerCase() !== 'none');
+    return value && secret ? hiddenValue : value.toWellFormed();
   }
 
   function attributeValue(node, namespace, name, value) {

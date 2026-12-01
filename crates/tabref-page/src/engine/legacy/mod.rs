@@ -4,18 +4,20 @@ mod action_tests;
 mod actions;
 #[cfg(test)]
 mod binding_tests;
+#[cfg(test)]
+mod delivery_tests;
 pub(in crate::engine) mod events;
 mod id;
 mod model;
 mod preflight;
 mod queries;
-mod refusal_details;
+pub(in crate::engine) mod refusal_details;
 pub(super) mod resolve;
 #[cfg(test)]
 mod resolve_tests;
 #[cfg(test)]
 mod review_tests;
-mod scroll;
+pub(in crate::engine) mod scroll;
 mod search;
 mod snapshot;
 #[cfg(test)]
@@ -61,10 +63,19 @@ pub struct LegacyEngine<'a> {
     pub(in crate::engine) protect_password_readback: bool,
     pub(in crate::engine) acted_token: Option<ElementToken>,
     pub(in crate::engine) mirror_action: bool,
-    pub(in crate::engine) mirror_dispatch: Option<(std::time::Instant, Vec<crate::CdpEvent>)>,
+    pub(in crate::engine) mirror_dispatch: Option<(std::time::Instant, Vec<crate::CdpEvent>, u64)>,
 }
 
 impl<'a> LegacyEngine<'a> {
+    fn begin_mirror_dispatch(&mut self, tab: &TabId, deadline: Deadline) -> Result<(), AppError> {
+        if self.mirror_action {
+            self.connection.poll_pending(deadline)?;
+            let (events, dropped) = self.connection.take_observed_events(tab);
+            self.mirror_dispatch = Some((std::time::Instant::now(), events, dropped));
+        }
+        Ok(())
+    }
+
     pub fn new(
         connection: &'a mut CdpConnection,
         config: EngineConfig,
@@ -223,27 +234,21 @@ impl Engine for LegacyEngine<'_> {
         action: Option<&Action>,
         deadline: Deadline,
     ) -> Result<NodeId, Refusal> {
-        resolve::validate_request(action.filter(|_| !self.mirror_action), deadline)?;
+        resolve::validate_request(action, deadline)?;
         let mut details = action.map_or_else(
             || refusal_details::ActionDetails::for_resolution(target),
             |action| refusal_details::ActionDetails::new(target, action),
         );
-        let resolved = (|| {
-            if self.mirror_action {
-                preflight::validate_target(target, action)?;
-            }
-            self.resolve_address(
-                tab,
-                target,
-                action,
-                false,
-                deadline,
-                &mut details.resolution,
-            )
-        })();
-        resolved
-            .map(|resolved| resolved.id())
-            .map_err(|error| details.enrich(error))
+        self.resolve_address(
+            tab,
+            target,
+            action,
+            false,
+            deadline,
+            &mut details.resolution,
+        )
+        .map(|resolved| resolved.id())
+        .map_err(|error| details.enrich(error))
     }
 
     fn search(

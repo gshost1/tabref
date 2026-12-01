@@ -3,6 +3,10 @@
   if (globalThis[key]) return;
   const binding = globalThis[__TABREF_BINDING_NAME__];
   const hiddenValue = __TABREF_HIDDEN_VALUE__;
+  const secretFacts = __SECRET_FACTS__;
+  const secretInputTypes = __SECRET_INPUT_TYPES__;
+  const secretAutocomplete = __SECRET_AUTOCOMPLETE__;
+  const passwordFields = new WeakSet();
   const doc = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     byte => byte.toString(16).padStart(2, '0')).join('');
   const ids = new WeakMap([[document, 0]]);

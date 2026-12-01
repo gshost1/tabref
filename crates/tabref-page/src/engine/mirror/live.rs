@@ -147,12 +147,17 @@ impl MirrorEngine {
 
     pub(super) fn collect_observations(&mut self, tab: &TabId) {
         if let Some(state) = self.tabs.get_mut(tab) {
-            for event in self.connection.observations(tab) {
+            let (events, dropped) = self.connection.observations(tab);
+            state.event_log.observation_drops(dropped);
+            for event in events {
                 if let Some(tracker) = &mut state.settlement {
                     tracker.absorb(&event, std::time::Instant::now());
                 }
                 state.event_log.absorb(tab, event, &self.config);
             }
+            state.event_log.retain_sessions(|session| {
+                !self.connection.connection().is_session_detached(session)
+            });
         }
     }
 

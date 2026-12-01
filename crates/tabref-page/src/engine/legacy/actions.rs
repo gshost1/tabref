@@ -37,14 +37,8 @@ impl LegacyEngine<'_> {
         validate_request(Some(&action), deadline)?;
         validate_target(&target, Some(&action))?;
         let started = Instant::now();
-        let resolved = self.resolve_address(
-            tab,
-            &target,
-            Some(&action),
-            !self.mirror_action,
-            deadline,
-            details,
-        )?;
+        let resolved =
+            self.resolve_address(tab, &target, Some(&action), true, deadline, details)?;
         match &action {
             Action::Scroll(scroll) => {
                 return self.scroll((tab, resolved), scroll, deadline, started);
@@ -56,6 +50,7 @@ impl LegacyEngine<'_> {
                 if element.css_file_input == Some(false) {
                     return Err(refusal(super::super::shared::upload_css::not_file_input()));
                 }
+                self.begin_mirror_dispatch(tab, deadline).map_err(refusal)?;
                 let explicit_input = element.css_file_input.is_some();
                 return self.upload((element, explicit_input), files, deadline, started);
             }
@@ -102,14 +97,16 @@ impl LegacyEngine<'_> {
                 .then(|| WatchedAction::start(self.connection, &page, deadline))
                 .transpose()
                 .map_err(refusal)?;
-            self.connection
-                .call(
-                    "Target.setDiscoverTargets",
-                    json!({ "discover": true }),
-                    None,
-                    deadline,
-                )
-                .map_err(refusal)?;
+            if !self.mirror_action {
+                self.connection
+                    .call(
+                        "Target.setDiscoverTargets",
+                        json!({ "discover": true }),
+                        None,
+                        deadline,
+                    )
+                    .map_err(refusal)?;
+            }
             Ok((page, focus_background, watched))
         })();
         let (page, focus_background, watched) = match prepared {
@@ -154,10 +151,16 @@ impl LegacyEngine<'_> {
             && target.as_ref().is_some_and(|target| {
                 password_or_unreadable(self.connection, &target.page, &target.token, deadline)
             });
-        if self.mirror_action {
-            self.connection.poll_pending(deadline).map_err(refusal)?;
-            self.mirror_dispatch =
-                Some((Instant::now(), self.connection.take_observed_events(tab).0));
+        if let Err(error) = self.begin_mirror_dispatch(tab, deadline) {
+            return standalone_error(
+                target
+                    .as_ref()
+                    .map_or_else(|| super::id::hash(tab), |target| target.id),
+                self.version,
+                preflight_started,
+                error,
+                self.connection.input_sends() != before,
+            );
         }
         let input = if let (Some(chosen), Some(target)) = (&chosen, &target) {
             focus(self.connection, &target.page, chosen, deadline).and_then(|()| {
@@ -181,7 +184,7 @@ impl LegacyEngine<'_> {
                 self.connection,
                 (&target.page, &target.token),
                 action,
-                (&mut report, self.mirror_action),
+                &mut report,
                 deadline,
             )
         } else if let Action::Press { key, .. } = action {
@@ -218,10 +221,7 @@ impl LegacyEngine<'_> {
                                 self.action_effects(watched, &mut report, follow_late, deadline)
                             })
                     }
-                    None => {
-                        self.capture_target_events(tab);
-                        Ok(false)
-                    }
+                    None => Ok(false),
                 };
                 match effects {
                     Ok(moved) => {
@@ -283,7 +283,7 @@ impl LegacyEngine<'_> {
             _ => None,
         };
         if password && let Some(Readback::Field { value: Some(value) }) = &mut readback {
-            crate::mirror::password::mask(value);
+            *value = crate::secret_value::shown_value(true, value);
         }
         let delivery = match &report.error {
             Some(error) if focus_watch_failed => uncertain(error),

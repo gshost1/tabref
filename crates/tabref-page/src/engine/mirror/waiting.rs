@@ -10,6 +10,7 @@ use tabref_core::{
 };
 
 use crate::locate::name_match::normalize;
+use crate::secret_value::HIDDEN_VALUE;
 
 use super::{
     super::shared::{refusals::target_kind, waiting::timed_out},
@@ -24,13 +25,35 @@ impl MirrorEngine {
         deadline: Deadline,
     ) -> Result<WaitOutcome, AppError> {
         self.hold(tab, deadline)?;
+        if matches!(condition, WaitFor::Idle) {
+            self.sync(tab, deadline)?;
+            self.tabs
+                .get_mut(tab)
+                .ok_or_else(|| AppError::stale_ref(tab))?
+                .event_log
+                .watch_idle(Some(Instant::now()));
+            let result = self.poll_wait(tab, condition, deadline);
+            if let Some(state) = self.tabs.get_mut(tab) {
+                state.event_log.watch_idle(None);
+            }
+            return result;
+        }
+        self.poll_wait(tab, condition, deadline)
+    }
+
+    fn poll_wait(
+        &mut self,
+        tab: &TabId,
+        condition: &WaitFor,
+        deadline: Deadline,
+    ) -> Result<WaitOutcome, AppError> {
         if matches!(condition, WaitFor::Download) {
             crate::enable_downloads(self.connection.connection(), None, deadline)?;
         }
-        let start = Instant::now();
         let mut now = "gone".to_owned();
         let mut element = None;
         let mut secret = true;
+        let mut seen_secret = false;
         loop {
             if deadline.is_expired() {
                 break;
@@ -60,7 +83,10 @@ impl MirrorEngine {
                     .then(|| WaitOutcome::Url(Some(model.url.clone()))),
                 WaitFor::Idle => tab_state
                     .event_log
-                    .idle(start, Duration::from_millis(500))
+                    .idle(
+                        Duration::from_millis(500),
+                        Duration::from_millis(u64::from(self.config.settle.network_cap_ms)),
+                    )
                     .then_some(WaitOutcome::Idle { held: true }),
                 WaitFor::Download => tab_state
                     .event_log
@@ -91,18 +117,22 @@ impl MirrorEngine {
                             secret_control(model, id) || state_frame_secret(tab_state, id)
                         });
                         if let Some(id) = id
-                            && is_secret
+                            && label != "gone"
                         {
                             let (page, token) = self.token(tab, id, deadline)?;
-                            held = super::password::matches_secret_value(
+                            let (live_secret, matches) = super::password::value_probe(
                                 self.connection.connection(),
                                 &page,
                                 &token,
                                 expected,
                                 deadline,
                             )?;
-                            label = format!("value {:?}", crate::mirror::password::HIDDEN_VALUE);
-                            secret = true;
+                            seen_secret |= is_secret || live_secret;
+                            secret = seen_secret;
+                            if secret {
+                                label = format!("value {HIDDEN_VALUE:?}");
+                                held = matches;
+                            }
                         } else if label != "gone" {
                             secret = false;
                         }
@@ -128,7 +158,7 @@ impl MirrorEngine {
             WaitFor::Idle => timed_out("the network to go quiet", deadline),
             WaitFor::Element { target, state } => {
                 let state = if secret && matches!(state, ElementState::Value(_)) {
-                    format!("value {:?}", crate::mirror::password::HIDDEN_VALUE)
+                    format!("value {HIDDEN_VALUE:?}")
                 } else {
                     state.describe()
                 };
@@ -185,7 +215,7 @@ fn state_frame_secret(tab: &super::live::Tab, id: NodeId) -> bool {
             .origin(id)
             .and_then(|dom| frame.dom.nodes.get(&dom))
             .is_some_and(|node| {
-                node.is_password()
+                node.is_secret()
                     || node
                         .attrs
                         .get("role")

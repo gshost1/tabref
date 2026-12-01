@@ -38,9 +38,10 @@ pub(in crate::engine) fn scroll_loop(
     site: ScrollSite<'_>,
     (delta, until, found, trusted): ((f64, f64), Option<&str>, bool, bool),
     deadline: Deadline,
-) -> Result<(ScrollOutcome, f64, LegacyScrollHead), AppError> {
+) -> Result<(ScrollOutcome, f64, LegacyScrollHead, bool), AppError> {
     let mut total = ScrollOutcome::default();
     let mut moved = 0.0;
+    let mut script_fallback = false;
     let mut head = LegacyScrollHead {
         found,
         ..LegacyScrollHead::default()
@@ -55,8 +56,9 @@ pub(in crate::engine) fn scroll_loop(
             super::wheel::wheel_step(connection, page, site, delta, deadline)
         } else {
             settle_step(connection, page, site, (delta, true), deadline)
+                .map(|(outcome, moved)| (outcome, moved, false))
         };
-        let (next, moved_px) = match step {
+        let (next, moved_px, fallback) = match step {
             Ok(next) => next,
             Err(error)
                 if deadline.is_expired()
@@ -69,6 +71,7 @@ pub(in crate::engine) fn scroll_loop(
             Err(error) => return Err(scroll_error(error, head.steps != 0)),
         };
         head.steps += 1;
+        script_fallback |= fallback;
         moved += moved_px;
         let stopped = !next.moved
             && next.at_end
@@ -97,7 +100,7 @@ pub(in crate::engine) fn scroll_loop(
             break;
         }
     }
-    Ok((total, moved, head))
+    Ok((total, moved, head, script_fallback))
 }
 
 pub(in crate::engine) fn visible_text(

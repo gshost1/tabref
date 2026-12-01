@@ -27,6 +27,7 @@ const OBSERVED_METHODS: &[&str] = &[
     "Page.javascriptDialogOpening",
     "Page.frameAttached",
     "Page.frameDetached",
+    "Target.targetCreated",
     "Browser.downloadWillBegin",
     "Browser.downloadProgress",
 ];
@@ -34,6 +35,7 @@ const OBSERVED_METHODS: &[&str] = &[
 pub struct MirrorConnection {
     connection: CdpConnection,
     tabs: BTreeMap<TabId, HeldTab>,
+    discovering: bool,
 }
 
 struct HeldTab {
@@ -48,6 +50,7 @@ impl MirrorConnection {
         Self {
             connection,
             tabs: BTreeMap::new(),
+            discovering: false,
         }
     }
 
@@ -55,8 +58,8 @@ impl MirrorConnection {
         &mut self.connection
     }
 
-    pub(super) fn observations(&mut self, tab: &TabId) -> Vec<CdpEvent> {
-        self.connection.take_observed_events(tab).0
+    pub(super) fn observations(&mut self, tab: &TabId) -> (Vec<CdpEvent>, u64) {
+        self.connection.take_observed_events(tab)
     }
 
     pub(super) fn is_closed(&self) -> bool {
@@ -76,6 +79,19 @@ impl MirrorConnection {
             OBSERVATION_CAP,
         );
         connection.observe_browser_events(tab);
+        if !self.discovering {
+            if let Err(error) = connection.call(
+                "Target.setDiscoverTargets",
+                json!({"discover": true}),
+                None,
+                deadline,
+            ) {
+                connection.remove_event_observer(tab);
+                detach(connection, &page, deadline);
+                return Err(error);
+            }
+            self.discovering = true;
+        }
         let observer = match Mirror::install(connection, &page, deadline) {
             Ok(observer) => observer,
             Err(error) => {

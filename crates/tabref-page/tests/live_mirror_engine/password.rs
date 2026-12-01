@@ -202,10 +202,11 @@ fn passwords_are_masked_before_leaving_the_page() {
     assert!(
         payloads(&mut tap, &observer)
             .iter()
-            .any(|payload| payload.contains("hunter2"))
+            .all(|payload| !payload.contains("hunter2"))
     );
     let shown = engine.look(tab, None, None, deadline()).unwrap().model;
-    assert!(values(&shown.body).iter().any(|value| value == "hunter2"));
+    protected(&shown);
+    assert_eq!(values(&shown.body), [mask, mask, mask]);
 
     eval(
         &mut command,
@@ -221,9 +222,12 @@ fn passwords_are_masked_before_leaving_the_page() {
         .unwrap();
     protected(&hidden.model);
     protected(&hidden.since);
-    assert!(
-        matches!(hidden.since, Some(tabref_core::contract::Since::Changes(set))
-        if set.overflow && set.records.is_empty())
+    let Some(tabref_core::contract::Since::Changes(set)) = hidden.since else {
+        panic!("expected changes since the already-masked model");
+    };
+    assert_eq!(
+        tabref_core::contract::apply(&shown, &set).unwrap(),
+        hidden.model
     );
     assert_eq!(values(&hidden.model.body), [mask, mask, mask]);
     engine.shutdown(deadline());

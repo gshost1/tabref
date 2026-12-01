@@ -12,7 +12,7 @@ pub(in crate::engine) fn dispatch(
     connection: &mut CdpConnection,
     (page, token): (&PageSession, &ElementToken),
     action: Action,
-    (report, trusted): (&mut LegacyReport, bool),
+    report: &mut LegacyReport,
     deadline: Deadline,
 ) -> Result<Option<LegacyReadback>, AppError> {
     match action {
@@ -28,7 +28,7 @@ pub(in crate::engine) fn dispatch(
                 .map(|result| Some(LegacyReadback::Append(result)))
         }
         Action::Select { option } => {
-            crate::act::select_option::select(connection, page, token, (&option, trusted), deadline)
+            crate::select_option(connection, page, token, &option, deadline)
                 .map(|result| Some(LegacyReadback::Select(result)))
         }
         Action::SetChecked(checked) => {

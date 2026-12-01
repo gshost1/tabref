@@ -292,13 +292,13 @@ fn set_control_candidates(refusal: &mut Refusal, controls: &[ControlDetails]) {
 }
 
 #[derive(Serialize)]
-pub(super) struct BlockDetails {
-    pub(super) id: NodeId,
-    pub(super) kind: BlockKind,
-    pub(super) label: String,
+pub(in crate::engine) struct BlockDetails {
+    pub(in crate::engine) id: NodeId,
+    pub(in crate::engine) kind: BlockKind,
+    pub(in crate::engine) label: String,
 }
 
-pub(super) fn set_block_candidates(refusal: &mut Refusal, blocks: &[BlockDetails]) {
+pub(in crate::engine) fn set_block_candidates(refusal: &mut Refusal, blocks: &[BlockDetails]) {
     refusal.candidates = blocks.iter().map(|block| block.id).collect();
     refusal.details["candidates"] = json!(blocks);
 }
