@@ -13,7 +13,7 @@
 **Popup-only parity was demonstrated in W1d for adopted sessions without a download directory.** The
 actual 0.2 CLI adapter, unlike the raw driver below, matches the ordered trace,
 attachment counts, and receipts for click and fill in both daemon modes.
-The actions are direct again because they can also navigate the opener; see section 4.
+W1e also preserves opener navigation parity; see section 4.
 
 Page HTML (loaded as one line):
 
@@ -533,7 +533,11 @@ Network.disable
 
 ## 4. Watched actions: duplicate navigation lookup
 
-**Engine ask:** expose a public option to suppress engine navigation event
+**Resolved by E1i (#213):** the 0.2 adapter sets `ActOptions.report_navigation_event: false`.
+The direct fixtures exercise same-document click navigation and popup click/fill
+in both daemon modes, including their ordered CDP calls and attachment counts.
+
+**Original engine ask:** expose a public option to suppress engine navigation event
 reporting *and the CDP read used only to build that event*. Preserve
 `LegacyReport.settle`, `page`, `new_tab`, and `late` (including the page
 read used for a followed late navigation). The 0.2 surface renders navigation
