@@ -86,6 +86,7 @@ pub(super) fn tabs(session: &mut Session) -> Result<Vec<TabInfo>, AppError> {
     Ok(tabs)
 }
 
+/// Uses the saved-order key written by `Session::tabs` in `session/mod.rs`.
 pub(super) fn ensure_saved_order(session: &mut Session, tab: &str) -> Result<usize, AppError> {
     let key = format!("tab-order-{}", session.endpoint().port());
     if let Some(saved) = session.store().read_state(&key)

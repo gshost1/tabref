@@ -8,11 +8,17 @@ fn see_resolves_controls_inside_cards() {
     let port = serve(&[
         (
             "/section",
-            r#"<section aria-label="Card B"><h3>Card B</h3><p>Order 7002</p><button>Pay</button></section>"#,
+            concat!(
+                r#"<section aria-label="Card A"><h3>Card A</h3><p>Order 7001</p><button>Pay</button></section>"#,
+                r#"<section aria-label="Card B"><h3>Card B</h3><p>Order 7002</p><button>Pay</button></section>"#,
+            ),
         ),
         (
             "/article",
-            "<article><h3>Card B</h3><p>Order 7002</p><button>Pay</button></article>",
+            concat!(
+                "<article><h3>Card A</h3><p>Order 7001</p><button>Pay</button></article>",
+                "<article><h3>Card B</h3><p>Order 7002</p><button>Pay</button></article>",
+            ),
         ),
     ]);
     let harness = harness("v03-card-resolution");
