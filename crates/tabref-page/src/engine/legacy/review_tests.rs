@@ -38,8 +38,7 @@ fn mouse_release_timeout_after_mouse_press_is_uncertain_not_a_refusal() {
     };
     let result = dispatch(
         engine.connection,
-        &target.page,
-        &target.token,
+        (&target.page, &target.token),
         Action::Click { count: 1 },
         &mut Default::default(),
         deadline(),

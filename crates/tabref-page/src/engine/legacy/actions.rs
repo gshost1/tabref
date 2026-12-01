@@ -170,8 +170,7 @@ impl LegacyEngine<'_> {
         } else if let Some(target) = &target {
             dispatch(
                 self.connection,
-                &target.page,
-                &target.token,
+                (&target.page, &target.token),
                 action,
                 &mut report,
                 deadline,

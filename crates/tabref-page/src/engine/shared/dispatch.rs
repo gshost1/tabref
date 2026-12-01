@@ -10,8 +10,7 @@ use crate::{
 
 pub(in crate::engine) fn dispatch(
     connection: &mut CdpConnection,
-    page: &PageSession,
-    token: &ElementToken,
+    (page, token): (&PageSession, &ElementToken),
     action: Action,
     report: &mut LegacyReport,
     deadline: Deadline,
