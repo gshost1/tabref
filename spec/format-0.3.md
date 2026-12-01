@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 19 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 20 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -126,6 +126,13 @@ Examples:
 - Counts agree in number everywhere: `1 item`, `1 row`, `1 line`, `1 match`, `1 more change`, `2 items`.
 - Modal blocks (Part B: dialogs; desktop: sheets, alerts, menus) print before the body, because they take input
   first: `<kind> "<label>":` then their items indented two spaces.
+- A text item whose text equals the name of the control right before or right after it in the same block does not
+  print (the token already carries it): `Status [e8 select Status …]` prints `[e8 select Status …]`, and
+  `[e35 radio Public reply] Public reply` prints `[e35 radio Public reply]`.
+- Short items share a line: consecutive controls and text items of at most 40 characters in one block print on one
+  line up to 110 printed characters (indent and escapes included), controls separated by one space and a text item
+  from its neighbours by ` · `: `Type · [e35 radio Public reply (checked)] [e36 radio Internal note]`. Headings,
+  longer text, code, lists, tables and nested blocks start their own line.
 
 ## A5. Footer, budgets and cut markers
 
@@ -192,7 +199,7 @@ ok click [e12 button Add to cart (disabled)]
 ### A7.1 Receipt (first line, always)
 
 `ok <verb> <target>[ <readback>]` where `<target>` is the control token as printed after the action
-(states included). The target's own `Value` and `States` records print no delta line, since the receipt
+(states included, `options:` left out: the receipt names the control and what it now holds, not its choices). The target's own `Value` and `States` records print no delta line, since the receipt
 already shows them. The receipt states what was sent and read back; what came of it is the first effect line, and
 history tools keep both as the digest (§A7.6).
 
