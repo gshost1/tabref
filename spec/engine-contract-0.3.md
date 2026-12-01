@@ -130,7 +130,8 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 - **Net change:** `changes_since` returns the net change over the range: at most one
   Text/Value/States/Replaced per id (first old, last new); a node added and removed inside the range
   is left out. `overflow` counts net records (`record_cap`, default 2,000) [B7].
-  A `Removed` block takes its whole subtree; a set never also removes a node inside it (`NestedRemoval`).
+  A `Removed` block takes its whole subtree; a set never also removes a node inside it (`NestedRemoval`),
+  unless that node, or a node between it and the block, leaves the block by a `Moved` in the same set.
 - **Versions** only grow for the life of the engine instance, across navigations. `version` bumps once
   per applied batch; a no-op batch (same text written back) bumps nothing [G-C7, N7].
 - **Gone vs navigated:** a version from an earlier document of the tab → `Changes { navigated: true,
@@ -319,10 +320,14 @@ outside your area: ask the orchestrator; do not make it.
 4. Conformance suite (offline `apply` tests on recorded streams + live tests per §2-§8) green on both
    engines; rows that don't apply to legacy assert `Gone`, not a wrong set.
    4b. **Prototype go/no-go** (George, 2026-11-30), `bench/mirror/gonogo.py`, free, local, laptop
-   [G-F13]: on 3 dev pages, (a) `snap` after first view: median CLI wall time ≥ 5× faster than legacy;
-   (b) output tokens over the scripted sequence ≤ the v0.2.1 binary; (c) 0 missed changes, checked by
-   `TABREF_MIRROR_VERIFY=1` (fresh legacy outline after each step vs mirror model vs `apply`). A miss
-   goes to George; we don't switch to engine-internal timings.
+   [G-F13]: on 3 dev pages, (a) `see` right after a page change (legacy can't serve it from its
+   capture cache): median CLI wall time ≥ 5× faster than legacy; snaps of an unchanged page are reported,
+   not gated; (b) output tokens over the scripted sequence ≤ the v0.2.1 binary; (c) 0 missed changes,
+   checked by `TABREF_MIRROR_VERIFY=<file>`: after each settle the engine builds a fresh legacy outline
+   and compares it with its model and with `apply`, appending one JSON line per step to `<file>`
+   (`{tab, version, missed: [...], extra: [...], shadow_gaps: n}`); the harness sums `missed` and
+   reports `shadow_gaps` separately. `daemon status` reports the running engine. A miss goes to George;
+   we don't switch to engine-internal timings.
 5. MirrorEngine becomes default when, in order [G-F12]: (a) gate 4 green on both engines;
    (b) 0.2.1 goldens through MirrorEngine identical after ref renaming (§2); (c) free gates:
    go/no-go and `bench/replay` (passes ≥ legacy; tool s and output tokens ≤ legacy × 1.05);

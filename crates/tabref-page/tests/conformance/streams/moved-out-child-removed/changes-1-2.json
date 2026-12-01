@@ -1,0 +1,54 @@
+{
+  "from": 1,
+  "to": 2,
+  "navigated": false,
+  "overflow": false,
+  "coverage": {
+    "unread_frames": 0,
+    "unchecked_blocks": 0
+  },
+  "churn": [],
+  "records": [
+    {
+      "moved": {
+        "id": 11,
+        "parent": 100,
+        "after": null
+      }
+    },
+    {
+      "removed": {
+        "id": 14,
+        "item": {
+          "text": {
+            "id": 14,
+            "text": "Drop"
+          }
+        }
+      }
+    },
+    {
+      "removed": {
+        "id": 10,
+        "item": {
+          "block": {
+            "id": 10,
+            "kind": "generic",
+            "items": [
+              {
+                "text": {
+                  "id": 13,
+                  "text": "Check-in"
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        }
+      }
+    }
+  ]
+}
