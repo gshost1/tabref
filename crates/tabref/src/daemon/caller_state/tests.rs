@@ -13,7 +13,7 @@ use tabref_page::Word;
 #[test]
 fn explicit_caller_takes_precedence_over_the_controlling_terminal() {
     let queried = std::cell::Cell::new(false);
-    for explicit in ["agent-1", ""] {
+    for explicit in ["agent-1", " agent-1 "] {
         assert_eq!(
             resolve_local_caller(Some(explicit.into()), || {
                 queried.set(true);
@@ -39,6 +39,20 @@ fn detached_processes_use_the_default_caller() {
         resolve_local_caller(None, || None),
         CallerId("default".into())
     );
+}
+
+#[test]
+fn empty_or_whitespace_overrides_fall_back_to_tty_or_default() {
+    for blank in ["", " \t\n", "\u{2003}"] {
+        assert_eq!(
+            resolve_local_caller(Some(blank.into()), || Some("/dev/pts/7".into())),
+            CallerId("tty=/dev/pts/7".into())
+        );
+        assert_eq!(
+            resolve_local_caller(Some(blank.into()), || None),
+            CallerId("default".into())
+        );
+    }
 }
 
 #[test]
@@ -200,7 +214,7 @@ fn caller_state_recovers_corrupt_or_oversize_files() {
 }
 
 #[test]
-fn legacy_map_is_discarded_and_hash_collisions_do_not_overwrite_state() {
+fn legacy_map_is_discarded() {
     let store = store("old-map");
     create_private_dir(&store.folder()).unwrap();
     let legacy = store.store.base_dir().join(OLD_STATE);
@@ -208,19 +222,54 @@ fn legacy_map_is_discarded_and_hash_collisions_do_not_overwrite_state() {
     let caller = CallerId::resolved(None);
     assert!(store.read(&caller).unwrap().notes.is_empty());
     assert!(!legacy.exists());
+}
+
+#[test]
+fn a_mismatched_caller_file_is_replaced_without_using_its_state() {
+    let store = store("collision");
+    create_private_dir(&store.folder()).unwrap();
+    let caller = CallerId::resolved(None);
     let path = store.path(&caller);
     let bytes = serde_json::to_vec(&CallerFile {
         caller: CallerId("other".into()),
-        state: CallerState::default(),
+        state: CallerState {
+            notes: vec!["other caller's note".into()],
+            ..CallerState::default()
+        },
     })
     .unwrap();
     fs::write(&path, &bytes).unwrap();
+    assert!(store.read(&caller).unwrap().notes.is_empty());
+    let repaired: CallerFile = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(repaired.caller, caller);
+    assert!(repaired.state.notes.is_empty());
+}
+
+#[test]
+fn an_oversized_cursor_drops_state_without_failing_the_commit() {
+    let store = store("large-cursor");
+    let caller = CallerId::resolved(None);
+    let cursor = Cursor {
+        version: 1,
+        shown: Shown {
+            ids: vec![NodeId(u64::MAX); (MAX_STATE_BYTES / 20) as usize + 1],
+            cuts: vec![],
+        },
+    };
+    assert!(serde_json::to_vec(&cursor).unwrap().len() as u64 > MAX_STATE_BYTES);
+    store
+        .apply_note(&caller, NoteStep::Pin("old".into()))
+        .unwrap()
+        .unwrap();
     assert!(
         store
-            .apply_note(&caller, NoteStep::Pin("new".into()))
-            .is_err()
+            .commit_after_success(&caller, "tab", None, cursor)
+            .unwrap()
     );
-    assert_eq!(fs::read(path).unwrap(), bytes);
+    let state = store.read_for_tab(&caller, "tab").unwrap();
+    assert!(state.cursors.is_empty());
+    assert!(state.notes.is_empty());
+    assert!(fs::metadata(store.path(&caller)).unwrap().len() <= MAX_STATE_BYTES);
 }
 
 #[test]

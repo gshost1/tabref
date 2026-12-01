@@ -23,8 +23,7 @@ impl CallerFile {
         match read_bounded(path, MAX_STATE_BYTES) {
             Ok(bytes) => match serde_json::from_slice::<Self>(&bytes) {
                 Ok(file) if file.caller == *caller => Ok((file.state, false)),
-                Ok(_) => Err(AppError::internal("0.3 caller id hash collision")),
-                Err(_) => Ok((CallerState::default(), true)),
+                _ => Ok((CallerState::default(), true)),
             },
             Err(error) if error.kind() == ErrorKind::InvalidData => {
                 Ok((CallerState::default(), true))
@@ -40,8 +39,9 @@ impl CallerFile {
             if bytes.len() as u64 <= MAX_STATE_BYTES {
                 return Ok(bytes);
             }
-            if !self.state.evict_tab() {
-                return Err(AppError::internal("0.3 caller state is too large"));
+            if !self.state.evict_tab() || self.state.cursors.is_empty() {
+                self.state = CallerState::default();
+                return Ok(serde_json::to_vec(&self)?);
             }
         }
     }

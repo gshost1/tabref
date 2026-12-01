@@ -39,6 +39,7 @@ fn resolve_local_caller(
 ) -> CallerId {
     CallerId::resolved(
         override_id
+            .filter(|id| !id.trim().is_empty())
             .map(limit_caller)
             .or_else(|| tty().map(|tty| format!("tty={tty}"))),
     )
