@@ -28,7 +28,7 @@ fn reply(code: RefusalCode, message: &str, hint: &str) -> (String, Value) {
     (text, json)
 }
 
-fn render(refusal: &Refusal, target_name: &str) -> (String, Value) {
+pub(super) fn render(refusal: &Refusal, target_name: &str) -> (String, Value) {
     with_context(target_name, 12, |context| {
         let display = display_refusal(refusal, context).unwrap();
         let reply = render_error(&display, &[], None, context.refs);

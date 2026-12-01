@@ -306,6 +306,10 @@ pub(crate) fn display_target_refusal(
                 _ => return None,
             }
         }
+        CdpNodeNotRendered => line(
+            "The target has no rendered box to act on",
+            Some("The element may be hidden or detached from layout; refresh the snapshot"),
+        ),
         DeadlineBeforeSend => line(
             "the time limit ran out before anything was sent",
             Some("raise --timeout"),

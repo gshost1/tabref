@@ -12,18 +12,11 @@ use crate::act::act_fixture::{deadline, proven, resolved, session, token};
 
 #[test]
 fn into_view_without_a_rendered_box_refuses_as_not_delivered() {
-    let transport = proven(proven(ScriptedTransport::new())).expect_error(
-        "DOM.scrollIntoViewIfNeeded",
-        -32000,
-        "Node does not have a layout object",
-    );
-    let transport = resolved(transport)
-        .expect(
-            "Runtime.callFunctionOn",
-            json!({"result":{"type":"object","subtype":"null"}}),
-        )
-        .expect("Runtime.releaseObject", json!({}));
+    let transport = unrendered_scroll(proven(ScriptedTransport::new()));
     let sent = transport.sent_log();
+    let mut direct = CdpConnection::new(unrendered_scroll(ScriptedTransport::new()).boxed());
+    let expected =
+        crate::scroll_into_view(&mut direct, &session(), &token(21), deadline()).unwrap_err();
     let mut connection = CdpConnection::new(transport.boxed());
     let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
     let tab = session().target_id;
@@ -48,7 +41,7 @@ fn into_view_without_a_rendered_box_refuses_as_not_delivered() {
     let legacy = error.legacy.unwrap();
     assert_eq!(legacy.code, ErrorCode::ActionFailed);
     assert_eq!(legacy.disposition, DeliverySemantics::not_delivered());
-    assert_eq!(legacy.message, "The target has no rendered box to act on");
+    assert_eq!(legacy.message, "DOM node 21 has no rendered box to act on");
     assert_eq!(
         legacy.platform_detail.as_deref(),
         Some("Node does not have a layout object")
@@ -59,6 +52,24 @@ fn into_view_without_a_rendered_box_refuses_as_not_delivered() {
     );
     assert_eq!(sent.lock().unwrap()[2]["params"]["backendNodeId"], 21);
     assert_eq!(connection.input_sends(), 1);
+    assert_eq!(
+        serde_json::to_vec(&legacy).unwrap(),
+        serde_json::to_vec(&expected).unwrap()
+    );
+}
+
+fn unrendered_scroll(transport: ScriptedTransport) -> ScriptedTransport {
+    let transport = proven(transport).expect_error(
+        "DOM.scrollIntoViewIfNeeded",
+        -32000,
+        "Node does not have a layout object",
+    );
+    resolved(transport)
+        .expect(
+            "Runtime.callFunctionOn",
+            json!({"result":{"type":"object","subtype":"null"}}),
+        )
+        .expect("Runtime.releaseObject", json!({}))
 }
 
 fn element_reply(transport: ScriptedTransport, value: Value) -> ScriptedTransport {

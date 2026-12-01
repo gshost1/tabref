@@ -57,16 +57,12 @@ impl LegacyEngine<'_> {
                         None,
                     ),
                 )),
-                Err(mut error) if error.kind() == Some(NOT_RENDERED) => {
-                    error.message = "The target has no rendered box to act on".into();
-                    if let Some(details) = error
-                        .details
-                        .as_mut()
-                        .and_then(serde_json::Value::as_object_mut)
-                    {
+                Err(error) if error.kind() == Some(NOT_RENDERED) => {
+                    let mut refusal = refusal(error);
+                    if let Some(details) = refusal.details.as_object_mut() {
                         details.remove("backend_node_id");
                     }
-                    Err(refusal(error))
+                    Err(refusal)
                 }
                 Err(error) => standalone_error(
                     id,
