@@ -1,6 +1,7 @@
 use serde_json::json;
 use tabref_core::AppError;
 
+use crate::commands::app_guard::refuse_in_app;
 use crate::commands::download_folder::{choose_cap, choose_folder, clear_folder};
 use crate::commands::open::{is_relative, normalize_url};
 use crate::commands::open_request::OpenRequest;
@@ -21,6 +22,8 @@ pub(super) fn run(
     url: &str,
     request: &OpenRequest,
 ) -> Result<Outcome, AppError> {
+    let deadline = session.deadline();
+    refuse_in_app(session, deadline)?;
     if let Some(dir) = &request.download_dir {
         choose_folder(session, dir)?;
     }
@@ -42,7 +45,6 @@ pub(super) fn run(
     } else {
         url
     };
-    let deadline = session.deadline();
     let (opened, look) = with_engine(session, |engine| {
         let opened = engine.open(&url, request.new_tab, deadline)?;
         let look = engine.look(&opened.tab, None, None, deadline)?;

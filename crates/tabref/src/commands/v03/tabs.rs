@@ -3,6 +3,7 @@ use tabref_cdp::activate_target;
 use tabref_core::contract::{TabInfo, redact_url};
 use tabref_core::{AppError, ErrorCode};
 
+use crate::commands::app_guard::refuse_close_in_app;
 use crate::commands::tabs::short_id;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
@@ -44,15 +45,18 @@ pub(super) fn close(
     hint: Option<&str>,
     list: bool,
 ) -> Result<Outcome, AppError> {
+    let deadline = session.deadline();
+    refuse_close_in_app(session, deadline)?;
     let tabs_before = tabs(session)?;
     let current = session.current_tab_unclaimed()?.map(|tab| tab.target_id);
     let tab = select(&tabs_before, hint.or(current.as_deref()).unwrap_or("0"))?
         .id
         .clone();
-    let left = with_engine(session, |engine| {
+    let mut left = with_engine(session, |engine| {
         engine.close(&tab)?;
         engine.tabs()
     })?;
+    left.retain(|entry| entry.id != tab);
     let current = if current.as_deref() == Some(&tab) {
         session.forget_tab();
         if let Some(tab) = left.first() {

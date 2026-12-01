@@ -5,6 +5,7 @@ use tabref_core::contract::{ActOptions, Action, ScrollTo, Target, Word, redact_u
 use tabref_core::{AppError, ErrorCode};
 
 use crate::cli::five::{note_step, see_step_command};
+use crate::commands::app_guard::refuse_in_app;
 use crate::commands::batch_step::BatchStep;
 use crate::commands::do_expand::expand;
 use crate::commands::do_step::split_value;
@@ -36,6 +37,13 @@ pub(super) fn run(
         return Err(AppError::invalid_args(
             "Pass a step or read steps from stdin",
         ));
+    }
+    if steps
+        .iter()
+        .any(|step| matches!(step.verb().as_str(), "open" | "goto"))
+    {
+        let deadline = session.deadline();
+        refuse_in_app(session, deadline)?;
     }
     let mut reports = Vec::with_capacity(steps.len());
     for (index, step) in steps.iter().enumerate() {

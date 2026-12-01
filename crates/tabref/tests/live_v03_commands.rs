@@ -102,7 +102,15 @@ fn see_do_open_and_tabs_in_both_connection_modes() {
             );
             let original = opened["data"]["view"]["tab"].as_str().unwrap();
             assert_eq!(run(&["tabs", original])["data"]["view"]["tab"], original);
-            assert_eq!(run(&["tabs", "--close", tab])["data"]["closed"], tab);
+            assert_eq!(run(&["tabs", tab])["data"]["view"]["tab"], tab);
+            let closed = run(&["tabs", "--close", tab, "--list"]);
+            assert_eq!(closed["data"]["closed"], tab);
+            let tabs = closed["data"]["tabs"].as_array().unwrap();
+            let expected = listed["data"]["tabs"].as_array().unwrap().len() - 1;
+            assert_eq!(closed["data"]["tabs_left"], expected);
+            assert_eq!(tabs.len(), expected);
+            assert!(tabs.iter().all(|item| item["id"] != tab));
+            assert_ne!(closed["data"]["current"], tab);
         }
     }
 }
