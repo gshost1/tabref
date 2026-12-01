@@ -8,6 +8,7 @@ mod events;
 mod id;
 mod model;
 mod queries;
+mod refusal_details;
 mod resolve;
 #[cfg(test)]
 mod review_tests;
@@ -194,7 +195,16 @@ impl Engine for LegacyEngine<'_> {
         opts: ActOptions,
         deadline: Deadline,
     ) -> Result<ActionOutcome, Refusal> {
-        self.perform(tab, target, action, opts, deadline)
+        let mut details = refusal_details::ActionDetails::new(&target, &action);
+        self.perform(tab, target, action, opts, deadline, &mut details.resolution)
+            .map_err(|mut refusal| {
+                refusal_details::set_intercepting_control(
+                    &mut refusal,
+                    details.resolution.token.as_ref(),
+                    self.tokens.get(tab),
+                );
+                details.enrich(refusal)
+            })
     }
 
     fn search(

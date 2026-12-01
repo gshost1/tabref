@@ -49,13 +49,13 @@ impl LegacyEngine<'_> {
                 };
                 let target = match target {
                     Target::Id(id) => self
-                        .resolve_id(tab, id, RefResolution::AllowHidden, deadline)
+                        .resolve_id(tab, id, RefResolution::AllowHidden, deadline, None)
                         .and_then(|token| {
                             let page = self.attach(&token.target_id, deadline)?;
                             Ok((page, token))
                         }),
                     Target::Locate(_) => self
-                        .resolve(tab, target, LocateIntent::Read, deadline)
+                        .resolve(tab, target, LocateIntent::Read, deadline, None)
                         .map(|target| (target.page, target.token)),
                     _ => return Err(target_kind()),
                 };

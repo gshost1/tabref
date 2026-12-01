@@ -2,7 +2,12 @@ use tabref_core::contract::{Deadline, NodeId, TabId, Target};
 use tabref_core::{AppError, ErrorCode};
 
 use super::super::shared::refusals::{target_kind, with_fresh_marker};
-use super::{LegacyEngine, id::element_id};
+use super::{
+    LegacyEngine,
+    id::element_id,
+    refusal_details::{ControlDetails, ResolutionDetails},
+};
+use crate::locate::locate_node::locate_with_candidates;
 use crate::{ElementToken, LocateIntent, PageSession, locate, snapshot_page_within_budget};
 
 pub(super) struct Resolved {
@@ -27,20 +32,17 @@ impl LegacyEngine<'_> {
         intent: LocateIntent,
         deadline: Deadline,
     ) -> Result<ElementToken, AppError> {
-        let resolution = if intent == LocateIntent::Read {
-            RefResolution::Read
-        } else {
-            RefResolution::WaitUntilShown
-        };
-        self.resolve_id(tab, id, resolution, deadline)
+        self.resolve_id(tab, id, resolution_for(intent), deadline, None)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn resolve_id(
         &mut self,
         tab: &TabId,
         id: NodeId,
         resolution: RefResolution,
         deadline: Deadline,
+        mut details: Option<&mut Option<ControlDetails>>,
     ) -> Result<ElementToken, AppError> {
         if !self
             .bound_refs
@@ -83,6 +85,9 @@ impl LegacyEngine<'_> {
                     .get(&id)
                     .map(|(role, name)| (role, name))
             });
+        if let (Some(details), Some((role, name))) = (details.as_deref_mut(), identity) {
+            *details = Some(ControlDetails::new(id, role, name.as_deref()));
+        }
         if let Some((role, name)) = identity {
             let mut live = crate::read_node_identity(self.connection, &page, &token, deadline)
                 .map_err(with_fresh_marker)?;
@@ -120,6 +125,9 @@ impl LegacyEngine<'_> {
                     ),
                 ));
             }
+            if let Some(details) = details {
+                *details = Some(ControlDetails::from_node(id, &live));
+            }
         } else {
             crate::act::remote_element::prove_document(self.connection, &page, &token, deadline)
                 .map_err(with_fresh_marker)?;
@@ -127,24 +135,46 @@ impl LegacyEngine<'_> {
         Ok(token)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn resolve(
         &mut self,
         tab: &TabId,
         target: Target,
         intent: LocateIntent,
         deadline: Deadline,
+        mut details: Option<&mut ResolutionDetails>,
     ) -> Result<Resolved, AppError> {
         let (id, token, subject, known) = match target {
-            Target::Id(id) => (
-                id,
-                self.element(tab, id, intent, deadline)?,
-                "{subject}".to_owned(),
-                self.known_tokens(tab),
-            ),
+            Target::Id(id) => {
+                let resolution = resolution_for(intent);
+                (
+                    id,
+                    self.resolve_id(
+                        tab,
+                        id,
+                        resolution,
+                        deadline,
+                        details.as_deref_mut().map(|details| &mut details.control),
+                    )?,
+                    "{subject}".to_owned(),
+                    self.known_tokens(tab),
+                )
+            }
             Target::Locate(locator) => {
                 let page = self.attach(tab, deadline)?;
                 let snapshot = snapshot_page_within_budget(self.connection, &page, deadline)?;
-                let found = locate(&snapshot.tree, &locator, intent)?;
+                let found = if let Some(details) = &mut details {
+                    let mut candidates = Vec::new();
+                    locate_with_candidates(&snapshot.tree, &locator, intent, Some(&mut candidates))
+                        .inspect_err(|_| {
+                            details.candidates = candidates
+                                .into_iter()
+                                .filter_map(ControlDetails::candidate)
+                                .collect();
+                        })?
+                } else {
+                    locate(&snapshot.tree, &locator, intent)?
+                };
                 let mut subject = found.name.map_or_else(
                     || found.role.clone(),
                     |name| format!("{} {}", found.role, quote_text(&name)),
@@ -156,20 +186,28 @@ impl LegacyEngine<'_> {
                         quote_text(scope)
                     ));
                 }
+                let id = element_id(&found.token, "control");
+                let token_text = details.as_ref().map(|_| found.token.to_string());
                 let known = snapshot
                     .preorder()
                     .into_iter()
-                    .filter_map(|(node, _)| node.identity.retained_object.clone())
+                    .filter_map(|(node, _)| {
+                        let token = node.identity.retained_object.as_ref()?;
+                        if Some(token) == token_text.as_ref()
+                            && let Some(details) = &mut details
+                        {
+                            details.control = Some(ControlDetails::from_node(id, node));
+                        }
+                        Some(token.clone())
+                    })
                     .collect();
-                (
-                    element_id(&found.token, "control"),
-                    found.token,
-                    subject,
-                    known,
-                )
+                (id, found.token, subject, known)
             }
             _ => return Err(target_kind()),
         };
+        if let Some(details) = details {
+            details.token = Some(token.clone());
+        }
         let page = self.attach(&token.target_id, deadline)?;
         self.acted_token = Some(token.clone());
         Ok(Resolved {
@@ -179,6 +217,14 @@ impl LegacyEngine<'_> {
             subject,
             known,
         })
+    }
+}
+
+fn resolution_for(intent: LocateIntent) -> RefResolution {
+    if intent == LocateIntent::Read {
+        RefResolution::Read
+    } else {
+        RefResolution::WaitUntilShown
     }
 }
 
