@@ -1,0 +1,2 @@
+ok fill [e3 textbox Password = "••••"]
+no visible page change

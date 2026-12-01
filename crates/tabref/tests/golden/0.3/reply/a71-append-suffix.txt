@@ -1,0 +1,2 @@
+ok append [e3 textbox Price = "USD 62"]
+no visible page change

@@ -1,0 +1,2 @@
+ok uncheck [e8 checkbox Terms]
+no visible page change

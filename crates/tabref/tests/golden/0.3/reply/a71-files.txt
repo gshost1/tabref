@@ -1,0 +1,2 @@
+ok upload [e4 button Choose file] = report.pdf, notes.txt
+no visible page change

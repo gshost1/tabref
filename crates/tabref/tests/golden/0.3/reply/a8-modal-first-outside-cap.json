@@ -1,0 +1,389 @@
+{
+  "command": "tabref do click e4",
+  "session": {
+    "tab": "tab-a",
+    "next": 300,
+    "refs": {
+      "tab-a": {
+        "1495254255": 4,
+        "2140193048": 9
+      }
+    },
+    "notes": [],
+    "cursor": {
+      "version": 1,
+      "shown": {
+        "ids": [
+          1495254255
+        ],
+        "cuts": []
+      }
+    }
+  },
+  "kind": "action",
+  "action": {
+    "click": {
+      "count": 1
+    }
+  },
+  "outcome": {
+    "target": 1495254255,
+    "delivery": {
+      "delivered": {
+        "verified": true
+      }
+    },
+    "settle": {
+      "ms": 12,
+      "end": "quiet",
+      "near_empty": false
+    },
+    "changes": {
+      "changes": {
+        "from": 1,
+        "to": 2,
+        "navigated": false,
+        "overflow": false,
+        "coverage": {
+          "unread_frames": 0,
+          "unchecked_blocks": 0
+        },
+        "churn": [],
+        "records": [
+          {
+            "title": {
+              "old": "Old 1",
+              "new": "New 1"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 2",
+              "new": "New 2"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 3",
+              "new": "New 3"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 4",
+              "new": "New 4"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 5",
+              "new": "New 5"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 6",
+              "new": "New 6"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 7",
+              "new": "New 7"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 8",
+              "new": "New 8"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 9",
+              "new": "New 9"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 10",
+              "new": "New 10"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 11",
+              "new": "New 11"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 12",
+              "new": "New 12"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 13",
+              "new": "New 13"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 14",
+              "new": "New 14"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 15",
+              "new": "New 15"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 16",
+              "new": "New 16"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 17",
+              "new": "New 17"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 18",
+              "new": "New 18"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 19",
+              "new": "New 19"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 20",
+              "new": "New 20"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 21",
+              "new": "New 21"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 22",
+              "new": "New 22"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 23",
+              "new": "New 23"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 24",
+              "new": "New 24"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 25",
+              "new": "New 25"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 26",
+              "new": "New 26"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 27",
+              "new": "New 27"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 28",
+              "new": "New 28"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 29",
+              "new": "New 29"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 30",
+              "new": "New 30"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 31",
+              "new": "New 31"
+            }
+          },
+          {
+            "title": {
+              "old": "Old 32",
+              "new": "New 32"
+            }
+          },
+          {
+            "added": {
+              "item": {
+                "block": {
+                  "id": 2428453628,
+                  "kind": "dialog",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 2140193048,
+                        "name": "Continue",
+                        "role": "button",
+                        "stable": {
+                          "key": "anchor-7f90c118",
+                          "ambiguous": false
+                        },
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "label": "Sign in",
+                  "key": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              "parent": 1926545838,
+              "after": null
+            }
+          }
+        ]
+      }
+    },
+    "events": [],
+    "readback": null,
+    "legacy": null
+  },
+  "look": {
+    "model": {
+      "tab": "tab-a",
+      "version": 2,
+      "url": "https://fixture.test/cart",
+      "title": "Cart",
+      "body": {
+        "id": 2316239926,
+        "kind": "generic",
+        "items": [
+          {
+            "control": {
+              "id": 1495254255,
+              "name": "Sign in",
+              "role": "button",
+              "stable": {
+                "key": "anchor-591fc4ef",
+                "ambiguous": false
+              },
+              "href": null,
+              "value": null,
+              "states": [],
+              "options": [],
+              "clickable": true,
+              "addressable": true
+            }
+          },
+          {
+            "text": {
+              "id": 1173937692,
+              "text": "Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+            }
+          }
+        ],
+        "label": null,
+        "key": null,
+        "stable": null,
+        "rows_below": null
+      },
+      "dialogs": {
+        "id": 1926545838,
+        "kind": "dialogs",
+        "items": [
+          {
+            "block": {
+              "id": 2428453628,
+              "kind": "dialog",
+              "items": [
+                {
+                  "control": {
+                    "id": 2140193048,
+                    "name": "Continue",
+                    "role": "button",
+                    "stable": {
+                      "key": "anchor-7f90c118",
+                      "ambiguous": false
+                    },
+                    "href": null,
+                    "value": null,
+                    "states": [],
+                    "options": [],
+                    "clickable": true,
+                    "addressable": true
+                  }
+                }
+              ],
+              "label": "Sign in",
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          }
+        ],
+        "label": null,
+        "key": null,
+        "stable": null,
+        "rows_below": null
+      },
+      "ref_order": [
+        {
+          "id": 1495254255,
+          "role": "button",
+          "name": "Sign in"
+        }
+      ],
+      "frames": {
+        "stats": {
+          "shown": 0,
+          "tiny": 0,
+          "cross_origin": 0,
+          "empty": 0,
+          "unread": 0
+        },
+        "skipped": []
+      },
+      "truncated": null
+    },
+    "since": null
+  },
+  "before": null,
+  "new_tab": null,
+  "downloads": {}
+}

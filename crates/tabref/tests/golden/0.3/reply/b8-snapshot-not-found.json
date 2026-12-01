@@ -1,0 +1,13 @@
+{
+  "kind": "error",
+  "command": "tabref click e5",
+  "session": {},
+  "error": {
+    "kind": "code",
+    "code": "snapshot_not_found",
+    "text": {
+      "message": "Snapshot 'missing' not found; try tabref find Save or tabref screenshot",
+      "hint": "Run 'tabref snap' and use a ref it prints; then tabref click e5, tabref tab 2, tabref read, or tabref close"
+    }
+  }
+}

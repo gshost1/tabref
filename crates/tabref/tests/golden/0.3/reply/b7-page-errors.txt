@@ -1,0 +1,7 @@
+ok click [e5 button Save]
+page error: TypeError: \[x\] is undefined (app.js:12)
+console error: Failed to load \[resource\]
+page error: Oops
+page error: four
+console error: five
+no visible page change

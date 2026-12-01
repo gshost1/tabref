@@ -3,6 +3,8 @@ mod action_effects;
 #[cfg(test)]
 mod action_tests;
 mod actions;
+#[cfg(test)]
+mod binding_tests;
 mod events;
 mod id;
 mod model;
@@ -28,15 +30,20 @@ use tabref_core::contract::{
 
 use crate::{CdpConnection, ElementToken, PageSession};
 
+pub use id::control_id;
 pub use model::outline_of;
 #[cfg(test)]
 pub(crate) use model::{assert_fixture_round_trip, assert_outline_round_trip};
+
+type BoundRefs = HashMap<NodeId, (ElementToken, String, Option<String>)>;
 
 pub struct LegacyEngine<'a> {
     connection: &'a mut CdpConnection,
     config: EngineConfig,
     version: u64,
     sessions: HashMap<TabId, PageSession>,
+    adopted_sessions: HashMap<TabId, PageSession>,
+    bound_refs: HashMap<TabId, BoundRefs>,
     tokens: HashMap<TabId, HashMap<NodeId, ElementToken>>,
     identities: HashMap<TabId, HashMap<NodeId, (String, Option<String>)>>,
     non_elements: HashMap<TabId, HashSet<NodeId>>,
@@ -59,6 +66,8 @@ impl<'a> LegacyEngine<'a> {
             config,
             version: 0,
             sessions: HashMap::new(),
+            adopted_sessions: HashMap::new(),
+            bound_refs: HashMap::new(),
             tokens: HashMap::new(),
             identities: HashMap::new(),
             non_elements: HashMap::new(),
@@ -79,14 +88,39 @@ impl<'a> LegacyEngine<'a> {
         self.launched_by_tabref = launched;
     }
 
+    /// Binds 0.2 snapshot refs, independently of the engine's own captures.
+    pub fn bind_snapshot(
+        &mut self,
+        tab: &TabId,
+        refs: Vec<(ElementToken, String, Option<String>)>,
+    ) {
+        self.bound_refs.insert(
+            tab.clone(),
+            refs.into_iter()
+                .map(|entry| (control_id(&entry.0), entry))
+                .collect(),
+        );
+    }
+
+    /// Uses the surface's already-attached session for this target.
+    pub fn adopt_session(&mut self, target: &str, page: PageSession) {
+        self.adopted_sessions.insert(target.to_owned(), page);
+    }
+
     fn known_tokens(&self, tab: &TabId) -> Vec<String> {
-        let mut known: Vec<_> = self
-            .identities
-            .get(tab)
-            .into_iter()
-            .flat_map(|items| items.keys())
-            .filter_map(|id| self.tokens.get(tab)?.get(id).map(ToString::to_string))
-            .collect();
+        let mut known: Vec<_> = if let Some(bound) = self.bound_refs.get(tab) {
+            bound
+                .values()
+                .map(|(token, _, _)| token.to_string())
+                .collect()
+        } else {
+            self.identities
+                .get(tab)
+                .into_iter()
+                .flat_map(|items| items.keys())
+                .filter_map(|id| self.tokens.get(tab)?.get(id).map(ToString::to_string))
+                .collect()
+        };
         known.sort_unstable();
         known.dedup();
         known
@@ -103,6 +137,9 @@ impl<'a> LegacyEngine<'a> {
     }
 
     fn attach(&mut self, target: &str, deadline: Deadline) -> Result<PageSession, AppError> {
+        if let Some(page) = self.adopted_sessions.get(target) {
+            return Ok(page.clone());
+        }
         if let Some(page) = self.sessions.get(target)
             && !self.connection.is_session_detached(&page.session_id)
         {
@@ -112,80 +149,6 @@ impl<'a> LegacyEngine<'a> {
         self.sessions.insert(target.to_owned(), page.clone());
         Ok(page)
     }
-
-    fn element(
-        &mut self,
-        tab: &TabId,
-        id: NodeId,
-        intent: crate::LocateIntent,
-        deadline: Deadline,
-    ) -> Result<ElementToken, AppError> {
-        if !self
-            .tokens
-            .get(tab)
-            .is_some_and(|tokens| tokens.contains_key(&id))
-            && !self
-                .non_elements
-                .get(tab)
-                .is_some_and(|ids| ids.contains(&id))
-        {
-            self.read_model(tab, None, None, deadline)?;
-        }
-        if self
-            .non_elements
-            .get(tab)
-            .is_some_and(|ids| ids.contains(&id))
-        {
-            return Err(refusals::target_kind());
-        }
-        let token = self
-            .tokens
-            .get(tab)
-            .and_then(|tokens| tokens.get(&id))
-            .cloned()
-            .ok_or_else(|| missing_node(id))?;
-        let page = self.attach(&token.target_id, deadline)?;
-        if let Some((role, name)) = self.identities.get(tab).and_then(|items| items.get(&id)) {
-            let mut live = crate::read_node_identity(self.connection, &page, &token, deadline)?;
-            if intent != crate::LocateIntent::Read
-                && (&live.role != role || live.identity_name() != name.as_deref())
-                && tabref_core::state::has_state(
-                    &live.presentation.states,
-                    tabref_core::state::HIDDEN,
-                )
-            {
-                if let Some(blocked) = crate::wait_actionable(
-                    self.connection,
-                    &page,
-                    &token,
-                    crate::ActionNeed::Shown,
-                    deadline,
-                )? {
-                    return Err(blocked.error("{subject}"));
-                }
-                live = crate::read_node_identity(self.connection, &page, &token, deadline)?;
-            }
-            if &live.role != role || live.identity_name() != name.as_deref() {
-                return Err(
-                    AppError::stale_ref_because("{ref} changed since its snapshot").with_details(
-                        serde_json::json!({
-                            "kind": "cdp_node_drift",
-                            "captured": {"role": role, "name": name},
-                            "live": {"role": live.role, "name": live.identity_name()},
-                        }),
-                    ),
-                );
-            }
-        } else {
-            crate::act::remote_element::prove_document(self.connection, &page, &token, deadline)?;
-        }
-        Ok(token)
-    }
-}
-
-fn missing_node(id: NodeId) -> AppError {
-    AppError::stale_ref_because("The node no longer exists in the page")
-        .with_details(serde_json::json!({"kind": "cdp_node_gone", "node_id": id}))
 }
 
 fn default_deadline() -> Result<Deadline, AppError> {
@@ -200,7 +163,10 @@ impl Engine for LegacyEngine<'_> {
         since: Option<u64>,
         deadline: Deadline,
     ) -> Result<Look, AppError> {
-        self.read_model(tab, root, since, deadline)
+        let root = root
+            .map(|id| self.element(tab, id, crate::LocateIntent::Read, deadline))
+            .transpose()?;
+        self.read_model(tab, root.as_ref(), since, deadline)
     }
 
     fn changes_since(&mut self, _tab: &TabId, _since: u64) -> Result<Since, AppError> {
@@ -304,6 +270,8 @@ impl Engine for LegacyEngine<'_> {
         self.identities.remove(tab);
         self.non_elements.remove(tab);
         self.sessions.remove(tab);
+        self.adopted_sessions.remove(tab);
+        self.bound_refs.remove(tab);
         self.events.remove(tab);
         if self.current.as_ref() == Some(tab) {
             self.current = None;

@@ -9,7 +9,7 @@ use tabref_page::{ElementToken, read_node_identity};
 use super::Session;
 use crate::commands::action_report::styled;
 use crate::view::node_line::node_line;
-use crate::view::v03::counter::{next_number, write_next_number};
+use crate::view::v03::counter;
 
 const FRESH_SHOWN: usize = 3;
 
@@ -170,10 +170,9 @@ impl Session {
         snapshot_id: &str,
         map: &mut RefMap,
     ) -> Result<usize, AppError> {
-        let mut next = next_number(self.store());
-        let given = allocate_stable_refs(tree, snapshot_id, map, &mut next);
-        write_next_number(self.store(), next)?;
-        Ok(given)
+        counter::allocate(self.store(), |next| {
+            allocate_stable_refs(tree, snapshot_id, map, next)
+        })
     }
 
     /// Records `snapshot_id` as the tab's latest snapshot, the one short
@@ -209,40 +208,49 @@ impl Session {
     /// ref's role and name, so one more step can use the fresh ref.
     fn with_fresh_candidate(
         &mut self,
-        mut error: AppError,
+        error: AppError,
         ref_id: &RefId,
         entry: &RefEntry,
     ) -> AppError {
         let Ok(captured) = self.capture() else {
             return error;
         };
-        let mut fresh = Vec::new();
-        same_identity(&captured.tree, entry, &mut fresh);
-        error.message = match fresh.as_slice() {
-            [] => format!(
-                "{}; the page no longer shows {} {}",
-                error.message,
-                entry.role,
-                entry.name.as_deref().map(quote).unwrap_or_default()
-            ),
-            [only] => format!("{}; fresh: {only} (retry with it)", error.message),
-            many => format!(
-                "{}; fresh candidates: {}",
-                error.message,
-                many.iter()
-                    .take(FRESH_SHOWN)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            ),
-        };
-        error.suggestion = None;
-        if let Some(details) = error.details.as_mut() {
-            details["fresh"] = json!(fresh);
-            details["stale_ref"] = json!(ref_id.to_string());
-        }
-        error
+        append_fresh_candidate(error, ref_id, entry, &captured.tree)
     }
+}
+
+pub(crate) fn append_fresh_candidate(
+    mut error: AppError,
+    ref_id: &RefId,
+    entry: &RefEntry,
+    tree: &AccessibilityNode,
+) -> AppError {
+    let mut fresh = Vec::new();
+    same_identity(tree, entry, &mut fresh);
+    error.message = match fresh.as_slice() {
+        [] => format!(
+            "{}; the page no longer shows {} {}",
+            error.message,
+            entry.role,
+            entry.name.as_deref().map(quote).unwrap_or_default()
+        ),
+        [only] => format!("{}; fresh: {only} (retry with it)", error.message),
+        many => format!(
+            "{}; fresh candidates: {}",
+            error.message,
+            many.iter()
+                .take(FRESH_SHOWN)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("; ")
+        ),
+    };
+    error.suggestion = None;
+    if let Some(details) = error.details.as_mut() {
+        details["fresh"] = json!(fresh);
+        details["stale_ref"] = json!(ref_id.to_string());
+    }
+    error
 }
 
 fn same_identity(node: &AccessibilityNode, entry: &RefEntry, found: &mut Vec<String>) {

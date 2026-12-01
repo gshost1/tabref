@@ -211,7 +211,16 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
   `Uncertain` with the settle and changes seen so far.
 - LegacyEngine retains the original `AppError` in `Refusal.legacy` for a refusal and in
   `LegacyReport.error` for an error after delivery. MirrorEngine leaves these fields `None`.
-  `{subject}` = the ref label, `{ref}` = the bare ref id; the surface replaces both in Refusal.legacy and LegacyReport.error messages for Target::Id.
+  `{subject}` = the ref label, `{ref}` = the ref as 0.2 prints it, e.g. `@s1:e4`.
+  The surface replaces these in `Refusal.legacy` and `LegacyReport.error` messages for `Target::Id`.
+  `{fresh}` marks where 0.2 appends its fresh-candidate text. The surface replaces it by running
+  0.2's `with_fresh_candidate` logic: no candidate gives `; the page no longer shows <role> "<name>"`
+  (using 0.2's name formatting), one gives `; fresh: <line> (retry with it)`, and several give
+  `; fresh candidates: a; b; c` (up to three shown). Whenever it appends text, it clears the
+  suggestion and adds `details.fresh` and `details.stale_ref` to existing details.
+  If capture fails, `{fresh}` becomes empty and the suggestion and details stay unchanged.
+  Substitute all placeholders in one pass (or substitute `{subject}` last), since the ref label
+  can contain literal `{fresh}` or `{ref}` from the page.
   Locator subjects use 0.2's quoted text form. Late follow failures are reported in `late`, not
   `error`, and do not change delivery verification.
   `new_tab` identifies a popup that attached; the surface persists the tab switch and owns
@@ -342,7 +351,11 @@ outside your area: ask the orchestrator; do not make it.
    checked by `TABREF_MIRROR_VERIFY=<file>`: after each settle the engine builds a fresh legacy outline
    and compares it with its model and with `apply`, appending one JSON line per step to `<file>`
    (`{tab, version, missed: [...], extra: [...], shadow_gaps: n}`); the harness sums `missed` and
-   reports `shadow_gaps` separately. `daemon status` reports the running engine. A miss goes to George;
+   reports `shadow_gaps` separately. `missed` lists every difference between the mirror model and the
+   fresh legacy outline in either direction (structure, text, states, href; a stale leftover is a
+   missed removal); `extra` is only the stale-leftover part of `missed`, never added to it. A line is
+   written after every settle that ends a `look`, `act` or `wait` on a mirror tab, and flushed before
+   the call returns. `daemon status` reports the running engine. A miss goes to George;
    we don't switch to engine-internal timings.
 5. MirrorEngine becomes default when, in order [G-F12]: (a) gate 4 green on both engines;
    (b) 0.2.1 goldens through MirrorEngine identical after ref renaming (§2); (c) free gates:

@@ -1,0 +1,4 @@
+ok click [e5 button Save]
+download report.pdf 1.2 MB saved: /tmp/report.pdf
+download report.pdf canceled (over 500 MB)
+no visible page change
