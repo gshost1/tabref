@@ -371,7 +371,8 @@ def mirror(path):
     engines = defaultdict(dict)
     for row in data["rows"]:
         for arm, details in row.get("arms", {}).items():
-            engines[arm].setdefault(details["engine"], []).append(row["page"])
+            label = details["engine"] + (f" in {details['format']}" if "format" in details else "")
+            engines[arm].setdefault(label, []).append(row["page"])
     arm_labels = []
     for arm, reported in engines.items():
         values = [engine if len(reported) == 1 else f"{engine} ({', '.join(pages)})"
@@ -380,12 +381,12 @@ def mirror(path):
     legacy_mode = json.dumps(data.get("legacy_vs_legacy", data.get("mirror_engine") == "legacy"))
     provenance = (
         f"legacy_vs_legacy: {legacy_mode}; mirror_engine: {data.get('mirror_engine') or '—'}; "
-        f"arm engines: {', '.join(arm_labels) or '—'}; baseline_source: {data.get('baseline_source') or '—'}"
+        f"arm engines and formats: {', '.join(arm_labels) or '—'}; baseline_source: {data.get('baseline_source') or '—'}"
     )
     lines = ["## Mirror go/no-go", "", provenance, f"Process spawn floor: {fmt(data['spawn_floor_ms'], 3)} ms", ""]
     header = [
-        "| Page | a_changed legacy / mirror ms | Ratio | a_unchanged legacy / mirror ms | Ratio | Tokens v0.2.1 | Tokens legacy | Tokens mirror | Misses | a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra (of missed) | Verify shadow gaps | Verify unchecked |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|---:|",
+        "| Page | a_changed legacy / mirror ms | Ratio | a_unchanged legacy / mirror ms | Ratio | Tokens v0.2.1 | Tokens legacy | Tokens mirror | Misses | a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra (of missed) | Verify shadow gaps | Verify unchecked | Nodes after open / timed page | Engine check |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for diagnostic in (False, True):
         rows = [row for row in data["rows"] if row["diagnostic"] == diagnostic]
@@ -423,7 +424,14 @@ def mirror(path):
             cells += [str(verify[key]) if verify is not None else "—"
                       for key in ("missed_total", "extra_total", "shadow_gaps_total")]
             cells.append(str(verify.get("unchecked_total", "—")) if verify is not None else "—")
+            nodes = row.get("nodes") or {}
+            cells.append(" / ".join(str(nodes[key]["nodes"]) if key in nodes else "—"
+                                    for key in ("after_open", "after_script")))
+            cells.append(row["verdict"].get("engine", "—"))
             lines.append("| " + " | ".join(cells) + " |")
+        problems = [problem for row in rows for problem in row.get("engine_check", ())]
+        if problems:
+            lines += ["", "Engine check failures:", *(f"- {problem}" for problem in problems)]
     return lines
 
 

@@ -26,7 +26,7 @@ import tempfile
 import threading
 import time
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -411,29 +411,33 @@ class Arm:
     script_lines: int = 0
     format: str = "0.3"
     nodes: dict | None = None
+    engine_problems: list = field(default_factory=list)
 
 
-def check_engine_ran(name, engine, verify_path, steps=(), *, measure_from=None, measured_looks=0):
-    """Stops the run when an arm's commands did not go through the engine the arm asked for.
+def engine_problems(name, engine, verify_path, steps=()):
+    """Why an arm's commands did not all go through the engine the arm asked for (empty when they did).
 
     MirrorEngine writes a verifier line after every settle that ends a look (contract §10.4b) and
     LegacyEngine never writes one, so the verifier file tells which engine served the commands even
     when `daemon status` reports the requested one.
     """
     if verify_path is None:
-        return
+        return []
     lines = verify_line_count(verify_path)
     if engine != "mirror":
-        if lines:
-            raise ValueError(f"{name}: requested {engine} but MirrorEngine wrote {lines} verifier lines")
-        return
-    for step in steps:
-        if step.look and step.before == step.after:
-            raise ValueError(f"{name}: {step.label} wrote no mirror verifier line; "
-                             "the command did not run through MirrorEngine")
-    if measure_from is not None and lines - measure_from < measured_looks:
-        raise ValueError(f"{name}: {measured_looks} timed looks wrote {lines - measure_from} mirror verifier lines; "
-                         "they did not all run through MirrorEngine")
+        return [f"{name}: requested {engine} but MirrorEngine wrote {lines} verifier lines"] if lines else []
+    return [f"{name}: {step.label} wrote no mirror verifier line; the command did not run through MirrorEngine"
+            for step in steps if step.look and step.before == step.after]
+
+
+def timed_arm_problems(name, timed, verified):
+    """The timed mirror arm runs without the verifier, so its scripted views must match the verified arm's."""
+    differing = [step for step in verified.views if timed.views.get(step) != verified.views[step]]
+    if not differing and timed.views.keys() == verified.views.keys():
+        return []
+    first = differing[0] if differing else "the step list"
+    return [f"{name}: scripted views differ from the verified mirror arm's (first at {first}); "
+            "the timed arm may not have run the same engine"]
 
 
 def page_nodes(binary, env, form):
@@ -467,7 +471,8 @@ def check_daemon(binary, env, requested, name, arm, *, baseline=False):
 
 
 @contextlib.contextmanager
-def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=False, count_nodes=False):
+def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=False, count_nodes=False,
+            verify=None):
     route, steps = PAGES[page]
     temp = root / f"{page.replace('/', '-')}-{name}"
     record = temp / "record" if records is not None else None
@@ -478,7 +483,8 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
 
     with HTTP.open(f"{origin}/__reset?seed={SEED}", timeout=5) as response:
         response.read()
-    with browser(binary, temp, engine, record, baseline, verify=not baseline) as env:
+    verify = not baseline if verify is None else verify
+    with browser(binary, temp, engine, record, baseline, verify=verify) as env:
         verify_path = Path(env["TABREF_MIRROR_VERIFY"]) if "TABREF_MIRROR_VERIFY" in env else None
         verify_steps = []
 
@@ -520,8 +526,9 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
                 raise ValueError(f"{page} {label}: expected {expect!r} in snap\n{snapshot}")
             view(label, snapshot, index)
         script_lines = verify_line_count(verify_path) if verify_path is not None else 0
-        check_engine_ran(f"{page} {name}", actual_engine, verify_path, verify_steps)
-        arm = Arm(views, tokens, actual_engine, pid, settle_tokens, tuple(verify_steps), script_lines, form, nodes)
+        problems = engine_problems(f"{page} {name}", actual_engine, verify_path, verify_steps)
+        arm = Arm(views, tokens, actual_engine, pid, settle_tokens, tuple(verify_steps), script_lines, form, nodes,
+                  problems)
         yield arm, env
         check_daemon(binary, env, engine, f"{page} {name}", arm, baseline=baseline)
 
@@ -536,9 +543,6 @@ def runtime_directory(root):
     if len(os.fsencode(runtime)) > 64:
         raise ValueError(f"daemon runtime directory exceeds 64 bytes: {runtime}; set a shorter TMPDIR")
     runtime.mkdir(mode=0o700)
-
-
-MEASURED_LOOKS = 2 * (WARMUPS + SAMPLES)
 
 
 def measure_views(binary, legacy_env, mirror_env):
@@ -575,7 +579,7 @@ def nodes_line(nodes):
     return f"{nodes['nodes']} nodes, {nodes['elements']} elements, {nodes['frames']} same-origin frames"
 
 
-def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_misses=()):
+def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_misses=(), timed=None):
     diagnostic = page == "ticker"
     misses = view_misses(legacy.views, mirror.views)
     misses.extend(timed_misses)
@@ -590,9 +594,11 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_mis
         "arms": {
             "legacy": arm_report(legacy),
             "legacy_repeat" if smoke else "mirror": arm_report(mirror),
+            **({"mirror_timed": arm_report(timed)} if timed else {}),
             **({"v0.2.1": arm_report(baseline)} if baseline else {}),
         },
         "nodes": legacy.nodes,
+        "engine_check": [problem for arm in (legacy, mirror, timed) if arm for problem in arm.engine_problems],
         "a_changed": changed, "a_unchanged": timings.get("a_unchanged"),
         "tokens_v0_2_1": None if baseline is None else baseline.tokens,
         "tokens_legacy": legacy.tokens, "tokens_mirror": None if smoke else mirror.tokens,
@@ -609,6 +615,7 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_mis
             ),
             "c1": "fail" if misses else "pass",
             "c2": c2,
+            "engine": "fail" if any(arm.engine_problems for arm in (legacy, mirror, timed) if arm) else "pass",
         },
     }
 
@@ -667,21 +674,24 @@ def main():
                     repeat, _ = arm("legacy-repeat", "legacy")
                     result = row(page, legacy, repeat, None, None, True)
                 else:
-                    mirror, mirror_env = arm("mirror", args.mirror_engine)
-                    timings, timed_misses = measure_views(binary, legacy_env, mirror_env) if measure else (None, ())
-                    for name, ran, env in (("legacy", legacy, legacy_env), ("mirror", mirror, mirror_env)):
-                        check_engine_ran(
-                            f"{page} {name}", ran.engine, Path(env["TABREF_MIRROR_VERIFY"]),
-                            measure_from=ran.script_lines if measure else None,
-                            measured_looks=MEASURED_LOOKS if measure else 0,
+                    # The verified mirror arm gives views, tokens and (c); the verifier rebuilds a legacy outline
+                    # after every look, so it is closed before timing and a mirror arm without it is timed.
+                    with run_arm(binary, root, origin, page, "mirror", args.mirror_engine,
+                                 records=records) as (mirror, mirror_env):
+                        verifier = read_mirror_verify(
+                            Path(mirror_env["TABREF_MIRROR_VERIFY"]), engine=mirror.engine, steps=mirror.verify_steps,
                         )
-                    verifier = read_mirror_verify(
-                        Path(mirror_env["TABREF_MIRROR_VERIFY"]), engine=mirror.engine, steps=mirror.verify_steps,
-                        measure_from=mirror.script_lines if measure else None,
-                    )
+                    timed = timings = None
+                    timed_misses = ()
                     if measure:
+                        timed, timed_env = arm("mirror-timed", args.mirror_engine, verify=False)
+                        timed.engine_problems += timed_arm_problems(f"{page} mirror-timed", timed, mirror)
+                        timings, timed_misses = measure_views(binary, legacy_env, timed_env)
+                        legacy.engine_problems += engine_problems(
+                            f"{page} legacy (timed)", legacy.engine, Path(legacy_env["TABREF_MIRROR_VERIFY"]),
+                        )
                         check_daemon(binary, legacy_env, "legacy", f"{page} legacy", legacy)
-                        check_daemon(binary, mirror_env, args.mirror_engine, f"{page} mirror", mirror)
+                        check_daemon(binary, timed_env, args.mirror_engine, f"{page} mirror-timed", timed)
                     if timings:
                         median = timings["a_changed"]["legacy"]["median_ms"]
                         target = median / 5
@@ -690,9 +700,11 @@ def main():
                               f"5x requires <= {target:.3f} ms ({note} spawn floor)", flush=True)
                     with run_arm(baseline, root, origin, page, "v0.2.1", "legacy", baseline=True) as (old, _):
                         pass
-                    result = row(page, legacy, mirror, old, verifier, False, timings, timed_misses)
+                    result = row(page, legacy, mirror, old, verifier, False, timings, timed_misses, timed)
             rows.append(result)
             print(f"{page}: arms {arms_line(result)}", flush=True)
+            for problem in result["engine_check"]:
+                print(f"ENGINE CHECK FAILED {problem}", flush=True)
             for miss in result["misses"]:
                 print(f"{page} {miss['step']}\n" + "\n".join(miss["diff"]), flush=True)
             suffix = " (two legacy runs)" if args.smoke else ""
@@ -713,6 +725,9 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {out}")
+    if any(r["engine_check"] for r in rows):
+        print("Engine check failed: an arm did not run the engine it asked for (see engine_check)", file=sys.stderr)
+        return 1
     return int(args.smoke and any(r["misses"] for r in rows))
 
 

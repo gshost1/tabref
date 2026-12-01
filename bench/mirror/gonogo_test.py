@@ -44,11 +44,13 @@ class GoNoGoTest(unittest.TestCase):
         baseline = gonogo.Arm({}, 10)
         timings = {"a_changed": {"ratio": 5}, "a_unchanged": {"ratio": 1}}
         result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings)
-        self.assertEqual(result["verdict"], {"a_changed": "pass", "b": "pass", "c1": "pass", "c2": "not measured"})
+        self.assertEqual(result["verdict"], {"a_changed": "pass", "b": "pass", "c1": "pass", "c2": "not measured",
+                                             "engine": "pass"})
         timings["a_changed"]["ratio"] = 4.99
         mirror.tokens = 10.25
         result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings)
-        self.assertEqual(result["verdict"], {"a_changed": "fail", "b": "fail", "c1": "pass", "c2": "not measured"})
+        self.assertEqual(result["verdict"], {"a_changed": "fail", "b": "fail", "c1": "pass", "c2": "not measured",
+                                             "engine": "pass"})
 
     def test_sample_stats(self):
         samples = list(range(1, 16))
@@ -58,6 +60,7 @@ class GoNoGoTest(unittest.TestCase):
         mutations = {"legacy": 0, "mirror": 0}
 
         def command(_binary, args, arm):
+            self.assertEqual(tuple(args[:2]), gonogo.FORMAT_ARGS["0.3"], args)
             args = verb_args(args)
             if args[0] == "js":
                 mutations[arm] += 1
@@ -283,7 +286,7 @@ class GoNoGoTest(unittest.TestCase):
                     "tab": "t1", "version": 1, "change": "stale",
                 })
 
-    def test_a_mirror_look_without_a_verifier_line_stops_the_arm(self):
+    def test_a_mirror_look_without_a_verifier_line_is_an_engine_problem(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "verify.jsonl"
             env = {"TABREF_MIRROR_VERIFY": str(path)}
@@ -301,10 +304,13 @@ class GoNoGoTest(unittest.TestCase):
                 patch.object(gonogo, "browser", return_value=nullcontext(env)),
                 patch.object(gonogo, "daemon_status", return_value=("mirror", 9)),
                 patch.object(gonogo, "command", side_effect=command),
-                self.assertRaisesRegex(ValueError, "ops/shipments mirror: initial snap wrote no mirror verifier line"),
-                gonogo.run_arm("bin", Path(directory), "http://127.0.0.1", "ops/shipments", "mirror", "mirror"),
+                gonogo.run_arm("bin", Path(directory), "http://127.0.0.1", "ops/shipments", "mirror", "mirror")
+                as (arm, _),
             ):
-                pass
+                self.assertEqual([problem.split(" wrote")[0] for problem in arm.engine_problems], [
+                    "ops/shipments mirror: initial snap",
+                    """ops/shipments mirror: 1: do 'click "Submit"' view""",
+                ])
 
     def test_daemon_status_requires_requested_engine_and_running_daemon(self):
         with patch.object(gonogo, "command", return_value=('{"data":{"running":true,"pid":9}}', "", 1, 0)):
@@ -334,7 +340,7 @@ class GoNoGoTest(unittest.TestCase):
 
             def record(binary, args, env=None, check=True):
                 calls.append(list(args))
-                return "140 shipments Page 2 0 shipments", "", 1, 0
+                return "140 shipments Page 2 0 shipments gonogo-nodes 3 2 0", "", 1, 0
 
             with (
                 tempfile.TemporaryDirectory() as directory,
@@ -345,8 +351,9 @@ class GoNoGoTest(unittest.TestCase):
             ):
                 name = "v0.2.1" if baseline else "legacy"
                 with gonogo.run_arm("bin", Path(directory), "http://o", "ops/shipments", name, "legacy",
-                                    baseline=baseline) as (arm, _):
+                                    baseline=baseline, count_nodes=True) as (arm, _):
                     self.assertEqual(arm.format, "0.2" if baseline else "0.3")
+                    self.assertEqual(arm.nodes, {"after_open": {"nodes": 3, "elements": 2, "frames": 0}})
             self.assertTrue(calls)
             for args in calls:
                 self.assertEqual(args[:len(prefix)], prefix, args)
@@ -378,23 +385,43 @@ class GoNoGoTest(unittest.TestCase):
             ):
                 gonogo.page_nodes("bin", {}, "0.3")
 
-    def test_engine_check_stops_an_arm_that_fell_back(self):
+    def test_engine_problems_name_an_arm_that_fell_back(self):
         look = gonogo.VerifyStep("initial snap", 0, 1, True, True)
         silent_look = gonogo.VerifyStep("1: view", 1, 1, True, True)
         silent_js = gonogo.VerifyStep("1: js", 1, 1, False, False)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "verify.jsonl"
-            gonogo.check_engine_ran("p legacy", "legacy", path)
-            gonogo.check_engine_ran("p any", "mirror", None, (silent_look,))
-            with self.assertRaisesRegex(ValueError, "p mirror: 1: view wrote no mirror verifier line"):
-                gonogo.check_engine_ran("p mirror", "mirror", path, (look, silent_look))
+            self.assertEqual(gonogo.engine_problems("p legacy", "legacy", path), [])
+            self.assertEqual(gonogo.engine_problems("p any", "mirror", None, (silent_look,)), [])
+            self.assertEqual(gonogo.engine_problems("p mirror", "mirror", path, (look, silent_look)), [
+                "p mirror: 1: view wrote no mirror verifier line; the command did not run through MirrorEngine",
+            ])
             path.write_text("{}\n" * 40)
-            with self.assertRaisesRegex(ValueError, "p legacy: requested legacy but MirrorEngine wrote 40"):
-                gonogo.check_engine_ran("p legacy", "legacy", path)
-            gonogo.check_engine_ran("p mirror", "mirror", path, (look, silent_js))
-            gonogo.check_engine_ran("p mirror", "mirror", path, (look,), measure_from=4, measured_looks=36)
-            with self.assertRaisesRegex(ValueError, "36 timed looks wrote 35 mirror verifier lines"):
-                gonogo.check_engine_ran("p mirror", "mirror", path, (look,), measure_from=5, measured_looks=36)
+            self.assertEqual(gonogo.engine_problems("p legacy", "legacy", path),
+                             ["p legacy: requested legacy but MirrorEngine wrote 40 verifier lines"])
+            self.assertEqual(gonogo.engine_problems("p mirror", "mirror", path, (look, silent_js)), [])
+
+    def test_timed_arm_views_must_match_the_verified_arm(self):
+        verified = gonogo.Arm({"open": "a", "1: view": "b"}, 1, "mirror")
+        self.assertEqual(gonogo.timed_arm_problems("t", gonogo.Arm(dict(verified.views), 1, "mirror"), verified), [])
+        for views, first in (({"open": "a", "1: view": "legacy"}, "1: view"), ({"open": "a"}, "1: view"),
+                             ({"open": "a", "1: view": "b", "2": "c"}, "the step list")):
+            problems = gonogo.timed_arm_problems("t", gonogo.Arm(views, 1, "mirror"), verified)
+            self.assertEqual(len(problems), 1)
+            self.assertIn(f"(first at {first})", problems[0])
+
+    def test_engine_problems_fail_the_row_and_keep_its_data(self):
+        legacy = gonogo.Arm({}, 1, "legacy", engine_problems=["p legacy: requested legacy but MirrorEngine wrote 2"])
+        mirror = gonogo.Arm({}, 1, "mirror")
+        result = gonogo.row("cms", legacy, mirror, mirror, None, False)
+        self.assertEqual(result["verdict"]["engine"], "fail")
+        self.assertEqual(result["engine_check"], legacy.engine_problems)
+        self.assertEqual(result["tokens_legacy"], 1)
+        timed = gonogo.Arm({}, 1, "mirror", engine_problems=["t"])
+        result = gonogo.row("cms", mirror, mirror, mirror, None, False, timed=timed)
+        self.assertEqual((result["verdict"]["engine"], result["engine_check"]), ("fail", ["t"]))
+        self.assertEqual(result["arms"]["mirror_timed"], {"engine": "mirror", "format": "0.3"})
+        self.assertEqual(gonogo.row("cms", mirror, mirror, mirror, None, False)["verdict"]["engine"], "pass")
 
 
 if __name__ == "__main__":
