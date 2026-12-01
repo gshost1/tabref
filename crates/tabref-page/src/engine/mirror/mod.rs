@@ -3,6 +3,7 @@ mod block_kind;
 mod connection;
 mod diff;
 mod dom_control;
+mod events;
 mod history;
 mod live;
 mod methods;

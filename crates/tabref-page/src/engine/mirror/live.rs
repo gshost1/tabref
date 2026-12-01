@@ -31,6 +31,7 @@ pub(super) struct Tab {
     pub(super) refresh: Option<(String, super::processing::Refresh)>,
     pub(super) publish_pending: Option<u32>,
     pub(super) visibility_unchecked: u32,
+    pub(super) event_log: super::events::EventLog,
     pub(super) seed_failures: HashMap<String, (FrameWorld, u8)>,
 }
 
@@ -81,6 +82,7 @@ impl MirrorEngine {
             refresh: None,
             publish_pending: None,
             visibility_unchecked: 0,
+            event_log: Default::default(),
             seed_failures: HashMap::new(),
         });
         Ok(())
@@ -93,6 +95,7 @@ impl MirrorEngine {
                 self.tabs.remove(&tab);
                 self.ids.forget_tab(&tab);
             } else {
+                self.collect_observations(&tab);
                 let _ = self.process(&tab, incoming.remove(&tab).unwrap_or_default(), deadline);
             }
         }
@@ -104,6 +107,8 @@ impl MirrorEngine {
 
     pub(super) fn sync(&mut self, tab: &TabId, deadline: Deadline) -> Result<(), AppError> {
         self.hold(tab, deadline)?;
+        self.collect_observations(tab);
+        self.connection.pump_tab(tab, deadline)?;
         let state = self
             .tabs
             .get_mut(tab)
@@ -111,7 +116,6 @@ impl MirrorEngine {
         let events = self
             .connection
             .with_tab(tab, |conn, _, mirror, pending| {
-                pending.extend(mirror.pump(conn, deadline)?);
                 let frames: Vec<_> = mirror
                     .frames()
                     .map(|world| world.frame_id.clone())
@@ -134,7 +138,17 @@ impl MirrorEngine {
         if state.visibility_unchecked != 0 {
             state.mark_dirty(state.visibility_unchecked);
         }
-        self.process(tab, events, deadline)
+        let result = self.process(tab, events, deadline);
+        self.collect_observations(tab);
+        result
+    }
+
+    pub(super) fn collect_observations(&mut self, tab: &TabId) {
+        if let Some(state) = self.tabs.get_mut(tab) {
+            for event in self.connection.observations(tab) {
+                state.event_log.absorb(event, &self.config);
+            }
+        }
     }
 
     pub(super) fn model_look(

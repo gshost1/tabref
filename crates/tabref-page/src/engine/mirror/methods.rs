@@ -130,6 +130,7 @@ impl Engine for MirrorEngine {
             .get(tab)
             .and_then(|state| state.history.current())
             .map(|model| model.version);
+        let cursor = self.tabs[tab].event_log.cursor();
         let direct = match target {
             Target::Id(id) => Some(id),
             _ => None,
@@ -186,9 +187,15 @@ impl Engine for MirrorEngine {
                 }
             }
         }
-        let synced = self
-            .sync_and_verify(tab, before.as_ref(), deadline)
-            .and_then(|()| self.recording.events(&result.events));
+        let synced = self.sync_and_verify(tab, before.as_ref(), deadline);
+        if let Some(state) = self.tabs.get_mut(tab) {
+            for event in std::mem::take(&mut result.events) {
+                state.event_log.push(event, &self.config);
+            }
+            state.event_log.publish_responses(&self.config);
+            result.events = state.event_log.since(cursor).events;
+        }
+        let synced = synced.and_then(|()| self.recording.events(&result.events));
         if let Err(error) = synced {
             result.delivery = uncertain(&error);
         }
@@ -332,7 +339,17 @@ impl Engine for MirrorEngine {
     }
 
     fn events_since(&mut self, tab: &TabId, cursor: EventCursor) -> Result<EventSlice, AppError> {
-        let events = self.legacy().events_since(tab, cursor)?;
+        let deadline = Deadline::after(2_000)?;
+        self.hold(tab, deadline)?;
+        self.collect_observations(tab);
+        self.connection.connection().poll_pending(deadline)?;
+        self.collect_observations(tab);
+        let state = self
+            .tabs
+            .get_mut(tab)
+            .ok_or_else(|| AppError::stale_ref(tab))?;
+        state.event_log.publish_responses(&self.config);
+        let events = state.event_log.since(cursor);
         self.recording.events(&events.events)?;
         Ok(events)
     }

@@ -11,6 +11,7 @@ use super::connection_io::session_detached;
 use super::dialog_answers::DialogAnswers;
 use super::dialog_choice::DialogChoice;
 use super::event_buffer::EventBuffer;
+use super::observation::Observations;
 use super::reply_stash::ReplyStash;
 use super::session_ledger::SessionLedger;
 use super::waiter::Waiter;
@@ -31,6 +32,7 @@ pub struct CdpConnection {
     pub(super) next_id: u64,
     input_sends: u64,
     pub(super) events: EventBuffer,
+    pub(super) observations: Option<Box<Observations>>,
     pub(super) bindings: Option<Box<BindingQueue>>,
     pub(super) ledger: SessionLedger,
     pub(super) replies: ReplyStash,
@@ -48,6 +50,7 @@ impl CdpConnection {
             next_id: 1,
             input_sends: 0,
             events: EventBuffer::default(),
+            observations: None,
             bindings: None,
             ledger: SessionLedger::default(),
             replies: ReplyStash::default(),

@@ -1,11 +1,21 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use serde_json::json;
-use tabref_cdp::{CdpConnection, PageSession, attach_to_target};
+use tabref_cdp::{CdpConnection, CdpEvent, PageSession, attach_to_target};
 use tabref_core::contract::TabId;
 use tabref_core::{AppError, Deadline};
 
 use crate::mirror::{Mirror, MirrorEvent};
+
+const OBSERVATION_CAP: usize = 8_192;
+const OBSERVED_METHODS: &[&str] = &[
+    "Runtime.consoleAPICalled",
+    "Runtime.exceptionThrown",
+    "Network.requestWillBeSent",
+    "Network.responseReceived",
+    "Network.loadingFinished",
+    "Network.loadingFailed",
+];
 
 pub struct MirrorConnection {
     connection: CdpConnection,
@@ -31,6 +41,10 @@ impl MirrorConnection {
         &mut self.connection
     }
 
+    pub(super) fn observations(&mut self, tab: &TabId) -> Vec<CdpEvent> {
+        self.connection.take_observed_events(tab).0
+    }
+
     pub(super) fn is_closed(&self) -> bool {
         self.connection.is_closed()
     }
@@ -41,9 +55,16 @@ impl MirrorConnection {
         }
         let connection = &mut self.connection;
         let page = attach_to_target(connection, tab, deadline)?;
+        connection.observe_events(
+            tab,
+            HashSet::from([page.session_id.clone()]),
+            OBSERVED_METHODS,
+            OBSERVATION_CAP,
+        );
         let observer = match Mirror::install(connection, &page, deadline) {
             Ok(observer) => observer,
             Err(error) => {
+                connection.remove_event_observer(tab);
                 detach(connection, &page, Deadline::after(250).unwrap_or(deadline));
                 return Err(error);
             }
@@ -78,6 +99,15 @@ impl MirrorConnection {
             .map(|frame| frame.session_id.as_str())
             .chain([held.page.session_id.as_str()])
             .collect();
+        connection.observe_events(
+            tab,
+            sessions
+                .iter()
+                .map(|session| (*session).to_owned())
+                .collect(),
+            OBSERVED_METHODS,
+            OBSERVATION_CAP,
+        );
         held.network_sessions
             .retain(|session| sessions.contains(session.as_str()));
         for session in sessions {
@@ -136,6 +166,7 @@ impl MirrorConnection {
     pub fn release(&mut self, tab: &TabId, deadline: Deadline) {
         if let Some(held) = self.tabs.remove(tab) {
             let connection = &mut self.connection;
+            connection.remove_event_observer(tab);
             let _ = held.observer.uninstall(connection, deadline);
             detach(connection, &held.page, deadline);
         }
