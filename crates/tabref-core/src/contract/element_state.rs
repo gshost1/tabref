@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::redact::HIDDEN_VALUE;
+
 /// A state of one element that `wait --ref` and `expect T is S` wait for:
 /// enabled (shown and not disabled), shown, no longer shown (`hidden` and
 /// `gone` alike, removed or not), or holding a value (the field value of an
@@ -41,14 +43,16 @@ impl ElementState {
         matches!(self, Self::Hidden | Self::Gone)
     }
 
-    /// How a result names the state: `enabled`, `value "62.00"`.
+    /// How a result names the state: `enabled`, or `value "••••••••"` for
+    /// any value, which is never echoed, since the field may hold a
+    /// password and the wait may fail before tabref reads the field.
     pub fn describe(&self) -> String {
         match self {
             Self::Enabled => "enabled".to_owned(),
             Self::Visible => "visible".to_owned(),
             Self::Hidden => "hidden".to_owned(),
             Self::Gone => "gone".to_owned(),
-            Self::Value(value) => format!("value {value:?}"),
+            Self::Value(_) => format!("value {HIDDEN_VALUE:?}"),
         }
     }
 

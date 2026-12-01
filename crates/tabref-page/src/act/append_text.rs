@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use serde_json::{Value, json};
 use tabref_core::{AppError, Deadline, DeliverySemantics, ErrorCode};
 
@@ -6,9 +8,11 @@ use super::element_call::ElementCall;
 use super::element_errors::not_editable;
 use super::key_press::press_key;
 use super::remote_element::{call_function, with_element};
+use crate::secret_value::{reported_secret, shown_value, with_secret_facts};
 use crate::{CdpConnection, ElementToken, PageSession};
 
 const PREPARE_APPEND: &str = r"function() {
+  const facts = __SECRET_FACTS__;
   const TEXT_TYPES = ['text', 'search', 'url', 'tel', 'email', 'password'];
   const VALUE_TYPES = ['date', 'time', 'datetime-local', 'month', 'week', 'color', 'range', 'number'];
   const tag = this.localName;
@@ -26,11 +30,12 @@ const PREPARE_APPEND: &str = r"function() {
   if (!focused) return { editable: false, reason: 'did not take focus' };
   if (control) {
     const before = String(this.value);
+    const secret = facts(this);
     try {
       this.setSelectionRange(before.length, before.length);
-      return { editable: true, before, caret: 'set' };
+      return { editable: true, before, caret: 'set', secret };
     } catch (error) {
-      return { editable: true, before, caret: 'end-key' };
+      return { editable: true, before, caret: 'end-key', secret };
     }
   }
   const doc = this.ownerDocument;
@@ -41,14 +46,19 @@ const PREPARE_APPEND: &str = r"function() {
   selection.removeAllRanges();
   selection.addRange(range);
   const shown = this.innerText !== undefined ? this.innerText : this.textContent;
-  return { editable: true, before: shown === null ? '' : String(shown), caret: 'set' };
+  return { editable: true, before: shown === null ? '' : String(shown), caret: 'set', secret: facts(this) };
 }";
 
 const READ_APPENDED: &str = r"function() {
-  if (this.localName === 'input' || this.localName === 'textarea') return String(this.value);
+  const facts = __SECRET_FACTS__;
+  if (this.localName === 'input' || this.localName === 'textarea') return { text: String(this.value), secret: facts(this) };
   const text = this.innerText !== undefined ? this.innerText : this.textContent;
-  return text === null || text === undefined ? '' : String(text);
+  return { text: text === null || text === undefined ? '' : String(text), secret: facts(this) };
 }";
+
+static PREPARE: LazyLock<String> = LazyLock::new(|| with_secret_facts(PREPARE_APPEND));
+
+static READ_BACK: LazyLock<String> = LazyLock::new(|| with_secret_facts(READ_APPENDED));
 
 /// Types `text` after the node's current content, as one input edit, and
 /// reads the whole content back on both sides. Only a text field takes it:
@@ -59,6 +69,8 @@ const READ_APPENDED: &str = r"function() {
 /// that takes its value whole (number, date, time, ...) is refused with the
 /// advice to use `fill`. The caret is moved past the last character; an
 /// input with no selection API (`email`) gets an End key press instead.
+/// The value of a secret field comes back hidden, before and after, when
+/// the field was secret before the edit or is after it.
 pub fn append_text(
     connection: &mut CdpConnection,
     session: &PageSession,
@@ -72,13 +84,7 @@ pub fn append_text(
         token,
         deadline,
         |connection, object| {
-            let prepared = call_function(
-                connection,
-                session,
-                object,
-                script(PREPARE_APPEND),
-                deadline,
-            )?;
+            let prepared = call_function(connection, session, object, script(&PREPARE), deadline)?;
             if let Some(kind) = prepared.get("whole").and_then(Value::as_str) {
                 return Err(whole_value(token.backend_node_id, kind));
             }
@@ -97,20 +103,24 @@ pub fn append_text(
                     deadline,
                 )?;
             }
-            let observed =
-                call_function(connection, session, object, script(READ_APPENDED), deadline)?
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_owned();
+            let read_back =
+                call_function(connection, session, object, script(&READ_BACK), deadline)?;
+            let observed = read_back
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
             let previous = prepared
                 .get("before")
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned();
+            let secret = reported_secret(&prepared, token) || reported_secret(&read_back, token);
             Ok(AppendOutcome {
                 verified: appended(&previous, text, &observed),
-                previous,
-                observed,
+                previous: shown_value(secret, &previous),
+                observed: shown_value(secret, &observed),
+                secret,
             })
         },
     )
@@ -131,9 +141,9 @@ fn normal(text: &str) -> String {
         .to_owned()
 }
 
-fn script(function: &'static str) -> ElementCall {
+fn script(function: &'static LazyLock<String>) -> ElementCall {
     ElementCall {
-        function,
+        function: function.as_str(),
         arguments: Vec::new(),
     }
 }

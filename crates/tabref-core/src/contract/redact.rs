@@ -1,3 +1,7 @@
+/// What tabref prints in place of a hidden value. Its length is fixed, so
+/// it does not tell the length of the value either.
+pub const HIDDEN_VALUE: &str = "••••••••";
+
 pub const SECRET_QUERY_KEYS: &[&str] = &[
     "token",
     "access_token",
