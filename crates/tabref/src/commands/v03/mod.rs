@@ -3,6 +3,7 @@ mod batch;
 mod engine_call;
 mod open;
 mod report;
+mod scroll;
 mod see;
 mod state;
 mod tabs;
@@ -203,10 +204,10 @@ fn direct_action(
             until,
             to_end,
         } => {
-            return batch::scroll_command(
+            return scroll::command(
                 session,
                 state,
-                batch::ScrollRequest {
+                scroll::ScrollRequest {
                     direction,
                     container: target.as_deref(),
                     px: *px,

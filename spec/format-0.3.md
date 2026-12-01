@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 18 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 20 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -126,6 +126,14 @@ Examples:
 - Counts agree in number everywhere: `1 item`, `1 row`, `1 line`, `1 match`, `1 more change`, `2 items`.
 - Modal blocks (Part B: dialogs; desktop: sheets, alerts, menus) print before the body, because they take input
   first: `<kind> "<label>":` then their items indented two spaces.
+- A text item whose text equals the name of the control immediately before or after it, in print order and within
+  the same block, does not print (the token already carries it); the same text next to a control in another block
+  still prints: `Status [e8 select Status …]` prints `[e8 select Status …]`, and
+  `[e35 radio Public reply] Public reply` prints `[e35 radio Public reply]`.
+- Short items share a line: consecutive controls and text items of at most 40 characters in one block print on one
+  line up to 110 printed characters (indent and escapes included), controls separated by one space and a text item
+  from its neighbours by ` · `: `Type · [e35 radio Public reply (checked)] [e36 radio Internal note]`. Headings,
+  longer text, code, lists, tables and nested blocks start their own line.
 
 ## A5. Footer, budgets and cut markers
 
@@ -192,7 +200,7 @@ ok click [e12 button Add to cart (disabled)]
 ### A7.1 Receipt (first line, always)
 
 `ok <verb> <target>[ <readback>]` where `<target>` is the control token as printed after the action
-(states included). The target's own `Value` and `States` records print no delta line, since the receipt
+(states included, `options:` left out: the receipt names the control and what it now holds, not its choices). The target's own `Value` and `States` records print no delta line, since the receipt
 already shows them. The receipt states what was sent and read back; what came of it is the first effect line, and
 history tools keep both as the digest (§A7.6).
 
@@ -371,7 +379,7 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 | `locate_nth_out_of_range` | `error locate_nth_out_of_range: "Edit" nth 5 asks past the 3 matches` |
 | `target_kind` | `error target_kind: click takes a control, not a block` (`<verb> takes a control, not <a block / the page / a selector>`); when the refusal names what the verb expects: `error target_kind: select takes a select, not a button` (`<verb> takes <expected>, not <target kind>`: select on a non-select, check on a non-checkbox, upload on a non-file input). A refusal while resolving `{see} T` names the verb `see`. |
 | `locate_scope_not_found` | `error locate_scope_not_found: no text "Order 4411" to look near` |
-| `stale_ref` | `error stale_ref: e12 is gone (was [e12 button Save])` + `hint: fresh: [e40 button Save]` when one control has the same stable key, else the delta or view |
+| `stale_ref` | `error stale_ref: e12 is gone (was [e12 button Save])` (the `(was …)` token is the identity last printed for that ref: role and name, no states or value) + `hint: fresh: [e40 button Save]` when one control has the same stable key, else the delta or view |
 | `ref_other_tab` | `error ref_other_tab: e12 belongs to tab 2, not the current tab` + `hint: {tool} tabs 2` (deskref: app) |
 | `ref_malformed` (surface) | `error ref_malformed: "e1x" is not a ref; refs look like e12` |
 | `element_disabled` | `error element_disabled: [e5 button Save (disabled)] is disabled` |
@@ -483,7 +491,10 @@ the scrollable block labelled exactly `Rows` first, else the control.
 page "gleam | Word Book" http://127.0.0.1:PORT/definitions
 ```
 
-`page "<title>" <url>`; secret query values redacted [C§8], fragment dropped. An empty title prints `page (untitled)`.
+`page "<title>" <url>`; secret query values redacted [C§8], fragment dropped. A title that is empty, or equals the
+page URL (raw or percent-decoded: browsers show the URL when a page has none), is untitled and prints
+`(untitled)` unquoted wherever a title prints: `page (untitled) <url>`, `-> /path (untitled)`,
+`-> new tab 3 (untitled), now the current tab`, and in `tabref tabs` `[3] (untitled) <url> id=…`.
 
 ## B3. Links
 
