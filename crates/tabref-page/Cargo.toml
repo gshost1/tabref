@@ -12,6 +12,9 @@ tabref-cdp.workspace  = true
 serde.workspace       = true
 serde_json.workspace  = true
 
+[features]
+fault-inject = []
+
 [dev-dependencies]
 tabref-cdp = { path = "../tabref-cdp", features = ["scripted"] }
 
