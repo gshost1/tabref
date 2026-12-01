@@ -173,50 +173,73 @@ class GoNoGoTest(unittest.TestCase):
                         gonogo.read_mirror_verify(path, engine="mirror")
 
     def test_verifier_attribution_keeps_timing_out_of_script_completeness(self):
-        click = gonogo.action('click "Submit"')[0]
-        scripted_js = gonogo.js("move()", None, gonogo.wait_text("Ready"))
-        steps = (scripted_js, gonogo.action(click[1]))
+        action = gonogo.action('click "Submit"')
+        click = action[0]
+        wait = gonogo.wait_text("Ready")
+        scripted_js = gonogo.js("move()", None, wait)
+        steps = (scripted_js, action)
+        js_label = f"1: {shlex.join(scripted_js[0])}"
         click_label = f"2: {shlex.join(click)}"
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "verify.jsonl"
-            env = {"TABREF_MIRROR_VERIFY": str(path)}
+        for skipped, missing, js_writes in (
+            (click, click_label, False),
+            (("see",), "initial snap", False),
+            (gonogo.wait_text(gonogo.OPEN_READY["ops/shipments"]), "open-ready wait", False),
+            (wait, f"{js_label} wait 1", True),
+            (None, None, False),
+            (None, None, True),
+        ):
+            with self.subTest(missing=missing, js_writes=js_writes), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "verify.jsonl"
+                env = {"TABREF_MIRROR_VERIFY": str(path)}
+                measuring = False
 
-            def command(_binary, args, arm_env):
-                if arm_env is env and (args[0] == "open" or args == ("js", gonogo.MUTATE)):
-                    missed = ["stale"] if args[0] == "js" else []
-                    record = {"tab": "t1", "version": 1, "missed": missed, "extra": [], "shadow_gaps": 0}
-                    with path.open("a", encoding="utf-8") as stream:
-                        stream.write(json.dumps(record) + "\n")
-                return "", "", 1, 0
+                def command(_binary, args, arm_env):
+                    writes = args[0] in ("open", "do", "see") or (js_writes and args == scripted_js[0])
+                    if arm_env is env and writes and (args != skipped or measuring):
+                        record = {"tab": "t1", "version": 1, "missed": ["stale"] if measuring else [],
+                                  "extra": [], "shadow_gaps": 0}
+                        with path.open("a", encoding="utf-8") as stream:
+                            stream.write(json.dumps(record) + "\n")
+                    return "", "", 1, 0
 
-            with (
-                patch.dict(gonogo.PAGES, {"ops/shipments": ("/fixture", steps)}),
-                patch.object(gonogo.HTTP, "open"),
-                patch.object(gonogo, "browser", return_value=nullcontext(env)),
-                patch.object(gonogo, "daemon_status", return_value=("mirror", 9)),
-                patch.object(gonogo, "command", side_effect=command),
-                gonogo.run_arm("bin", Path(directory), "http://127.0.0.1", "ops/shipments", "mirror", "mirror")
-                as (arm, mirror_env),
-            ):
-                self.assertEqual(arm.script_lines, 1)
-                gonogo.measure_views("bin", {}, mirror_env)
-                verify = gonogo.read_mirror_verify(
-                    path, engine=arm.engine, steps=arm.verify_steps, measure_from=arm.script_lines,
-                )
-            timing_lines = gonogo.WARMUPS + gonogo.SAMPLES
-            self.assertEqual((verify["reason"], verify["missing_step"]), ("incomplete", click_label))
-            self.assertEqual(verify["per_step"], [
-                {"label": label, "lines": count} for label, count in (
-                    ("open", 1), ("open-ready wait", 0), ("initial snap", 0),
-                    ("1: js 'move()'", 0), ("1: js 'move()' wait 1", 0), ("1: js 'move()' view", 0),
-                    (click_label, 0), (f"{click_label} view", 0),
-                )
-            ])
-            self.assertEqual(verify["measure_lines"], timing_lines)
-            self.assertEqual(verify["missed_total"], timing_lines)
-            self.assertEqual(verify["missed"][0], {
-                "step": "measure_views", "line": 2, "tab": "t1", "version": 1, "change": "stale",
-            })
+                with (
+                    patch.dict(gonogo.PAGES, {"ops/shipments": ("/fixture", steps)}),
+                    patch.object(gonogo.HTTP, "open"),
+                    patch.object(gonogo, "browser", return_value=nullcontext(env)),
+                    patch.object(gonogo, "daemon_status", return_value=("mirror", 9)),
+                    patch.object(gonogo, "command", side_effect=command),
+                    gonogo.run_arm("bin", Path(directory), "http://127.0.0.1", "ops/shipments", "mirror", "mirror")
+                    as (arm, mirror_env),
+                ):
+                    if missing is None:
+                        scripted = gonogo.read_mirror_verify(path, engine=arm.engine, steps=arm.verify_steps)
+                        self.assertEqual(gonogo.row("ops/shipments", arm, arm, arm, scripted, False)["verdict"]["c2"],
+                                         "pass")
+                    measuring = True
+                    gonogo.measure_views("bin", {}, mirror_env)
+                    verify = gonogo.read_mirror_verify(
+                        path, engine=arm.engine, steps=arm.verify_steps, measure_from=arm.script_lines,
+                    )
+                if missing is None:
+                    self.assertNotIn("reason", verify)
+                else:
+                    self.assertEqual((verify["reason"], verify["missing_step"]), ("incomplete", missing))
+                self.assertEqual(verify["per_step"], [
+                    {"label": label, "lines": count} for label, count in (
+                        ("open", 1), ("open-ready wait", int(missing != "open-ready wait")),
+                        ("initial snap", int(skipped != ("see",))), (js_label, int(js_writes)),
+                        (f"{js_label} wait 1", int(skipped != wait)), (f"{js_label} view", int(skipped != ("see",))),
+                        (click_label, int(skipped != click)), (f"{click_label} view", int(skipped != ("see",))),
+                    )
+                ])
+                self.assertEqual(arm.script_lines, sum(step["lines"] for step in verify["per_step"]))
+                timing_lines = 2 * (gonogo.WARMUPS + gonogo.SAMPLES)
+                self.assertEqual(verify["measure_lines"], timing_lines)
+                self.assertEqual(verify["missed_total"], timing_lines)
+                self.assertEqual(verify["missed"][0], {
+                    "step": "measure_views", "line": arm.script_lines + 1,
+                    "tab": "t1", "version": 1, "change": "stale",
+                })
 
     def test_daemon_status_requires_requested_engine_and_running_daemon(self):
         with patch.object(gonogo, "command", return_value=('{"data":{"running":true,"pid":9}}', "", 1, 0)):

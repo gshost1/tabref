@@ -419,12 +419,13 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
         verify_path = Path(env["TABREF_MIRROR_VERIFY"]) if "TABREF_MIRROR_VERIFY" in env else None
         verify_steps = []
 
-        def run(label, *args, settle=False, required=False):
+        def run(label, *args, settle=False):
             nonlocal tokens, settle_tokens
             if verify_path is not None:
                 before = verify_line_count(verify_path)
             out, err, _, _ = command(binary, args, env)
             if verify_path is not None:
+                required = args[0] in ("open", "see", "snap", "do", "wait", "expect")
                 verify_steps.append(VerifyStep(label, before, verify_line_count(verify_path), required))
             cost = (len(out) + len(err)) / 4
             if settle:
@@ -438,14 +439,13 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
             if records is not None:
                 save_records(record, records / page / name / f"{index:02d}")
 
-        view("open", run("open", "open", "--launch", "--profile", str(temp / "profile"), origin + route,
-                         required=True), 0)
+        view("open", run("open", "open", "--launch", "--profile", str(temp / "profile"), origin + route), 0)
         actual_engine, pid = daemon_status(binary, env, engine, f"{page} {name}", baseline=baseline)
         run("open-ready wait", *wait_text(OPEN_READY[page]), settle=True)
         view("initial snap", run("initial snap", snap), 1)
         for index, (args, expect, waits, pause) in enumerate(steps, 2):
             label = f"{index - 1}: {shlex.join(args)}"
-            run(label, *args, required=args[0] == "do")
+            run(label, *args)
             if pause:
                 time.sleep(pause)
             for wait_index, wait in enumerate(waits, 1):
