@@ -1,4 +1,7 @@
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
 
 use tabref_core::{
     AppError, Deadline,
@@ -15,6 +18,32 @@ use super::MirrorEngine;
 const SAMPLE: Duration = Duration::from_millis(10);
 const TURN_CAP: Duration = Duration::from_millis(100);
 const LATE_NAVIGATION: Duration = Duration::from_millis(60);
+
+pub(super) struct ActionSettlement {
+    tracker: SettleTracker,
+    loading_children: HashSet<String>,
+    child_load_ended: bool,
+}
+
+impl ActionSettlement {
+    pub(super) fn absorb(&mut self, tab: &str, event: &crate::CdpEvent, now: Instant) {
+        self.tracker.absorb(event, now);
+        if let Some(frame) = event.params["frameId"]
+            .as_str()
+            .filter(|frame| *frame != tab)
+        {
+            match event.method.as_str() {
+                "Page.frameStartedLoading" => {
+                    self.loading_children.insert(frame.to_owned());
+                }
+                "Page.frameStoppedLoading" | "Page.frameDetached" => {
+                    self.child_load_ended |= self.loading_children.remove(frame);
+                }
+                _ => {}
+            }
+        }
+    }
+}
 
 impl MirrorEngine {
     pub(super) fn wait_for_action_popup(&mut self, events: &[Event], deadline: Deadline) {
@@ -39,7 +68,11 @@ impl MirrorEngine {
         self.tabs
             .get_mut(tab)
             .ok_or_else(|| AppError::stale_ref(tab))?
-            .settlement = Some(SettleTracker::new(tab));
+            .settlement = Some(ActionSettlement {
+            tracker: SettleTracker::new(tab),
+            loading_children: HashSet::new(),
+            child_load_ended: false,
+        });
         let end = self.run_settle(tab, start, follow_late, deadline);
         if let Some(state) = self.tabs.get_mut(tab) {
             state.settlement = None;
@@ -85,6 +118,13 @@ impl MirrorEngine {
         let mut last_change = Instant::now();
         let mut version = self.tabs[tab].history.current().map(|model| model.version);
         loop {
+            if let Some(settlement) = self
+                .tabs
+                .get_mut(tab)
+                .and_then(|state| state.settlement.as_mut())
+            {
+                settlement.child_load_ended = false;
+            }
             let sync = if limit.is_expired() {
                 Ok(())
             } else {
@@ -94,12 +134,17 @@ impl MirrorEngine {
                 return Ok(SettleEnd::Deadline);
             }
             let state = self.tabs.get(tab).ok_or_else(|| AppError::stale_ref(tab))?;
-            let tracker = state
+            let settlement = state
                 .settlement
                 .as_ref()
                 .ok_or_else(|| AppError::internal("Missing action settlement tracker"))?;
+            let tracker = &settlement.tracker;
             let now = Instant::now();
-            let wait = tracker.next_wait(now, network_quiet);
+            let wait = if settlement.loading_children.is_empty() {
+                tracker.next_wait(now, network_quiet)
+            } else {
+                SettleWait::Navigation
+            };
             if limit.is_expired() {
                 return Ok(match wait {
                     SettleWait::Navigation | SettleWait::Network => SettleEnd::Capped,
@@ -107,12 +152,19 @@ impl MirrorEngine {
                 });
             }
             sync?;
+            if settlement.child_load_ended {
+                continue;
+            }
             let current = state.history.current().map(|model| model.version);
             if current != version {
                 version = current;
                 last_change = now;
             }
-            if !tracker.navigating() && !tracker.same_document() && !tracker.saw_network() {
+            if wait != SettleWait::Navigation
+                && !tracker.navigating()
+                && !tracker.same_document()
+                && !tracker.saw_network()
+            {
                 if !follow_late {
                     return Ok(SettleEnd::Quiet);
                 }

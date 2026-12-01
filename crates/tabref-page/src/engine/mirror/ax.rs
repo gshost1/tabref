@@ -19,6 +19,7 @@ use super::replay::{FrameDom, Impact};
 #[derive(Clone, Default)]
 pub(super) struct AxCache {
     pub controls: HashMap<NodeId, AxControl>,
+    pub modal: bool,
     pub order: Vec<NodeId>,
     backends: HashMap<NodeId, i64>,
 }
@@ -63,8 +64,9 @@ impl AxCache {
             let Some(backend) = node.backend_dom_node_id else {
                 continue;
             };
-            let control = control(node);
-            if control.is_none() && !is_frame_owner_role(&node.raw_role()) {
+            let role = node.raw_role();
+            if role != "LabelText" && control(node, false).is_none() && !is_frame_owner_role(&role)
+            {
                 continue;
             }
             let id = match mirror.id_of(conn, &world.frame_id, backend, deadline) {
@@ -73,6 +75,10 @@ impl AxCache {
                 Err(error) => return Err(error),
             };
             if let Some((id, element)) = id.and_then(|id| Some((id, dom.nodes.get(&id)?))) {
+                let control = control(node, element.properties.forwarding_label == Some(true));
+                if control.is_none() && !is_frame_owner_role(&role) {
+                    continue;
+                }
                 if !cache.backends.contains_key(&id) {
                     cache.order.push(id);
                 }
@@ -155,7 +161,12 @@ impl AxCache {
                 let found = parse_nodes(reply)?
                     .iter()
                     .find(|node| node.backend_dom_node_id == Some(*backend))
-                    .and_then(control);
+                    .and_then(|node| {
+                        control(
+                            node,
+                            dom.nodes[id].properties.forwarding_label == Some(true),
+                        )
+                    });
                 if let Some(mut control) = found
                     && let Some(element) = dom.nodes.get(id)
                 {
@@ -287,18 +298,38 @@ fn preorder(nodes: &[CdpAxNode]) -> Vec<&CdpAxNode> {
 fn candidate(node: &Node) -> bool {
     matches!(
         node.tag.as_deref(),
-        Some("button" | "a" | "input" | "select" | "textarea" | "option" | "summary" | "td" | "th")
+        Some(
+            "button"
+                | "a"
+                | "input"
+                | "select"
+                | "textarea"
+                | "option"
+                | "summary"
+                | "td"
+                | "th"
+                | "label"
+        )
     ) || ["role", "contenteditable", "onclick"]
         .iter()
         .any(|attr| node.attrs.contains_key(*attr))
 }
 
-fn control(node: &CdpAxNode) -> Option<AxControl> {
+fn control(node: &CdpAxNode, forwarding_label: bool) -> Option<AxControl> {
     if node.ignored {
         return None;
     }
     let raw = node.raw_role();
     let role = map_cdp_role(&raw);
+    if forwarding_label && raw == "LabelText" {
+        return Some(AxControl {
+            role: role.into(),
+            name: None,
+            value: None,
+            states: vec![],
+            clickable: true,
+        });
+    }
     let actions = actions_of(role, node);
     is_ref_able_role_actions(role, &actions).then(|| AxControl {
         role: role.into(),

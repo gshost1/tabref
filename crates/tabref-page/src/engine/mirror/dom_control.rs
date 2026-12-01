@@ -94,7 +94,12 @@ pub(super) fn states(node: &Node, parent: Option<&Node>, ax: &AxControl) -> Vec<
     states
 }
 
-pub(super) fn inert_control(dom: &FrameDom, id: NodeId, node: &Node) -> Option<crate::Control> {
+pub(super) fn inert_control(
+    dom: &FrameDom,
+    id: NodeId,
+    node: &Node,
+    modal: bool,
+) -> Option<crate::Control> {
     if !matches!(
         node.tag.as_deref(),
         Some("a" | "area" | "button" | "input" | "select" | "summary" | "textarea")
@@ -105,10 +110,11 @@ pub(super) fn inert_control(dom: &FrameDom, id: NodeId, node: &Node) -> Option<c
     }
     let mut parent = Some(id);
     while let Some(id) = parent {
-        if dom
-            .nodes
-            .get(&id)
-            .is_some_and(|node| node.attrs.contains_key("inert"))
+        if modal
+            || dom
+                .nodes
+                .get(&id)
+                .is_some_and(|node| node.attrs.contains_key("inert"))
         {
             let root = outline_node(node, None);
             dom_role(&root)?;

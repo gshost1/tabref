@@ -21,6 +21,9 @@
       value.selectedIndexes = Array.from(node.selectedOptions, option => option.index);
     }
     if (typeof node.open === 'boolean') value.open = node.open;
+    if (node instanceof HTMLLabelElement && node.control && !node.contains(node.control)) {
+      value.forwardingLabel = true;
+    }
     if (node instanceof HTMLSlotElement) {
       value.assigned = node.assignedNodes({flatten: true}).filter(included).map(identify);
     }

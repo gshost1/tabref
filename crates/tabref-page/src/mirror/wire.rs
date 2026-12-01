@@ -150,6 +150,8 @@ pub struct Properties {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub open: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub forwarding_label: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub assigned: Option<Vec<NodeId>>,
 }
 

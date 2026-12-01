@@ -266,7 +266,7 @@ impl Projection {
         let kind = block_kind(node, facts);
         let control = if let Some(ax) = input.ax.controls.get(&dom).filter(|ax| ax.role != "cell") {
             let id = self.id(dom, Kind::Control, input, ids)?;
-            let name = ax.name.clone().unwrap_or_default();
+            let name = super::block_kind::control_name(node, input.dom, ax);
             let options = if tag == "select" {
                 options(node, input.dom)
             } else {
@@ -301,7 +301,9 @@ impl Projection {
                 clickable: ax.clickable,
                 addressable: true,
             }))
-        } else if let Some(control) = super::dom_control::inert_control(input.dom, dom, node) {
+        } else if let Some(control) =
+            super::dom_control::inert_control(input.dom, dom, node, input.ax.modal)
+        {
             Some(Item::Control(super::dom_control::project_inert(
                 control,
                 self.id(dom, Kind::Control, input, ids)?,

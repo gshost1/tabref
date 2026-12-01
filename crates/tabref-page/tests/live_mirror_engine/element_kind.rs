@@ -3,7 +3,58 @@ use tabref_core::contract::{
 };
 use tabref_page::{LegacyEngine, engine::MirrorEngine};
 
-use crate::common::{connect_to, deadline, launch, live, open_tab, serve};
+use crate::common::{connect_to, deadline, eval, launch, live, open_tab, serve};
+
+#[test]
+fn external_form_label_is_a_clickable_group_while_associated() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[(
+        "/",
+        "<div style='position:relative'><label for='cat'>Category</label><input id='cat' role='combobox' aria-expanded='false'></div>",
+    )]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    let mut mirror = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let mut connection = connect_to(&chrome);
+    let mut legacy = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+    fn groups(block: &Block) -> bool {
+        block.items.iter().any(|item| match item {
+            Item::Block(child) => groups(child),
+            Item::Control(control) => {
+                control.role == "group" && control.name == "Category" && control.clickable
+            }
+            _ => false,
+        })
+    }
+    for associated in [true, false] {
+        for reader in [&mut legacy as &mut dyn Engine, &mut mirror] {
+            let model = reader
+                .look(&page.target_id, None, None, deadline())
+                .unwrap()
+                .model;
+            assert_eq!(groups(&model.body), associated, "{model:?}");
+            if associated {
+                assert!(
+                    model
+                        .ref_order
+                        .iter()
+                        .any(|ref_node| ref_node.role == "group" && ref_node.name.is_none())
+                );
+            }
+        }
+        if associated {
+            eval(
+                &mut command,
+                &page.session_id,
+                "document.querySelector('label').removeAttribute('for')",
+            );
+        }
+    }
+    mirror.shutdown(deadline());
+}
 
 #[test]
 fn table_cells_remain_blocks_with_nested_controls() {

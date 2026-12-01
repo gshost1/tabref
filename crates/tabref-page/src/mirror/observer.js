@@ -51,6 +51,7 @@
     let active = document.activeElement;
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
     return {layout: JSON.stringify([layout, innerWidth, innerHeight, media]), active: active ? idOf(active) : null,
+      modal: document.querySelector(':modal') !== null || active?.matches(':modal') === true,
       viewport: [document.documentElement?.clientWidth ?? innerWidth, document.documentElement?.clientHeight ?? innerHeight]};
   }
 
@@ -116,7 +117,7 @@
     append({propTarget: target, record: {t: 'prop', id, ...fields}});
   }
 
-  const controlTags = new Set(['input', 'textarea', 'select', 'details', 'dialog']);
+  const controlTags = new Set(['input', 'textarea', 'select', 'details', 'dialog', 'label']);
   function scan(root, restartLate = false) {
     const todo = [root];
     while (todo.length) {

@@ -9,7 +9,7 @@ use tabref_page::{
 
 use crate::common::{connect_to, deadline, eval, launch, live, open_tab, serve};
 
-fn visible(block: &Block, text: &str) -> bool {
+pub(super) fn visible(block: &Block, text: &str) -> bool {
     block.items.iter().any(|item| match item {
         Item::Text { text: value, .. } => value.contains(text),
         Item::Control(control) => control.name.contains(text),

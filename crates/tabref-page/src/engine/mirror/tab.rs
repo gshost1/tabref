@@ -215,7 +215,10 @@ impl Tab {
                     excluded.insert(block);
                     return None;
                 }
-                Some((block, child))
+                let label = origin_of(&frame.dom.url)
+                    .and_then(|origin| origin.split_once("://"))
+                    .map(|(_, host)| host.to_owned());
+                Some((block, (child, label)))
             })
             .collect();
         if let Some(main) = fragments.remove(tab) {

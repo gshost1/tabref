@@ -116,3 +116,24 @@ pub(super) fn label(node: &Node, dom: &FrameDom) -> Option<String> {
         })?;
     Some(cut_chars(&name, 80))
 }
+
+pub(super) fn control_name(node: &Node, dom: &FrameDom, ax: &super::ax::AxControl) -> String {
+    if node.tag.as_deref() != Some("label") || ax.role != "group" || ax.name.is_some() {
+        return ax.name.clone().unwrap_or_default();
+    }
+    let mut text = String::new();
+    let mut stack = flat_children(node);
+    stack.reverse();
+    while let Some(node) = stack.pop().and_then(|id| dom.nodes.get(&id)) {
+        if let Some(run) = &node.text {
+            text.push_str(run);
+        }
+        stack.extend(flat_children(node).into_iter().rev());
+    }
+    let name = crate::outline::text_runs::squash(&text);
+    if name.chars().count() > 200 {
+        String::new()
+    } else {
+        name
+    }
+}

@@ -26,6 +26,7 @@ pub struct MirrorEngine {
 
 pub(super) struct Tab {
     pub frames: BTreeMap<String, Frame>,
+    pub(super) modal_open: bool,
     pub history: ModelHistory,
     pub(super) roots: Option<(NodeId, NodeId)>,
     pub(super) document: String,
@@ -34,7 +35,7 @@ pub(super) struct Tab {
     pub(super) publish_pending: Option<u32>,
     pub(super) visibility_unchecked: u32,
     pub(super) event_log: super::events::EventLog,
-    pub(super) settlement: Option<crate::settle::settle_tracker::SettleTracker>,
+    pub(super) settlement: Option<super::settlement::ActionSettlement>,
     pub(super) seed_failures: HashMap<String, (FrameWorld, u8)>,
 }
 
@@ -83,6 +84,7 @@ impl MirrorEngine {
         self.connection.hold(tab, deadline)?;
         self.tabs.entry(tab.clone()).or_insert_with(|| Tab {
             frames: BTreeMap::new(),
+            modal_open: false,
             history: ModelHistory::new(self.config.clone()),
             roots: None,
             document: String::new(),
@@ -167,7 +169,7 @@ impl MirrorEngine {
             state.event_log.observation_drops(dropped);
             for event in events {
                 if let Some(tracker) = &mut state.settlement {
-                    tracker.absorb(&event, std::time::Instant::now());
+                    tracker.absorb(tab, &event, std::time::Instant::now());
                 }
                 state.event_log.absorb(tab, event, &self.config);
             }
@@ -217,20 +219,22 @@ pub(super) fn read_facts(
         .collect())
 }
 
+pub(super) type FrameMounts = HashMap<NodeId, (String, Option<String>)>;
+
 pub(super) fn graft(
     items: &mut Vec<Item>,
     dialogs: &mut Vec<Item>,
-    (mounts, excluded): (&HashMap<NodeId, String>, &HashSet<NodeId>),
+    (mounts, excluded): (&FrameMounts, &HashSet<NodeId>),
     fragments: &mut BTreeMap<String, super::project::Fragment>,
     shown: &mut usize,
 ) {
     items.retain(|item| !excluded.contains(&item.id()));
     for item in items {
         if let Item::Block(block) = item {
-            if let Some(child) = mounts
-                .get(&block.id)
-                .and_then(|frame| fragments.remove(frame))
+            if let Some((frame, label)) = mounts.get(&block.id)
+                && let Some(child) = fragments.remove(frame)
             {
+                block.label.clone_from(label);
                 block.items = child.items;
                 dialogs.extend(child.dialogs);
                 *shown += 1;
