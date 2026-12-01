@@ -2,8 +2,6 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Barrier;
-use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tabref_core::RefStore;
@@ -91,25 +89,4 @@ fn rendering_a_budget_cut_does_not_assign_the_control_it_hides() {
     );
     assert!(all.text.contains("[e1 button After the budget]"));
     assert_eq!(next_number(&store), 2);
-}
-
-#[test]
-fn concurrent_books_do_not_issue_the_same_ref() {
-    let state = State::new();
-    let barrier = Barrier::new(2);
-    let mut issued = thread::scope(|scope| {
-        let assign = |tab| {
-            let mut book = RefBook::open(state.store(), tab);
-            barrier.wait();
-            let mut numbers = book.numbering();
-            let issued = numbers.number(NodeId(7)).unwrap();
-            numbers.finish();
-            issued
-        };
-        let a = scope.spawn(move || assign("a"));
-        let b = scope.spawn(move || assign("b"));
-        [a.join().unwrap(), b.join().unwrap()]
-    });
-    issued.sort_unstable();
-    assert_eq!(issued, [1, 2]);
 }

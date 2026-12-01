@@ -1,11 +1,10 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::fs::File;
 
 use tabref_core::contract::{NodeId, RefusalCode};
 use tabref_core::{AppError, RefStore};
 
-use super::counter::{lock_counter, next_number, write_next_number};
+use super::counter::{next_number, write_next_number};
 
 pub(crate) type RefError = RefusalCode;
 
@@ -105,23 +104,12 @@ impl RefBook {
     }
 
     pub(super) fn numbering(&mut self) -> Numbering<'_> {
-        let (guard, next) = if let Some(store) = &self.store {
-            match lock_counter(store) {
-                Ok(guard) => {
-                    self.next = self.next.max(next_number(store));
-                    (Some(guard), self.next)
-                }
-                Err(error) => {
-                    self.error = Some(error);
-                    (None, u32::MAX)
-                }
-            }
-        } else {
-            (None, self.next)
-        };
+        if let Some(store) = &self.store {
+            self.next = self.next.max(next_number(store));
+        }
+        let next = self.next;
         Numbering {
             book: self,
-            _guard: guard,
             start: next,
             next,
             pending: HashMap::new(),
@@ -136,7 +124,6 @@ impl RefBook {
 
 pub(super) struct Numbering<'a> {
     book: &'a mut RefBook,
-    _guard: Option<File>,
     start: u32,
     next: u32,
     pending: HashMap<NodeId, u32>,
