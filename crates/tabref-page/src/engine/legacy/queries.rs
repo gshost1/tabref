@@ -63,7 +63,7 @@ impl LegacyEngine<'_> {
         self.identities
             .entry(tab.clone())
             .or_default()
-            .extend(super::snapshot::identities(&capture.ref_order));
+            .extend(super::model::identities(&capture.ref_order));
         self.tokens
             .entry(tab.clone())
             .or_default()

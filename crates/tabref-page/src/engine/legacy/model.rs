@@ -1,6 +1,6 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
-use tabref_core::contract::{Block, BlockKind, Control, Item, NodeId, StableKey};
+use tabref_core::contract::{Block, BlockKind, Control, Item, NodeId, RefNode, StableKey};
 use tabref_core::state;
 
 use super::id::{child_id, element_id};
@@ -10,6 +10,13 @@ use crate::{ElementToken, OutlineInput, PageOutline};
 pub(super) struct ModelBuilder<'a> {
     pub(super) input: &'a OutlineInput,
     pub(super) tokens: &'a mut HashMap<NodeId, ElementToken>,
+}
+
+pub(super) fn identities(ref_order: &[RefNode]) -> HashMap<NodeId, (String, Option<String>)> {
+    ref_order
+        .iter()
+        .map(|node| (node.id, (node.role.clone(), node.name.clone())))
+        .collect()
 }
 
 impl ModelBuilder<'_> {
@@ -117,18 +124,6 @@ fn node_origin(origin: Option<ItemOrigin>) -> Option<ElementToken> {
     match origin {
         Some(ItemOrigin::Node(token)) => Some(token),
         _ => None,
-    }
-}
-
-pub(super) fn add_verified_focus(block: &mut Block, focused: &HashSet<NodeId>) {
-    for item in &mut block.items {
-        match item {
-            Item::Block(child) => add_verified_focus(child, focused),
-            Item::Control(control) if focused.contains(&control.id) => {
-                control.states.push("focused".to_owned());
-            }
-            _ => {}
-        }
     }
 }
 
