@@ -1,0 +1,30 @@
+[
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.getTargets"
+    ],
+    "exit": 0,
+    "name": "saved-order",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\n [0] \"Two\" http://127.0.0.1:<port>/two id=<two>\n*[1] \"One\" http://127.0.0.1:<port>/one id=<one>\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.getTargets"
+    ],
+    "exit": 0,
+    "name": "saved-order-json",
+    "stderr": "",
+    "stdout": "{\"version\":\"1.0\",\"ok\":true,\"command\":\"tabs\",\"data\":{\"tabs\":[{\"current\":false,\"id\":\"<two-id>\",\"index\":0,\"title\":\"Two\",\"url\":\"http://127.0.0.1:<port>/two\"},{\"current\":true,\"id\":\"<one-id>\",\"index\":1,\"title\":\"One\",\"url\":\"http://127.0.0.1:<port>/one\"}],\"warnings\":[\"port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\"]}}\n"
+  }
+]

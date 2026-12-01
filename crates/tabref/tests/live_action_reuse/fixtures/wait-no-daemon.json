@@ -1,0 +1,95 @@
+[
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject"
+    ],
+    "exit": 0,
+    "name": "short-visible",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nok after <elapsed> ms waiting for e1 to be visible\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject"
+    ],
+    "exit": 0,
+    "name": "full-enabled",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nok after <elapsed> ms waiting for @<snapshot>:e1 to be enabled\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject"
+    ],
+    "exit": 0,
+    "name": "batch-ready",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nok expect e1 is value=••••••••\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject"
+    ],
+    "exit": 1,
+    "name": "short-value-timeout",
+    "stderr": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nerror TIMEOUT (wait_timeout): waited <elapsed> ms for @e1 to be value \"••••••••\"\nhint: The page may be busy; retry with a longer --timeout\n",
+    "stdout": ""
+  }
+]
