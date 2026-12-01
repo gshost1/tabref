@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use serde_json::json;
-use tabref_core::contract::{Block, BlockKind, Item, Look, NodeId, Refusal, RefusalCode, Target};
+use tabref_core::contract::{Look, NodeId, Refusal, RefusalCode, Target};
 use tabref_core::{AppError, ErrorCode, resolve_state_root, write_atomic};
 use tabref_page::CapturedImage;
 
@@ -15,8 +15,8 @@ use crate::view::v03::reply::{
     Delta, ErrorInput, ErrorText, error_json, finish_view, render_error,
 };
 use crate::view::v03::{
-    RefBook, RefError, RowWindow, ViewOptions, find_json, render_main, render_view, section_root,
-    view_data,
+    RefBook, RefError, RowWindow, ViewOptions, find_json, heading_root, named_section, render_main,
+    render_view, section_root, view_data,
 };
 
 use super::engine_call::with_engine;
@@ -52,11 +52,26 @@ pub(super) fn view(
         }
         _ => None,
     };
+    let label = match (&scope, &target) {
+        (Scope::Root(raw) | Scope::Text(raw), Some(Target::Locate(locator)))
+            if raw.trim_start().starts_with(['"', '\''])
+                && locator.role.is_none()
+                && locator.nth.is_none()
+                && locator.scope.is_none() =>
+        {
+            locator.name.as_deref()
+        }
+        _ => None,
+    };
     let (mut look, resolved) = with_engine(session, |engine| {
-        let look = engine.look(&tab, None, since, deadline)?;
-        let resolved = target
-            .as_ref()
-            .map(|target| engine.resolve(&tab, target, None, deadline));
+        let mut look = engine.look(&tab, None, since, deadline)?;
+        let resolved = label
+            .and_then(|label| named_section(&mut look.model, label))
+            .or_else(|| {
+                target
+                    .as_ref()
+                    .map(|target| engine.resolve(&tab, target, None, deadline))
+            });
         Ok((look, resolved))
     })?;
     let resolved = resolved.transpose().map_err(|refusal| {
@@ -85,12 +100,7 @@ pub(super) fn view(
             let root = match section_root(model, label) {
                 Ok(id) => id,
                 Err(err) if err.kind() == Some("locate_not_found") => {
-                    let items = heading_range(&model.body, label)
-                        .or_else(|| heading_range(&model.dialogs, label))
-                        .ok_or(err)?
-                        .to_vec();
-                    model.body.items = items;
-                    model.body.id
+                    heading_root(model, label).ok_or(err)?
                 }
                 Err(err) => return Err(err),
             };
@@ -128,33 +138,6 @@ fn unquote(label: &str) -> &str {
         }
     }
     label
-}
-
-fn heading_range<'a>(block: &'a Block, label: &str) -> Option<&'a [Item]> {
-    for (index, item) in block.items.iter().enumerate() {
-        let Item::Block(child) = item else { continue };
-        if let BlockKind::Heading(level) = child.kind {
-            let text = child
-                .items
-                .iter()
-                .filter_map(|item| match item {
-                    Item::Text { text, .. } => Some(text.as_str()),
-                    Item::Control(control) => Some(control.name.as_str()),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-                .join(" ");
-            if child.label.as_deref() == Some(label) || tabref_page::squash(&text) == label {
-                let tail = &block.items[index + 1..];
-                let count = tail.iter().take_while(|item| !matches!(item, Item::Block(block) if matches!(block.kind, BlockKind::Heading(next) if next <= level))).count();
-                return Some(&block.items[index..=index + count]);
-            }
-        }
-        if let Some(range) = heading_range(child, label) {
-            return Some(range);
-        }
-    }
-    None
 }
 
 pub(super) fn find(
@@ -336,12 +319,16 @@ fn see_refusal(mut refusal: Refusal) -> Refusal {
 mod target_kind_tests;
 
 #[cfg(test)]
+#[path = "see/section_tests.rs"]
+mod section_tests;
+
+#[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
     use tabref_core::RefStore;
-    use tabref_core::contract::PageModel;
+    use tabref_core::contract::{Item, PageModel};
 
     #[test]
     fn stale_ref_uses_the_last_printed_token_from_the_ref_book() {

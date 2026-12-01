@@ -1,6 +1,97 @@
 use super::{harness, live, serve};
 
 #[test]
+fn see_prefers_exact_block_labels_then_heading_sections() {
+    if !live() {
+        return;
+    }
+    let billing = r#"<section aria-label="Billing"><h2>Billing</h2><p>Due soon</p><button>Pay now</button></section>"#;
+    let both = format!("<button>Billing</button>{billing}");
+    let port = serve(&[
+        ("/billing", billing),
+        (
+            "/nav",
+            r#"<nav aria-label="Main menu"><a href="/">Home</a></nav>"#,
+        ),
+        ("/both", &both),
+        (
+            "/heading",
+            "<h2>Statement</h2><p>Balance due</p><h2>Next</h2><p>Outside section</p>",
+        ),
+        (
+            "/ambiguous",
+            r#"<section aria-label="Billing"><button>Pay</button></section><nav aria-label="Billing"><a href="/">Home</a></nav>"#,
+        ),
+    ]);
+    let harness = harness("v03-labelled-blocks");
+    let open = |path: &str| {
+        harness.ok(&[
+            "--format",
+            "0.3",
+            "open",
+            &format!("http://127.0.0.1:{port}{path}"),
+        ]);
+    };
+    let see = |args: &[&str]| {
+        harness
+            .ok(&[&["--format", "0.3", "see"][..], args].concat())
+            .stdout
+    };
+    for (path, args, expected, excluded) in [
+        (
+            "/billing",
+            &[r#""Billing""#][..],
+            "button Pay now]",
+            "button Billing]",
+        ),
+        (
+            "/nav",
+            &["--text", r#""Main menu""#],
+            "Main menu:",
+            "Billing:",
+        ),
+        (
+            "/both",
+            &[r#""Billing""#],
+            "button Pay now]",
+            "button Billing]",
+        ),
+        (
+            "/both",
+            &[r#"button "Billing""#],
+            "button Billing]",
+            "button Pay now]",
+        ),
+        (
+            "/heading",
+            &[r#""Statement""#],
+            "Balance due",
+            "Outside section",
+        ),
+    ] {
+        open(path);
+        let text = see(args);
+        assert!(!text.contains(excluded), "{text}");
+        let matched = text
+            .lines()
+            .find(|line| line.contains(expected))
+            .unwrap_or_else(|| panic!("{text}"));
+        eprintln!("{path} {args:?}: {}", matched.trim());
+    }
+    open("/ambiguous");
+    let reply = harness.run(&["--format", "0.3", "--json", "see", r#""Billing""#]);
+    assert!(!reply.ok, "{}", reply.stdout);
+    let json = reply.json();
+    let text = json["text"].as_str().unwrap();
+    let first = text.lines().next().unwrap();
+    assert_eq!(
+        first,
+        "error locate_ambiguous: 2 blocks are labelled \"Billing\": [region Billing], [nav Billing]"
+    );
+    eprintln!("/ambiguous: {first}");
+}
+
+#[test]
 fn see_resolves_controls_inside_cards() {
     if !live() {
         return;

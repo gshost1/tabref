@@ -17,7 +17,10 @@ pub(crate) use find::render_find;
 pub(crate) use json::{find_json, view_data, view_json};
 pub(crate) use metadata::redact_title;
 pub(crate) use ref_book::{RefBook, RefError};
-pub(crate) use view::{Rendered, RowWindow, ViewOptions, render_main, render_view, section_root};
+pub(crate) use view::{
+    Rendered, RowWindow, ViewOptions, heading_root, named_section, render_main, render_view,
+    section_root,
+};
 
 #[cfg(test)]
 mod ref_book_tests;
