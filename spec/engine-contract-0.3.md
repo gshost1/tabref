@@ -366,8 +366,9 @@ outside your area: ask the orchestrator; do not make it.
    not gated; (b) output tokens over the scripted sequence ≤ the v0.2.1 binary; (c) 0 missed changes,
    checked by `TABREF_MIRROR_VERIFY=<file>`: after each settle the engine builds a fresh legacy outline
    and compares it with its model and with `apply`, appending one JSON line per step to `<file>`
-   (`{tab, version, missed: [...], extra: [...], shadow_gaps: n}`); the harness sums `missed` and
-   reports `shadow_gaps` separately. `missed` lists every difference between the mirror model and the
+   (`{tab, version, missed: [...], extra: [...], shadow_gaps: n, unchecked: n}`); the harness sums
+   `missed` and reports `shadow_gaps` and `unchecked` (elements a bounded visibility pass skipped this
+   settle; also in `ChangeSet.coverage.unchecked_blocks`) separately, never as passes. `missed` lists every difference between the mirror model and the
    fresh legacy outline in either direction (structure, text, states, href; a stale leftover is a
    missed removal); `extra` is only the stale-leftover part of `missed`, never added to it. A line is
    written after every settle that ends a `look`, `act` or `wait` on a mirror tab, and flushed before
@@ -385,3 +386,23 @@ outside your area: ask the orchestrator; do not make it.
 ## Appendix A: remaining direct `tabref_page` uses
 
 Written by the engine and surface leads in E1/S1. One row per use: file, call, trait call replacing it.
+
+### Surface (`crates/tabref/src`), 0.2 path
+
+Moved to the trait (W1b #175): page screenshot, `js` / `do js`, `wait --url` / `--text`, upload by ref, field
+`read`, element screenshot by ref. The rest:
+
+| File | Call | Replacement | Status |
+|---|---|---|---|
+| commands/find.rs, find_room.rs | AX/DOM text search, room context | none | **Deliberate 0.2 path.** `--format 0.2 find` keeps `search_text` + the CLI's ref allocation: the engine tree has no ref ids, so `Hit` can't reproduce 0.2's `eN ` prefix or the ` in eN button …` owner ref for AX-only and role-filtered matches. The 0.3 path uses `search` / `Hit`. |
+| commands/{click,check,fill,focus,hover,press,select,type_text}.rs, act_target.rs | ref actions (`locate`, `wait_actionable`, verb dispatch) | `act` with `Target::Id` via `bind_snapshot` + `adopt_session` | Pending E1f: `Browser.setDownloadBehavior` after preflight. |
+| commands/scroll.rs, scroll_until.rs, do_step.rs | `scroll_and_settle`, `scroll_into_view`, loop | `act(Scroll)` | Pending E1f: loop cap on a step timeout. |
+| commands/wait.rs | element conditions (`wait_for_state`) | `wait` with `Target::Id` | Pending E1f: `{subject}` in the Id timeout text. |
+| commands/tabs.rs | tab listing | `tabs()`; the surface orders from its saved order (§6) | Pending E1f: command deadline. |
+| commands/read.rs, do_read_steps.rs | non-field `read eN` (scoped view), page text | `look(Some(id))` | Open: 0.2's scoped view differs from a field readback. |
+| commands/upload.rs | `CSS=` file input | none | Deliberate 0.2 path: no CSS target outside Upload in 0.2's resolution. |
+| commands/snap.rs, snapshot_view.rs, outline_source.rs | raw capture, snapshot/ref accounting, outline input | `look` | Open (W1 gap c): `look` lacks the snapshot id, ref count and outline input 0.2 prints. |
+| commands/open.rs, open_settle.rs | load watch, load-timeout distinction | `open` | Open (W1 gap e): `cdp_load_timeout` / `load_finished` fold into `SettleEnd`. |
+| commands/download*.rs, kept_download.rs | download events, ledger, cancel | none | Deliberate: downloads stay in the connection buffer (§8). |
+| commands/dialog_report.rs | buffered dialogs | none | Deliberate: dialogs after settle stay in the connection buffer (#150). |
+| commands/redrawn_rows*.rs, action_report*.rs | DomTree helpers on captured trees | none | Local formatting on data already read; no browser call. |
