@@ -45,7 +45,7 @@ impl FrameReader {
         }
     }
 
-    fn on_auto_attach(
+    pub(super) fn on_auto_attach(
         &mut self,
         connection: &mut CdpConnection,
         target: usize,

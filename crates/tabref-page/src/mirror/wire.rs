@@ -85,6 +85,8 @@ pub struct Dump {
     pub roots: Vec<NodeId>,
     pub nodes: Vec<Node>,
     pub nodes_left: usize,
+    #[serde(default)]
+    pub opaque: Vec<NodeId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

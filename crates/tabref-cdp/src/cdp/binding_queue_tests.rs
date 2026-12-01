@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use tabref_core::Deadline;
 
-use crate::{BindingCall, CdpConnection, ScriptedTransport};
+use crate::{BindingCall, BindingEvent, CdpConnection, ScriptedTransport};
 
 fn binding(name: &str, payload: &str) -> Value {
     json!({
@@ -63,7 +63,7 @@ fn bounded_queue_keeps_prefix_and_flags_loss_until_acknowledged() {
         .push_inbound(binding("mirror", "c"));
     let mut connection = CdpConnection::new(transport.boxed());
     connection.register_binding("mirror");
-    connection.bindings.as_deref_mut().unwrap().cap = size_of::<BindingCall>() + 2;
+    connection.bindings.as_deref_mut().unwrap().cap = size_of::<BindingEvent>() + 2;
     connection
         .poll_pending(Deadline::after(1_000).unwrap())
         .unwrap();
@@ -71,4 +71,31 @@ fn bounded_queue_keeps_prefix_and_flags_loss_until_acknowledged() {
     assert!(connection.take_binding_overflow("mirror"));
     assert!(!connection.take_binding_overflow("mirror"));
     assert!(connection.take_events().is_empty());
+}
+
+#[test]
+fn watched_lifecycle_preserves_wire_order_and_leaves_legacy_events_available() {
+    let transport = ScriptedTransport::new()
+        .push_inbound(json!({
+            "method": "Runtime.executionContextCreated", "sessionId": "S",
+            "params": { "context": { "name": "mirror-world", "id": 42 } }
+        }))
+        .push_inbound(binding("mirror", "hello"))
+        .push_inbound(json!({
+            "method": "Runtime.executionContextDestroyed", "sessionId": "S",
+            "params": { "executionContextId": 42 }
+        }));
+    let mut connection = CdpConnection::new(transport.boxed());
+    connection.watch_binding_sessions("mirror", "S", "mirror-world");
+    connection
+        .poll_pending(Deadline::after(1_000).unwrap())
+        .unwrap();
+    assert_eq!(connection.take_events().len(), 2);
+    let events = connection.take_binding_events("mirror");
+    assert!(matches!(events.as_slice(),
+        [BindingEvent::Lifecycle(created), BindingEvent::Call(call), BindingEvent::Lifecycle(destroyed)]
+            if created.method == "Runtime.executionContextCreated"
+                && call.payload == "hello"
+                && destroyed.method == "Runtime.executionContextDestroyed"
+    ));
 }

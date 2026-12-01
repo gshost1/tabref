@@ -1,5 +1,5 @@
 use super::{Message, MirrorEventKind, NodeKind, Record};
-use crate::mirror::Sequence;
+use crate::mirror::sequence::Sequence;
 
 const HELLO: &str = r#"{"t":"hello","v":1,"doc":"abc","seq":0,"url":"https://example.test/"}"#;
 const BATCH: &str = r#"{

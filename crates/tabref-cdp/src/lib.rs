@@ -9,7 +9,7 @@ mod launch;
 mod target;
 mod transport;
 
-pub use cdp::binding_queue::BindingCall;
+pub use cdp::binding_queue::{BindingCall, BindingEvent};
 pub use cdp::cdp_event::CdpEvent;
 pub use cdp::connection::CdpConnection;
 pub use cdp::connection_health::ConnectionGuard;

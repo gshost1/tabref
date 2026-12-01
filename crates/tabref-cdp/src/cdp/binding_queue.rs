@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
+use super::binding_sessions::BindingSessions;
 use super::cdp_event::CdpEvent;
 use super::connection::CdpConnection;
 
@@ -14,11 +15,18 @@ pub struct BindingCall {
     pub payload: String,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum BindingEvent {
+    Call(BindingCall),
+    Lifecycle(CdpEvent),
+}
+
 #[derive(Default)]
 struct BindingCalls {
-    calls: Vec<BindingCall>,
+    events: Vec<BindingEvent>,
     bytes: usize,
     overflowed: bool,
+    sessions: Option<BindingSessions>,
 }
 
 pub(super) struct BindingQueue {
@@ -38,6 +46,18 @@ impl Default for BindingQueue {
 }
 
 impl BindingQueue {
+    pub(super) fn route_lifecycle(&mut self, event: &CdpEvent) {
+        for queue in self.names.values_mut() {
+            if queue
+                .sessions
+                .as_mut()
+                .is_some_and(|sessions| sessions.observe(event))
+            {
+                queue.events.push(BindingEvent::Lifecycle(event.clone()));
+            }
+        }
+    }
+
     pub(super) fn route(&mut self, event: &mut CdpEvent) -> bool {
         if event.method != "Runtime.bindingCalled" {
             return false;
@@ -55,7 +75,7 @@ impl BindingQueue {
             queue.overflowed = true;
             return true;
         };
-        let bytes = size_of::<BindingCall>()
+        let bytes = size_of::<BindingEvent>()
             + payload.capacity()
             + event.session_id.as_ref().map_or(0, String::capacity);
         if queue.overflowed || bytes > self.cap - self.bytes {
@@ -63,11 +83,11 @@ impl BindingQueue {
         } else {
             self.bytes += bytes;
             queue.bytes += bytes;
-            queue.calls.push(BindingCall {
+            queue.events.push(BindingEvent::Call(BindingCall {
                 session_id: event.session_id.take(),
                 context_id,
                 payload,
-            });
+            }));
         }
         true
     }
@@ -85,13 +105,73 @@ impl CdpConnection {
 
     /// Drains queued calls for this binding in arrival order.
     pub fn take_binding_calls(&mut self, name: &str) -> Vec<BindingCall> {
-        let Some(bindings) = self.bindings.as_deref_mut() else {
-            return Vec::new();
-        };
-        bindings.names.get_mut(name).map_or_else(Vec::new, |queue| {
-            bindings.bytes -= std::mem::take(&mut queue.bytes);
-            std::mem::take(&mut queue.calls)
-        })
+        let mut calls = Vec::new();
+        if let Some(queue) = self.drain_binding(name) {
+            let mut lifecycle = Vec::new();
+            for event in std::mem::take(&mut queue.events) {
+                match event {
+                    BindingEvent::Call(call) => calls.push(call),
+                    event => lifecycle.push(event),
+                }
+            }
+            queue.events = lifecycle;
+        }
+        calls
+    }
+
+    /// Drains binding calls and watched lifecycle messages in wire order.
+    pub fn take_binding_events(&mut self, name: &str) -> Vec<BindingEvent> {
+        self.drain_binding(name)
+            .map_or_else(Vec::new, |queue| std::mem::take(&mut queue.events))
+    }
+
+    fn drain_binding(&mut self, name: &str) -> Option<&mut BindingCalls> {
+        let bindings = self.bindings.as_deref_mut()?;
+        let queue = bindings.names.get_mut(name)?;
+        bindings.bytes -= std::mem::take(&mut queue.bytes);
+        Some(queue)
+    }
+
+    /// Watches the given world and iframe lifecycle underneath a page session.
+    pub fn watch_binding_sessions(&mut self, name: &str, session: &str, world: &str) {
+        self.bindings
+            .get_or_insert_with(Box::default)
+            .names
+            .entry(name.to_owned())
+            .or_default()
+            .sessions = Some(BindingSessions::new(session, world));
+    }
+
+    /// Whether auto-attach on the session is owned by a binding watcher.
+    pub fn has_binding_session(&self, session: &str) -> bool {
+        self.binding_sessions()
+            .any(|sessions| sessions.contains(session))
+    }
+
+    /// Marks an iframe attachment as available to the legacy reader.
+    pub fn ready_binding_child(&mut self, name: &str, session: &str) {
+        if let Some(sessions) = self
+            .bindings
+            .as_deref_mut()
+            .and_then(|bindings| bindings.names.get_mut(name))
+            .and_then(|queue| queue.sessions.as_mut())
+        {
+            sessions.ready(session);
+        }
+    }
+
+    /// Returns live, resumed children of a watched session, without draining events.
+    pub fn binding_children(&self, parent: &str) -> Vec<CdpEvent> {
+        self.binding_sessions()
+            .flat_map(|sessions| sessions.children(parent))
+            .collect()
+    }
+
+    fn binding_sessions(&self) -> impl Iterator<Item = &BindingSessions> {
+        self.bindings
+            .iter()
+            .flat_map(|bindings| bindings.names.values())
+            .filter_map(|queue| queue.sessions.as_ref())
     }
 
     /// Reports lost calls and allows new calls for this binding to queue.

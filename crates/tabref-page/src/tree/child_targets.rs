@@ -23,6 +23,13 @@ pub(crate) fn take_attached_children(
     parent: &PageSession,
 ) -> Vec<ChildTarget> {
     let parent = parent.session_id.as_str();
+    if connection.has_binding_session(parent) {
+        return connection
+            .binding_children(parent)
+            .iter()
+            .filter_map(child_target)
+            .collect();
+    }
     connection
         .drain_events(|event| {
             event.method == ATTACHED

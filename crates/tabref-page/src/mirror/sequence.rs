@@ -1,12 +1,16 @@
 use super::wire::{Message, MirrorEventKind, Resync};
 
 #[derive(Debug, Default)]
-pub struct Sequence {
+pub(super) struct Sequence {
     last: Option<(String, u64)>,
 }
 
 impl Sequence {
-    pub fn accept(&mut self, message: Message) -> MirrorEventKind {
+    pub(super) fn document(&self) -> Option<&str> {
+        self.last.as_ref().map(|(doc, _)| doc.as_str())
+    }
+
+    pub(super) fn accept(&mut self, message: Message) -> MirrorEventKind {
         let (doc, seq, version) = match &message {
             Message::Hello(msg) => (&msg.doc, msg.seq, Some(msg.v)),
             Message::Batch(msg) => (&msg.doc, msg.seq, Some(msg.v)),
@@ -41,12 +45,16 @@ impl Sequence {
         }
     }
 
-    pub fn binding_overflow(&self) -> Resync {
+    pub(super) fn binding_overflow(&self) -> Resync {
+        self.resync("binding_overflow")
+    }
+
+    pub(super) fn resync(&self, reason: &str) -> Resync {
         let (doc, seq) = self.last.clone().unwrap_or_default();
         Resync {
             doc,
             seq,
-            reason: "binding_overflow".to_owned(),
+            reason: reason.to_owned(),
         }
     }
 }

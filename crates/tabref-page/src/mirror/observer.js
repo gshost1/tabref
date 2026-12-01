@@ -10,8 +10,10 @@
   const observed = new WeakSet();
   const checked = new WeakSet();
   const late = new Map();
+  const controls = new Map();
   const encoder = new TextEncoder();
   const maxRecords = 5_000;
+  const nodeBudget = 20_000;
   const maxBytes = 1024 * 1024;
   const interval = 50;
   let nextId = 1;
@@ -95,7 +97,7 @@
     return {roots: rootIds, nodes, nodes_left};
   }
 
-  function dump(maxNodes = 20_000) {
+  function dump(maxNodes = nodeBudget) {
     flush();
     scan(document);
     return {doc, seq, url: location.href,
@@ -144,14 +146,21 @@
     const fields = properties(target);
     if (!Object.keys(fields).length) return;
     collect(observer.takeRecords());
-    append({record: {t: 'prop', id: identify(target), ...fields}});
+    const id = identify(target);
+    if (controls.has(id)) controls.set(id, fields);
+    append({record: {t: 'prop', id, ...fields}});
   }
 
+  const controlTags = new Set(['input', 'textarea', 'select', 'details', 'dialog']);
   function scan(root) {
     const todo = [root];
     while (todo.length) {
       const node = todo.pop();
       if (node.nodeType === Node.ELEMENT_NODE) {
+        if (controlTags.has(node.localName)) {
+          const id = identify(node);
+          if (!controls.has(id)) controls.set(id, properties(node));
+        }
         if (node.shadowRoot) {
           observe(node.shadowRoot);
           todo.push(node.shadowRoot);
@@ -164,7 +173,22 @@
         todo.push(child);
       }
     }
-    if (late.size) schedule();
+    if (late.size || controls.size) schedule();
+  }
+
+  function checkControls() {
+    for (const [id, previous] of controls) {
+      const control = node(id);
+      if (!control?.isConnected) {
+        controls.delete(id);
+        continue;
+      }
+      const fields = properties(control);
+      if (Object.keys(fields).some(key => fields[key] !== previous[key])) {
+        controls.set(id, fields);
+        append({record: {t: 'prop', id, ...fields}});
+      }
+    }
   }
 
   function checkLate() {
@@ -223,7 +247,7 @@
   }
 
   function subtree(node, history) {
-    const {roots, nodes, nodes_left} = readTree([node], maxBytes, history);
+    const {roots, nodes, nodes_left} = readTree([node], nodeBudget, history);
     if (nodes_left) throw new RangeError('oversize subtree');
     return {root: roots[0], nodes};
   }
@@ -301,10 +325,11 @@
     timer = undefined;
     collect(observer.takeRecords());
     checkLate();
+    checkControls();
     clearTimeout(timer);
     timer = undefined;
     if (send()) last = performance.now();
-    if (late.size) timer = setTimeout(flush, interval);
+    if (late.size || controls.size) timer = setTimeout(flush, interval);
     return seq;
   }
 
