@@ -18,6 +18,8 @@ fn v03_line_ranges_are_usage_errors() {
     }
 }
 
+#[path = "live_v03_commands/assertions.rs"]
+mod assertions;
 mod common;
 #[path = "live_v03_commands/queries.rs"]
 mod queries;
@@ -28,10 +30,11 @@ mod saved_order;
 #[path = "live_v03_commands/wait_ref.rs"]
 mod wait_ref;
 
+use assertions::assert_delta_or_view;
 #[cfg(unix)]
 use common::slow_serve::run_env;
 use common::{harness, live, serve};
-use resolve_swap::{assert_delta_or_view, assert_retired_ref};
+use resolve_swap::assert_retired_ref;
 #[cfg(unix)]
 use serde_json::Value;
 
