@@ -435,11 +435,6 @@ exactly as in text (`"••••••••"`, or `""` when empty): in the vi
 A name that matches several controls fails `locate_ambiguous` and lists them as tokens (§A11). deskref adds the
 menu-path target in its appendix.
 
-For `{see} T` and `{see} --text T`, a plain quoted name (no role word, `nth`, `in` or `after`) names a part of the
-page, tried in this order: the block whose label is exactly the name (several fail `locate_ambiguous` with block
-tokens); else the section under the heading with that text; else the control, as for any other verb. So
-`{see} "Billing"` shows the Billing region even when a button is also named Billing.
-
 ## A15. Determinism and goldens
 
 - Given the same contract values and the same session state (counter, cursors, notes), the text is the same byte
@@ -474,6 +469,12 @@ with `--format 0.2`.
 Commands named in printed lines use these forms only (never `snap`, `find`, `read`, `click`…):
 `tabref see --rows 21-`, `tabref see --find <text>`, `tabref see --text`, `tabref see --all`, `tabref see --full`,
 `tabref tabs 2`, `tabref do scroll e5`.
+
+`tabref see T` / `tabref see --text T` with a plain quoted name (no role word, `nth`, `in` or `after`) names a part
+of the page, tried in this order: the block whose label is exactly the name (several fail `locate_ambiguous` with
+block tokens); else the section under the heading with that text; else the control, as in §A14. So
+`tabref see "Billing"` shows the Billing region even when a button is also named Billing. (Web only: deskref's
+`snap` takes no positional label.)
 
 ## B2. Page header
 
