@@ -6,6 +6,8 @@ mod actions;
 #[cfg(test)]
 mod binding_tests;
 mod events;
+#[cfg(test)]
+mod focus_model_tests;
 mod id;
 mod model;
 mod queries;
