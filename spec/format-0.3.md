@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 8 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 9 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -81,7 +81,8 @@ one `{see}` away.
 - Name: as the engine gives it, cut at 80 characters with `…`; `]` and `[` inside a name are escaped as `\]`
   and `\[` so page text cannot close the token.
 - Value: double-quoted, one line (newlines print as `⏎`), cut at 80 characters with `…`; `"` and `\` inside it
-  print as `\"` and `\\`. Password and secure
+  print as `\"` and `\\`, and `[`/`]` as `\[`/`\]`. The token prints the same in a view, a delta, a receipt and
+  an error. Old values (`was "…"`), delta text and `; asked "…"` follow the same value rules. Password and secure
   fields print `"••••"` when they hold a value and `""` when empty.
 - Options: only when the engine read them; the first 20, each cut at 40 characters, then `| … N more`. A `|` inside
   an option prints as `\|`.
@@ -207,7 +208,8 @@ history tools keep both as the digest (§A7.6).
 | Refused | no receipt; the error line (§A11) |
 
 - A readback that differs from what was asked prints both: `ok fill [e3 textbox Price = "62.00"]; asked "62"`.
-  `fill` compares the whole value; `type` and `append` compare only the end of the value with the typed text.
+  `fill` compares the whole value; `type` and `append` compare only the end of the value with the typed text. No
+readback (the engine read no value) prints no `; asked`.
   A password or secure field never prints `; asked` (its value prints `"••••"`, §A3).
 - `verified` [C§5 `Delivered { verified }`] adds nothing to the text; it is in `--json`.
 
@@ -233,7 +235,10 @@ See §A10. Printed after events, before the delta.
 
 ### A7.5 Delta
 
-The changes from just before dispatch to settle end [C§5], printed by §A8 and capped by §A9. When nothing
+The changes from this caller's cursor to settle end, printed by §A8 and capped by §A9. Usually the cursor is
+the version just before dispatch [C§5]; when the {subject} changed since this caller last looked (another caller,
+the page on its own), the delta starts at the cursor, so nothing is skipped, and a document change in between
+gives `page changed: full view` (§A6). When nothing
 visible changed, exactly one line:
 
 ```
@@ -394,7 +399,8 @@ Top-level keys print in this order:
 "data": {…}}`, or `"ok": false` with `"error": {"code", "message", "hint", "details"}`. tabref prints
 `"version": "0.3"`; deskref its own. `data` holds the contract values with refs added:
 `view` (PageModel / AppModel), `outcome` (ActionOutcome), `changes`, `events`, `notes`. An action reply also
-carries `"digest"` (§A7.6) at the top level, next to `"text"`. `StableKey`, `verified`,
+carries `"digest"` (§A7.6) at the top level, next to `"text"`. Password and secure values are masked in `data`
+exactly as in text (`"••••"`, or `""` when empty): in the view, readbacks and `Value` records. `StableKey`, `verified`,
 `coverage` and refusal `details` appear only here.
 
 ## A14. Targets
