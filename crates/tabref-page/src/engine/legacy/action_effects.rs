@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use tabref_core::AppError;
 use tabref_core::contract::legacy::{LegacyLate, LegacyReport};
-use tabref_core::contract::{Deadline, Event, redact_url};
+use tabref_core::contract::{ActOptions, Deadline, Event, redact_url};
 
 use super::LegacyEngine;
 use super::events::dialog_event;
@@ -13,7 +13,7 @@ impl LegacyEngine<'_> {
         &mut self,
         watched: &WatchedAction,
         report: &mut LegacyReport,
-        follow_late: bool,
+        opts: ActOptions,
         deadline: Deadline,
     ) -> Result<bool, AppError> {
         let page = &watched.session;
@@ -29,7 +29,11 @@ impl LegacyEngine<'_> {
             self.pending_popup_loads.insert(opened.clone());
         }
         let mut navigated = report.settle.navigated;
-        if follow_late && !navigated && report.new_tab.is_none() && !watched.main_frame.is_empty() {
+        if opts.follow_late_navigation
+            && !navigated
+            && report.new_tab.is_none()
+            && !watched.main_frame.is_empty()
+        {
             report.late = match follow_late_navigation(
                 self.connection,
                 page,
@@ -50,6 +54,9 @@ impl LegacyEngine<'_> {
                 }
                 Err(error) => Some(LegacyLate::Failed { error }),
             };
+        }
+        if !opts.report_navigation_event {
+            return Ok(navigated);
         }
         if let Some(LegacyLate::Followed { url, .. }) = &report.late {
             self.record_event(
@@ -117,7 +124,7 @@ mod tests {
         let mut report = LegacyReport::default();
         assert!(
             !engine
-                .action_effects(&watched(), &mut report, true, deadline())
+                .action_effects(&watched(), &mut report, ActOptions::default(), deadline())
                 .unwrap()
         );
         assert_eq!(report.new_tab.as_deref(), Some("new"));
@@ -130,6 +137,11 @@ mod tests {
 
     #[test]
     fn a_destroyed_popup_does_not_skip_late_follow() {
+        assert_late_follow_after_destroyed_popup(true);
+        assert_late_follow_after_destroyed_popup(false);
+    }
+
+    fn assert_late_follow_after_destroyed_popup(report_navigation_event: bool) {
         let transport = ScriptedTransport::new()
             .push_inbound(
                 json!({"method":"Target.targetCreated", "params":{"targetInfo":{
@@ -155,9 +167,13 @@ mod tests {
         connection.poll_pending(deadline()).unwrap();
         let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
         let mut report = LegacyReport::default();
+        let opts = ActOptions {
+            report_navigation_event,
+            ..ActOptions::default()
+        };
         assert!(
             engine
-                .action_effects(&watched(), &mut report, true, deadline())
+                .action_effects(&watched(), &mut report, opts, deadline())
                 .unwrap()
         );
         assert_eq!(
@@ -168,6 +184,15 @@ mod tests {
             })
         );
         assert!(report.error.is_none());
+        let tab = session().target_id;
+        assert_eq!(
+            engine.events[&tab]
+                .since(0)
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Navigated { .. })),
+            report_navigation_event
+        );
     }
 
     #[test]
@@ -189,7 +214,7 @@ mod tests {
         let mut report = LegacyReport::default();
         assert!(
             engine
-                .action_effects(&watched(), &mut report, true, deadline())
+                .action_effects(&watched(), &mut report, ActOptions::default(), deadline())
                 .unwrap()
         );
         assert!(matches!(report.late, Some(LegacyLate::Failed { .. })));
