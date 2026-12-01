@@ -357,7 +357,7 @@ fn reports_closed_hosts_and_late_open_roots_without_observing_closed_children() 
 }
 
 #[test]
-fn truncated_unknown_id_and_javascript_overflow_request_resync() {
+fn truncated_unknown_id_arrives_as_a_batch_but_javascript_overflow_resyncs() {
     if !live() {
         return;
     }
@@ -374,11 +374,26 @@ fn truncated_unknown_id_and_javascript_overflow_request_resync() {
         .unwrap();
     assert_eq!(small.nodes.len(), 2);
     assert!(small.nodes_left >= 5);
+    eval(
+        &mut connection,
+        &page.session_id,
+        "document.querySelector('#outside').setAttribute('changed','1')",
+    );
+    mirror
+        .flush(&mut connection, &page.target_id, deadline())
+        .unwrap();
+    let events = mirror.pump(&mut connection, deadline()).unwrap();
+    assert!(events.iter().any(|event| {
+        matches!(&event.kind, MirrorEventKind::Batch(batch) if batch.records.iter().any(|record|
+            matches!(record, Record::Attr { id, name, .. } if name == "changed" && !small.nodes.iter().any(|node| node.id == *id))))
+    }), "{events:?}");
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event.kind, MirrorEventKind::Resync(_))),
+        "{events:?}"
+    );
     for (script, reason) in [
-        (
-            "document.querySelector('#outside').setAttribute('changed','1')",
-            "unknown_id",
-        ),
         (
             "for (let i=0;i<5001;i++) document.body.setAttribute('changed',i)",
             "record_overflow",

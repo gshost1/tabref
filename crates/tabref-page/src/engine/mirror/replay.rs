@@ -1,0 +1,204 @@
+use std::collections::{HashMap, HashSet};
+
+use tabref_core::AppError;
+
+use crate::mirror::{Batch, Dump, Node, NodeId, NodeKind, Record, Subtree};
+
+pub struct FrameDom {
+    pub doc: String,
+    pub seq: u64,
+    pub url: String,
+    pub title: String,
+    pub roots: Vec<NodeId>,
+    pub nodes: HashMap<NodeId, Node>,
+    pub parents: HashMap<NodeId, NodeId>,
+    pub nodes_left: usize,
+    pub opaque: HashSet<NodeId>,
+}
+
+#[derive(Debug, Default)]
+pub struct Impact {
+    pub touched: HashSet<NodeId>,
+    pub removed: HashSet<NodeId>,
+    pub added: HashSet<NodeId>,
+    pub uncovered: u32,
+}
+
+impl FrameDom {
+    pub fn new(dump: Dump) -> Self {
+        let mut parents = HashMap::new();
+        parents.extend(dump.roots.iter().map(|id| (*id, 0)));
+        for node in &dump.nodes {
+            parents.extend(children(node).map(|id| (id, node.id)));
+        }
+        Self {
+            doc: dump.doc,
+            seq: dump.seq,
+            url: dump.url,
+            title: dump.title,
+            roots: dump.roots,
+            nodes: dump.nodes.into_iter().map(|node| (node.id, node)).collect(),
+            parents,
+            nodes_left: dump.nodes_left,
+            opaque: dump.opaque.into_iter().collect(),
+        }
+    }
+
+    pub fn replay(&mut self, batch: Batch) -> Result<Option<Impact>, AppError> {
+        if batch.doc != self.doc || batch.seq <= self.seq {
+            return Ok(None);
+        }
+        let mut impact = Impact::default();
+        for record in batch.records {
+            match record {
+                Record::Children {
+                    target,
+                    added,
+                    removed,
+                    prev,
+                } => {
+                    self.edit_children(target, added, removed, prev, &mut impact)?;
+                }
+                Record::Attr { id, name, value } => self.edit(id, &mut impact, |node| {
+                    if let Some(value) = value {
+                        node.attrs.insert(name, value);
+                    } else {
+                        node.attrs.remove(&name);
+                    }
+                }),
+                Record::Text { id, text } => {
+                    self.edit(id, &mut impact, |node| node.text = Some(text));
+                }
+                Record::Prop { id, properties } => {
+                    self.edit(id, &mut impact, |node| node.properties = properties);
+                }
+            }
+        }
+        for id in &impact.removed {
+            if !self.nodes.contains_key(id) {
+                self.opaque.remove(id);
+            }
+        }
+        self.seq = batch.seq;
+        self.url = batch.url;
+        self.title = batch.title;
+        Ok(Some(impact))
+    }
+
+    fn edit(&mut self, id: NodeId, impact: &mut Impact, edit: impl FnOnce(&mut Node)) {
+        if let Some(node) = self.nodes.get_mut(&id) {
+            edit(node);
+            impact.touched.insert(id);
+        } else {
+            self.unknown(impact);
+        }
+    }
+
+    fn unknown(&self, impact: &mut Impact) {
+        if self.nodes_left != 0 {
+            impact.uncovered = impact.uncovered.saturating_add(1);
+        }
+    }
+
+    fn edit_children(
+        &mut self,
+        target: NodeId,
+        added: Vec<Subtree>,
+        removed: Vec<NodeId>,
+        prev: Option<NodeId>,
+        impact: &mut Impact,
+    ) -> Result<(), AppError> {
+        if target != 0 && !self.nodes.contains_key(&target) {
+            self.unknown(impact);
+            return Ok(());
+        }
+        impact.touched.insert(target);
+        for id in removed {
+            if self.parents.get(&id) == Some(&target) {
+                let kids = self.kids_mut(target)?;
+                kids.retain(|child| *child != id);
+                if let Some(node) = self.nodes.get_mut(&target)
+                    && node.shadow == Some(id)
+                {
+                    node.shadow = None;
+                }
+                self.remove_subtree(id, impact);
+            } else {
+                self.unknown(impact);
+            }
+        }
+        let mut offset = match prev {
+            None => 0,
+            Some(prev) => {
+                let Some(index) = self.kids_mut(target)?.iter().position(|id| *id == prev) else {
+                    if self.nodes_left != 0 {
+                        self.unknown(impact);
+                        return Ok(());
+                    }
+                    return Err(AppError::internal(
+                        "Mirror batch has an invalid child anchor",
+                    ));
+                };
+                index + 1
+            }
+        };
+        for tree in added {
+            let root = tree.root;
+            let Some(node) = tree.nodes.first().filter(|node| node.id == root) else {
+                return Err(AppError::internal("Mirror subtree is missing its root"));
+            };
+            if node.k == NodeKind::Shadow {
+                let Some(host) = self.nodes.get_mut(&target) else {
+                    return Err(AppError::internal("Mirror shadow root is missing its host"));
+                };
+                if let Some(old) = host.shadow.replace(root) {
+                    self.remove_subtree(old, impact);
+                }
+            } else {
+                self.kids_mut(target)?.insert(offset, root);
+                offset += 1;
+            }
+            self.parents.insert(root, target);
+            for node in tree.nodes {
+                let id = node.id;
+                if self.nodes.contains_key(&id) {
+                    return Err(AppError::internal("Mirror added a still-live node"));
+                }
+                self.parents
+                    .extend(children(&node).map(|child| (child, id)));
+                self.nodes.insert(id, node);
+                impact.added.insert(id);
+            }
+        }
+        Ok(())
+    }
+
+    fn kids_mut(&mut self, target: NodeId) -> Result<&mut Vec<NodeId>, AppError> {
+        if target == 0 {
+            return Ok(&mut self.roots);
+        }
+        self.nodes
+            .get_mut(&target)
+            .map(|node| &mut node.kids)
+            .ok_or_else(|| AppError::internal("Mirror batch is missing its child-list parent"))
+    }
+
+    fn remove_subtree(&mut self, root: NodeId, impact: &mut Impact) {
+        let mut todo = vec![root];
+        while let Some(id) = todo.pop() {
+            if let Some(node) = self.nodes.remove(&id) {
+                self.parents.remove(&id);
+                impact.removed.insert(id);
+                todo.extend(children(&node));
+            }
+        }
+    }
+}
+
+fn children(node: &Node) -> impl Iterator<Item = NodeId> + '_ {
+    node.kids.iter().copied().chain(node.shadow)
+}
+
+#[cfg(test)]
+#[path = "replay_tests.rs"]
+mod tests;
