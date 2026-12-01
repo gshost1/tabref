@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-pub(crate) use super::attribute_text::attribute_text;
+pub(crate) use super::attribute_text::{attribute_text, matching_attribute};
 use super::block_kind::BlockKind;
 use super::control::Control;
 use super::control_build::control_of;

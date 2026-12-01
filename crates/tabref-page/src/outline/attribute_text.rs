@@ -1,4 +1,6 @@
 use super::dom_node::DomNode;
+use super::dom_tree::DomTree;
+use super::element_kind::matching_field;
 use super::text_runs::squash;
 use crate::secret_value::is_secret_field;
 
@@ -17,6 +19,17 @@ pub(crate) fn attribute_text<'a>(
         .filter(move |name| !(secret && **name == "value"))
         .filter_map(|name| node.attr(name))
         .map(squash)
+}
+
+/// The first searched attribute text of `node` that holds `needle`, every
+/// other one that does going to `alternative`.
+pub(crate) fn matching_attribute(
+    tree: &DomTree,
+    node: &DomNode,
+    needle: &[char],
+    alternative: impl FnMut(&str),
+) -> String {
+    matching_field(attribute_text(&tree.target_id, node), needle, alternative)
 }
 
 #[cfg(test)]
