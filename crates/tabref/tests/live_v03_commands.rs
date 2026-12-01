@@ -21,6 +21,8 @@ fn v03_line_ranges_are_usage_errors() {
 mod common;
 #[path = "live_v03_commands/queries.rs"]
 mod queries;
+#[path = "live_v03_commands/resolve_swap.rs"]
+mod resolve_swap;
 #[path = "live_v03_commands/saved_order.rs"]
 mod saved_order;
 

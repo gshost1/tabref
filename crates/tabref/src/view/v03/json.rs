@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use tabref_core::contract::{Control, Hit, NodeId, PageModel};
+use tabref_core::contract::{Control, Hit, NodeId, PageModel, redact_url};
 
 use super::find::MAX_HITS;
 use super::tokens::has_token;
@@ -35,6 +35,8 @@ pub(crate) fn view_json<'a>(
 
 pub(crate) fn view_data(model: &PageModel, printed: &[NodeId], refs: &RefBook) -> Value {
     let mut view = json!(model);
+    view["title"] = json!(super::redact_title(&model.title, &model.url));
+    view["url"] = json!(redact_url(&model.url));
     let printed: HashSet<_> = printed.iter().copied().collect();
     annotate(&mut view["body"], &printed, &model.tab, refs);
     annotate(&mut view["dialogs"], &printed, &model.tab, refs);

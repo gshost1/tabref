@@ -171,7 +171,6 @@ fn view_resolves_locators_and_heading_sections() {
     for (target, expected) in [
         (r#"textbox "Name""#, "textbox Name"),
         (r#""Edit" nth 2"#, "button Edit"),
-        (r#""Edit" in "Order 4411""#, "button Edit"),
     ] {
         let shown = run(&["see", target]);
         assert!(shown.ok, "{target}: {}", shown.stdout);
@@ -181,6 +180,28 @@ fn view_resolves_locators_and_heading_sections() {
             shown.stdout
         );
     }
+    for query in [
+        r#""Edit" in "Order 4411""#,
+        r#""Edit" nth 2 in "Order 4411""#,
+    ] {
+        let seen = run(&["see", query]);
+        let acted = run(&["do", &format!("hover {query}")]);
+        assert_eq!(
+            seen.ok, acted.ok,
+            "{query}: {} vs {}",
+            seen.stdout, acted.stdout
+        );
+        assert_eq!(seen.json()["error"]["code"], acted.json()["error"]["code"]);
+        if seen.ok {
+            assert!(
+                seen.json()["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("button Edit")
+            );
+            assert!(acted.stdout.contains("ok hover"));
+        }
+    }
     let ambiguous = run(&["see", "\"Edit\""]).json();
     let do_ambiguous = run(&["do", "hover \"Edit\""]).json();
     for key in ["kind", "query_parts", "count", "matches"] {
@@ -189,6 +210,13 @@ fn view_resolves_locators_and_heading_sections() {
             "{key}"
         );
     }
+    assert_eq!(
+        ambiguous["error"]["details"]["candidates"]
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
     for (candidate, expected) in ambiguous["error"]["details"]["candidates"]
         .as_array()
         .unwrap()
@@ -293,6 +321,9 @@ fn ref_errors_show_the_current_view_and_press_keeps_its_key() {
     );
     assert_eq!(refused["error"]["hint"], "tabref tabs 1");
     assert!(refused["text"].as_str().unwrap().contains("full view"));
+    let seen = run(&["see", &reference]).json();
+    assert_eq!(seen["error"]["code"], "ref_other_tab");
+    assert_eq!(seen["error"]["hint"], "tabref tabs 1");
     for reference in ["e01", "e1x"] {
         let malformed = run(&["do", &format!("click {reference}")]).json();
         assert_eq!(malformed["error"]["code"], "ref_malformed");

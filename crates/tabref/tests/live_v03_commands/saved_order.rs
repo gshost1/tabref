@@ -42,3 +42,32 @@ fn new_tab_opens_append_in_saved_order() {
         .collect();
     assert_eq!(titles, ["P7", "P1", "P4", "P6"]);
 }
+
+#[test]
+fn batch_js_popups_append_in_saved_order() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[
+        ("/", "<title>Start</title>"),
+        ("/first", "<title>First</title>"),
+        ("/second", "<title>Second</title>"),
+    ]);
+    let harness = harness("v03-batch-js-tab-order");
+    let run = |args: &[&str]| {
+        harness
+            .ok(&[&["--format", "0.3", "--json"][..], args].concat())
+            .json()
+    };
+    run(&["open", &format!("http://127.0.0.1:{port}/")]);
+    run(&[
+        "do",
+        "js Boolean(window.open('/first'))\njs Boolean(window.open('/second'))",
+    ]);
+    let tabs = run(&["tabs"]);
+    let tabs = tabs["data"]["tabs"].as_array().unwrap();
+    assert_eq!(tabs.len(), 3, "{tabs:?}");
+    for (tab, path) in tabs.iter().zip(["/", "/first", "/second"]) {
+        assert_eq!(tab["url"], format!("http://127.0.0.1:{port}{path}"));
+    }
+}

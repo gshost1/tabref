@@ -76,7 +76,7 @@ pub(super) fn run(
     if let Some(index) = index {
         update.lines.insert(
             0,
-            crate::view::v03::reply::new_tab_line(index, &opened.title),
+            crate::view::v03::reply::new_tab_line(index, &opened.title, &opened.url),
         );
     }
     refs.remember_printed(&look.model, &update.cursor.shown.ids, false);

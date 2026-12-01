@@ -16,11 +16,14 @@ fn target_kind_uses_see_for_a_resolution_refusal() {
         candidates: Vec::new(),
         legacy: None,
     };
-    let error = refused_target(
-        refusal,
+    let error = crate::commands::v03::action::refused(
+        &see_refusal(refusal),
         "tabref see",
+        None,
+        None,
         &look,
-        &CallerState::default(),
+        &look,
+        &crate::daemon::caller_state::CallerState::default(),
         &mut refs,
     );
     let details = error.details.unwrap();

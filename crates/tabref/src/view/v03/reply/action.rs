@@ -5,8 +5,8 @@ use tabref_core::contract::{
 };
 use tabref_page::escape_line;
 
-use super::super::RefBook;
 use super::super::tokens::{quote_label, short_address};
+use super::super::{RefBook, redact_title};
 use super::delta::full_view;
 use super::{Cursor, Delta, ErrorDisplay, FullReason, RenderedUpdate, notes_line, render_delta};
 
@@ -154,10 +154,10 @@ fn inputs_view(model: &PageModel, tab: &str) -> bool {
     model.tab == tab
 }
 
-pub(crate) fn new_tab_line(index: usize, title: &str) -> String {
+pub(crate) fn new_tab_line(index: usize, title: &str, url: &str) -> String {
     format!(
         "-> new tab {index} {}, now the current tab",
-        quote_label(title).text
+        quote_label(&redact_title(title, url)).text
     )
 }
 
@@ -170,8 +170,10 @@ fn popup_effect(input: &ActionReply<'_>, refs: &mut RefBook) -> Option<(Rendered
             .any(|event| matches!(event, Event::TabOpened { tab, .. } if *tab == new_tab.tab.id))
     {
         let mut full = full_view(&new_tab.look.model, Some(FullReason::FirstLook), refs);
-        full.lines
-            .insert(0, new_tab_line(new_tab.tab.index, &new_tab.tab.title));
+        full.lines.insert(
+            0,
+            new_tab_line(new_tab.tab.index, &new_tab.tab.title, &new_tab.tab.url),
+        );
         return Some((full, new_tab.tab.id.clone()));
     }
     None
@@ -199,7 +201,10 @@ fn effects(
         let mut full = full_view(model, Some(FullReason::PageChanged), refs);
         full.lines.insert(
             0,
-            format!("-> {short} {}{suffix}", quote_label(&model.title).text),
+            format!(
+                "-> {short} {}{suffix}",
+                quote_label(&redact_title(&model.title, &model.url)).text
+            ),
         );
         return (full, model.tab.clone());
     }

@@ -8,7 +8,7 @@ use crate::commands::tabs::short_id;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
 use crate::view::node_line::quote_text;
-use crate::view::v03::ViewOptions;
+use crate::view::v03::{ViewOptions, redact_title};
 
 use super::engine_call::with_engine;
 use super::report::success;
@@ -85,6 +85,16 @@ pub(super) fn tabs(session: &mut Session) -> Result<Vec<TabInfo>, AppError> {
     Ok(tabs)
 }
 
+pub(super) fn ensure_saved_order(session: &mut Session, tab: &str) -> Result<usize, AppError> {
+    let key = format!("tab-order-{}", session.endpoint().port());
+    if let Some(saved) = session.store().read_state(&key)
+        && saved.lines().any(|id| id.trim() == tab)
+    {
+        return Ok(saved.lines().filter(|id| !id.trim().is_empty()).count());
+    }
+    Ok(session.tabs()?.len())
+}
+
 fn order_tabs(order: &[PageTarget], tabs: &mut [TabInfo]) {
     tabs.sort_by_key(|tab| {
         order
@@ -127,14 +137,15 @@ fn listing(tabs: &[TabInfo], current: Option<&str>) -> (String, serde_json::Valu
         let active = current == Some(&tab.id);
         let mark = if active { '*' } else { ' ' };
         let url = redact_url(&tab.url);
+        let title = redact_title(&tab.title, &tab.url);
         lines.push(format!(
             "{mark}[{}] {} {url} id={}",
             tab.index,
-            quote_text(&tab.title),
+            quote_text(&title),
             short_id(&tab.id)
         ));
         values.push(json!({
-            "index": tab.index, "id": tab.id, "url": url, "title": tab.title, "current": active,
+            "index": tab.index, "id": tab.id, "url": url, "title": title, "current": active,
         }));
     }
     (lines.join("\n"), json!(values))

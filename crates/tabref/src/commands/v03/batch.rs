@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use serde_json::json;
-use tabref_core::contract::{ActOptions, Action, ScrollTo, Target, Word, redact_url};
+use tabref_core::contract::{ActOptions, Action, Event, ScrollTo, Target, Word, redact_url};
 use tabref_core::{AppError, ErrorCode};
 
 use crate::cli::five::{note_step, see_step_command};
@@ -152,10 +152,7 @@ fn run_step(
                 .source
                 .split_once(char::is_whitespace)
                 .map_or("", |(_, expr)| expr.trim());
-            session.tabs()?;
-            let result = js(session, expression);
-            let _ = session.tabs();
-            result
+            eval(session, expression, true)
         }
         _ => {
             let (target, action) = action_step(session, state, step, &verb)?;
@@ -191,17 +188,44 @@ fn step_command(step: &BatchStep) -> String {
 }
 
 pub(super) fn js(session: &mut Session, expression: &str) -> Result<Outcome, AppError> {
+    eval(session, expression, false)
+}
+
+fn eval(session: &mut Session, expression: &str, batch: bool) -> Result<Outcome, AppError> {
     let tab = session.tab_id()?;
     let deadline = session.deadline();
-    let value = with_engine(session, |engine| engine.eval(&tab, expression, deadline)).map_err(
-        |mut error| {
-            if let Some(detail) = error.platform_detail.take() {
-                let details = error.details.get_or_insert_with(|| json!({}));
-                details["detail"] = json!(detail);
-            }
-            error
-        },
-    )?;
+    if batch {
+        super::tabs::ensure_saved_order(session, &tab)?;
+        session.connection().call(
+            "Target.setDiscoverTargets",
+            json!({"discover": true}),
+            None,
+            deadline,
+        )?;
+    }
+    let (value, opened_tab) = with_engine(session, |engine| {
+        let cursor = batch.then(|| engine.events_since(&tab, 0).map_or(0, |slice| slice.cursor));
+        let value = engine.eval(&tab, expression, deadline);
+        let opened_tab = cursor.is_some_and(|cursor| {
+            engine.events_since(&tab, cursor).is_ok_and(|slice| {
+                slice
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, Event::TabOpened { .. }))
+            })
+        });
+        Ok((value, opened_tab))
+    })?;
+    if opened_tab {
+        let _ = session.tabs();
+    }
+    let value = value.map_err(|mut error| {
+        if let Some(detail) = error.platform_detail.take() {
+            let details = error.details.get_or_insert_with(|| json!({}));
+            details["detail"] = json!(detail);
+        }
+        error
+    })?;
     let text = value
         .as_str()
         .map_or_else(|| value.to_string(), str::to_owned);

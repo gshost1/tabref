@@ -8,7 +8,6 @@ use tabref_page::CapturedImage;
 use crate::commands::screenshot::saved;
 use crate::commands::screenshot_path::{default_out, screenshot_path};
 use crate::commands::target_spec::TargetSpec;
-use crate::daemon::caller_state::CallerState;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
 use crate::view::row_window::RowWindow as LegacyWindow;
@@ -23,8 +22,6 @@ use crate::view::v03::{
 use super::engine_call::with_engine;
 use super::report::{carry_error, encoded, success};
 use super::state::State;
-
-mod locate;
 
 pub(super) enum Scope<'a> {
     Page,
@@ -46,39 +43,43 @@ pub(super) fn view(
     let deadline = session.deadline();
     let mut refs = state.refs(&tab);
     let since = cursor.cursors.get(&tab).map(|cursor| cursor.version);
-    let mut look = with_engine(session, |engine| engine.look(&tab, None, since, deadline))?;
+    let target = match scope {
+        Scope::Root(target) | Scope::Text(target) => {
+            Some(match super::action::target_arg(target)? {
+                TargetSpec::Ref(reference) => Target::Id(resolve_ref(&refs, &tab, &reference)?),
+                TargetSpec::Find(locator) => Target::Locate(locator),
+            })
+        }
+        _ => None,
+    };
+    let (mut look, resolved) = with_engine(session, |engine| {
+        let look = engine.look(&tab, None, since, deadline)?;
+        let resolved = target
+            .as_ref()
+            .map(|target| engine.resolve(&tab, target, None, deadline));
+        Ok((look, resolved))
+    })?;
+    let resolved = resolved.transpose().map_err(|refusal| {
+        let id = match target {
+            Some(Target::Id(id)) => Some(id),
+            _ => None,
+        };
+        super::action::refused(
+            &see_refusal(refusal),
+            command,
+            None,
+            id,
+            &look,
+            &look,
+            &cursor,
+            &mut refs,
+        )
+    })?;
     let model = &mut look.model;
     let (root, main) = match scope {
         Scope::Page => (None, false),
         Scope::Main => (None, true),
-        Scope::Root(target) | Scope::Text(target) => {
-            let root = match super::action::target_arg(target)? {
-                TargetSpec::Ref(reference) => {
-                    let id = resolve_ref(&refs, &tab, &reference)?;
-                    if !contains(&model.body, id) && !contains(&model.dialogs, id) {
-                        return Err(surface_ref_error(&reference, RefError::StaleRef));
-                    }
-                    id
-                }
-                TargetSpec::Find(locator) => {
-                    let block = (locator.role.is_none()
-                        && locator.nth.is_none()
-                        && locator.scope.is_none())
-                    .then(|| section_root(model, unquote(target)).ok())
-                    .flatten();
-                    match block.map_or_else(|| locate::resolve(model, &Target::Locate(locator)), Ok)
-                    {
-                        Ok(id) => id,
-                        Err(refusal) => {
-                            return Err(refused_target(
-                                refusal, command, &look, &cursor, &mut refs,
-                            ));
-                        }
-                    }
-                }
-            };
-            (Some(root), matches!(scope, Scope::Text(_)))
-        }
+        Scope::Root(_) | Scope::Text(_) => (resolved, matches!(scope, Scope::Text(_))),
         Scope::Section(label) => {
             let label = unquote(label);
             let root = match section_root(model, label) {
@@ -127,13 +128,6 @@ fn unquote(label: &str) -> &str {
         }
     }
     label
-}
-
-fn contains(block: &Block, id: NodeId) -> bool {
-    block.id == id
-        || block.items.iter().any(|item| {
-            item.id() == id || matches!(item, Item::Block(child) if contains(child, id))
-        })
 }
 
 fn heading_range<'a>(block: &'a Block, label: &str) -> Option<&'a [Item]> {
@@ -328,19 +322,13 @@ pub(super) fn ref_like(text: &str) -> bool {
         || crate::commands::target_spec::looks_like_ref(text)
 }
 
-fn refused_target(
-    mut refusal: Refusal,
-    command: &str,
-    look: &Look,
-    caller: &CallerState,
-    refs: &mut RefBook,
-) -> AppError {
+fn see_refusal(mut refusal: Refusal) -> Refusal {
     if refusal.code == RefusalCode::TargetKind
         && let Some(details) = refusal.details.as_object_mut()
     {
         details.insert("verb".to_owned(), json!("see"));
     }
-    super::action::refused(&refusal, command, None, None, look, look, caller, refs)
+    refusal
 }
 
 #[cfg(test)]

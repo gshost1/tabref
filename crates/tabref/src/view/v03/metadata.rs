@@ -4,8 +4,16 @@ use super::{body::quantity, tokens::quote_label};
 
 pub(super) const FIND_HINT: &str = "tabref see --find <text>";
 
+pub(crate) fn redact_title(title: &str, url: &str) -> String {
+    if title == url || url.split_once("://").is_some_and(|(_, rest)| rest == title) {
+        redact_url(title)
+    } else {
+        title.to_owned()
+    }
+}
+
 pub(super) fn header(model: &PageModel) -> String {
-    let title = quote_label(&model.title).text;
+    let title = quote_label(&redact_title(&model.title, &model.url)).text;
     let title = if title == "\"\"" {
         "(untitled)".to_owned()
     } else {

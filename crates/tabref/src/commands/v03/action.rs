@@ -42,7 +42,7 @@ pub(super) fn run(
         options,
     } = call;
     let tab = session.tab_id()?;
-    let order_before = session.tabs()?;
+    let tab_count_before = super::tabs::ensure_saved_order(session, &tab)?;
     let mut refs = state.refs(&tab);
     let caller = state.read(&tab)?;
     let cursor = caller.cursors.get(&tab);
@@ -87,7 +87,7 @@ pub(super) fn run(
             let look = engine.look(id, None, None, deadline).ok()?;
             let info = info.unwrap_or_else(|| TabInfo {
                 id: id.clone(),
-                index: order_before.len(),
+                index: tab_count_before,
                 title: look.model.title.clone(),
                 url: look.model.url.clone(),
             });
@@ -95,7 +95,6 @@ pub(super) fn run(
         });
         Ok((before, after, result, popup))
     })?;
-    let order = session.tabs();
     let outcome = match result {
         Ok(outcome) => outcome,
         Err(refusal) => {
@@ -111,6 +110,11 @@ pub(super) fn run(
             ));
         }
     };
+    let order = outcome
+        .events
+        .iter()
+        .any(|event| matches!(event, Event::TabOpened { .. }))
+        .then(|| session.tabs());
     let closed = after
         .as_ref()
         .is_err_and(|error| error.kind() == Some("cdp_target_gone"));
@@ -118,7 +122,10 @@ pub(super) fn run(
         session.forget_tab();
     }
     let popup = popup.and_then(|(info, look)| {
-        let info = super::tabs::number_popup(info, order);
+        let info = match order {
+            Some(order) => super::tabs::number_popup(info, order),
+            None => info,
+        };
         session.use_tab(&info.id).ok()?;
         Some((info, look))
     });
