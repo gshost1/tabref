@@ -211,7 +211,10 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
   `Uncertain` with the settle and changes seen so far.
 - LegacyEngine retains the original `AppError` in `Refusal.legacy` for a refusal and in
   `LegacyReport.error` for an error after delivery. MirrorEngine leaves these fields `None`.
-  `{subject}` = the ref label, `{ref}` = the bare ref id; the surface replaces both in Refusal.legacy and LegacyReport.error messages for Target::Id.
+  `{subject}` = the ref label, `{ref}` = the ref as 0.2 prints it, e.g. `@s1:e4`.
+  The surface replaces these in `Refusal.legacy` and `LegacyReport.error` messages for `Target::Id`.
+  Stale ID-resolution messages end in `{fresh}`, which the surface replaces with
+  `; fresh: <ref> (retry with it)` or with nothing if it has no fresh ref.
   Locator subjects use 0.2's quoted text form. Late follow failures are reported in `late`, not
   `error`, and do not change delivery verification.
   `new_tab` identifies a popup that attached; the surface persists the tab switch and owns

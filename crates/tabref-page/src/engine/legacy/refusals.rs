@@ -7,6 +7,13 @@ pub(super) fn target_kind() -> AppError {
         .with_details(serde_json::json!({ "kind": "target_kind" }))
 }
 
+pub(super) fn with_fresh_marker(mut error: AppError) -> AppError {
+    if error.code == ErrorCode::StaleRef {
+        error.message.push_str("{fresh}");
+    }
+    error
+}
+
 pub(super) fn refusal(error: AppError) -> Refusal {
     let tagged = error
         .kind()

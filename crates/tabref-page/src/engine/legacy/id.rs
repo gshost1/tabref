@@ -2,6 +2,11 @@ use tabref_core::contract::NodeId;
 
 use crate::ElementToken;
 
+/// The LegacyEngine control ID for a 0.2 element token.
+pub fn control_id(token: &ElementToken) -> NodeId {
+    element_id(token, "control")
+}
+
 pub(super) fn element_id(token: &ElementToken, kind: &str) -> NodeId {
     hash(&format!("{token}:{kind}"))
 }
