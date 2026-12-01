@@ -11,6 +11,7 @@ use tabref_cdp::{attach_to_target, connect, list_page_targets};
 use tabref_core::Deadline;
 
 use super::attach_checks::CpuLoad;
+use super::common::port_lock::lock_9222;
 use super::common::{Harness, Run, harness, harness_home, live};
 
 fn command(home: &Path, args: &[&str]) -> Run {
@@ -214,6 +215,7 @@ fn measure_supervisor_scenarios() {
 }
 
 fn cold_batch() {
+    let _port = lock_9222();
     let workers: Vec<_> = (0..4)
         .map(|_| {
             std::thread::spawn(|| {

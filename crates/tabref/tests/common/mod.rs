@@ -5,6 +5,7 @@ pub mod focus_page;
 pub mod lazy_site;
 #[cfg(unix)]
 pub mod own_chrome;
+pub mod port_lock;
 #[cfg(unix)]
 pub mod slow_serve;
 
