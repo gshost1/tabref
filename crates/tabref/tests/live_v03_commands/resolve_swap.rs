@@ -66,6 +66,59 @@ fn directional_scroll_prefers_the_exact_block_over_a_same_named_button() {
 }
 
 #[test]
+fn directional_scroll_requires_a_scrollable_block_for_explicit_labels() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[
+        (
+            "/pick",
+            r#"<section aria-label="Pick"><p>Not scrollable</p></section>
+            <div id="scrollbox" style="height:120px;overflow:auto">
+            <button>Pick</button><p style="height:900px">Rows</p></div>"#,
+        ),
+        (
+            "/files",
+            r#"<section aria-label="Files">
+            <section id="scrollbox" aria-label="Files" style="height:120px;overflow:auto">
+            <p style="height:900px">Rows</p></section></section>"#,
+        ),
+        (
+            "/docs",
+            r#"<div id="scrollbox" style="height:120px;overflow:auto">
+            <button>Docs</button><p style="height:900px">Rows</p></div>"#,
+        ),
+    ]);
+    let harness = harness("v03-scroll-scrollable-label");
+    let run = |args: &[&str]| harness.run(&[&["--format", "0.3", "--json"][..], args].concat());
+    for (path, step, message, pixels) in [
+        ("/pick", r#"scroll down "Pick""#, None, 600),
+        ("/files", r#"scroll down in "Files""#, None, 600),
+        (
+            "/docs",
+            r#"scroll down in "Docs""#,
+            Some(r#"no scrollable block is labelled "Docs""#),
+            0,
+        ),
+    ] {
+        assert!(run(&["open", &format!("http://127.0.0.1:{port}{path}")]).ok);
+        let result = run(&["do", step]);
+        assert_eq!(result.ok, message.is_none(), "{step}: {}", result.stdout);
+        if let Some(message) = message {
+            assert_eq!(result.json()["error"]["code"], "locate_not_found");
+            assert_eq!(result.json()["error"]["message"], message);
+        }
+        let position = run(&["js", "document.querySelector('#scrollbox').scrollTop"]);
+        assert_eq!(
+            position.json()["data"]["value"],
+            pixels,
+            "{step}: {}",
+            result.stdout
+        );
+    }
+}
+
+#[test]
 fn see_prefers_exact_block_labels_then_heading_sections() {
     if !live() {
         return;

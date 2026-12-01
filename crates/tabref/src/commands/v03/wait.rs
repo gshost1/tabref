@@ -127,10 +127,10 @@ pub(super) fn run(
                     && (error.code == ErrorCode::StaleRef
                         || error.kind() == Some("cdp_node_gone")) =>
             {
-                let (code, name) = if error.kind() == Some("cdp_node_gone") {
-                    (RefusalCode::CdpNodeGone, "cdp_node_gone")
-                } else {
+                let (code, name) = if error.code == ErrorCode::StaleRef {
                     (RefusalCode::StaleRef, "stale_ref")
+                } else {
+                    (RefusalCode::CdpNodeGone, "cdp_node_gone")
                 };
                 if let (Some(before), Ok(after)) =
                     (before, engine.look(&tab, None, since, deadline))

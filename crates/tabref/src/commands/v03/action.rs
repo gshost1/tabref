@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use tabref_core::contract::{
-    ActOptions, Action, Block, Control, Deadline, Engine, Event, Item, Locator, Look, NodeId,
-    Refusal, RefusalCode, ScrollTo, Since, TabId, TabInfo, Target,
+    ActOptions, Action, Block, Control, Deadline, Engine, Event, Item, Look, NodeId, Refusal,
+    RefusalCode, ScrollTo, Since, TabId, TabInfo, Target,
 };
 use tabref_core::{AppError, ErrorCode};
 
@@ -206,25 +206,13 @@ fn scroll_action(
         return engine.act(tab, target, action.clone(), options, deadline);
     };
     let block = Target::Block(label.to_owned());
-    match engine.resolve(tab, &block, None, deadline) {
+    match engine.resolve(tab, &block, Some(action), deadline) {
         Ok(_) => engine.act(tab, block, action.clone(), options, deadline),
-        Err(missing) if missing.code == RefusalCode::LocateNotFound => {
-            if !matches!(target, Target::Block(_)) {
-                return engine.act(tab, target, action.clone(), options, deadline);
-            }
-            let target = Target::Locate(Locator {
-                name: Some(label.to_owned()),
-                ..Locator::default()
-            });
-            engine
-                .act(tab, target, action.clone(), options, deadline)
-                .map_err(|refusal| {
-                    if refusal.code == RefusalCode::LocateNotFound {
-                        missing
-                    } else {
-                        refusal
-                    }
-                })
+        Err(missing)
+            if missing.code == RefusalCode::LocateNotFound
+                && !matches!(target, Target::Block(_)) =>
+        {
+            engine.act(tab, target, action.clone(), options, deadline)
         }
         Err(refusal) => Err(refusal),
     }

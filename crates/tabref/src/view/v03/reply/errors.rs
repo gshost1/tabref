@@ -358,6 +358,10 @@ fn token(context: &mut RefusalContext<'_>, control: &Control) -> (String, Option
 mod target_kind_tests;
 
 #[cfg(test)]
+#[path = "errors/node_gone_tests.rs"]
+mod node_gone_tests;
+
+#[cfg(test)]
 mod timeout_tests {
     use super::*;
 
