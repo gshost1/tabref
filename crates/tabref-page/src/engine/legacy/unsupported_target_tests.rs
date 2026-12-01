@@ -85,13 +85,7 @@ fn check_and_uncheck_require_a_checked_state_only_in_act() {
             "DOM node 9 has no checked state",
         )
         .with_disposition(DeliverySemantics::not_delivered());
-        assert_wrong_element(
-            &result,
-            verb,
-            kind,
-            "a checkbox, radio button, switch, or other control with a checked state",
-            &legacy,
-        );
+        assert_wrong_element(&result, verb, kind, "a checkbox", &legacy);
     }
 }
 

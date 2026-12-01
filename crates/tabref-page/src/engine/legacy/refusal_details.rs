@@ -263,10 +263,7 @@ impl ActionDetails {
                     error.message == format!("DOM node {id} has no checked state")
                 }) =>
             {
-                Some((
-                    "a checkbox, radio button, switch, or other control with a checked state",
-                    None,
-                ))
+                Some(("a checkbox", None))
             }
             "upload" if error.kind() == Some("no_file_input") => Some(("a file input", None)),
             "type" | "append" if error.kind() == Some("cdp_whole_value_input") => Some((
