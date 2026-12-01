@@ -45,7 +45,7 @@ fn opaque_hosts(
         .object(conn, 0, deadline)?
         .ok_or_else(|| AppError::internal("Shadow scan has no document object"))?;
     let reply = conn
-        .send_raw(
+        .send_raw_deep(
             "DOM.describeNode",
             json!({"objectId": object_id, "depth": CLOSED_SHADOW_DEPTH, "pierce": true}),
             Some(&world.session_id),

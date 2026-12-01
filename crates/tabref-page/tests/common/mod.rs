@@ -242,7 +242,7 @@ pub fn assert_replays_frames(port: u16) {
     }
 }
 
-struct Replay {
+pub struct Replay {
     roots: Vec<NodeId>,
     nodes: BTreeMap<NodeId, Node>,
 }
@@ -313,6 +313,13 @@ impl Replay {
 
     pub fn assert_matches(&self, dump: &Dump) {
         assert_eq!(self.roots, dump.roots);
+        assert_eq!(
+            self.reached(),
+            dump.nodes.iter().map(|node| (node.id, node)).collect()
+        );
+    }
+
+    pub fn reached(&self) -> BTreeMap<NodeId, &Node> {
         let mut stack = self.roots.clone();
         let mut reached = BTreeMap::new();
         while let Some(id) = stack.pop() {
@@ -321,10 +328,7 @@ impl Replay {
             stack.extend(&node.kids);
             stack.extend(node.shadow);
         }
-        assert_eq!(
-            reached,
-            dump.nodes.iter().map(|node| (node.id, node)).collect()
-        );
+        reached
     }
 }
 

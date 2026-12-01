@@ -66,7 +66,13 @@ impl CdpConnection {
                 Ok(None)
             }
             Some(Incoming::UnreadableReply { id }) => {
-                if text.len() < RAW_SCAN_MIN && self.settle_raw(text) {
+                if text.len() < RAW_SCAN_MIN
+                    && self
+                        .replies
+                        .waiter(id)
+                        .is_some_and(|waiter| waiter.raw_deep)
+                    && self.settle_raw(text)
+                {
                     return Ok(None);
                 }
                 if self.replies.take_late_script_session(id).is_some() {

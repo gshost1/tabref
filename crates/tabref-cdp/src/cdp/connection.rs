@@ -210,6 +210,7 @@ impl CdpConnection {
                 session_id: session_id.map(str::to_owned),
                 params: tracked,
                 raw: false,
+                raw_deep: false,
             },
         );
         if local {
@@ -239,7 +240,21 @@ impl CdpConnection {
         deadline: Deadline,
     ) -> Result<u64, AppError> {
         let id = self.send(method, params, session_id, deadline)?;
-        self.replies.mark_raw(id);
+        self.replies.mark_raw(id, false);
+        Ok(id)
+    }
+
+    /// Like `send_raw`, including small replies that exceed the JSON parser's
+    /// depth limit. The caller must use a decoder that handles deeper nesting.
+    pub fn send_raw_deep(
+        &mut self,
+        method: &str,
+        params: Value,
+        session_id: Option<&str>,
+        deadline: Deadline,
+    ) -> Result<u64, AppError> {
+        let id = self.send(method, params, session_id, deadline)?;
+        self.replies.mark_raw(id, true);
         Ok(id)
     }
 

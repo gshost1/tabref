@@ -95,7 +95,8 @@ impl BindingQueue {
 
 impl CdpConnection {
     /// Routes future calls for this binding outside the general event buffer.
-    pub fn register_binding(&mut self, name: impl Into<String>) {
+    #[cfg(test)]
+    fn register_binding(&mut self, name: impl Into<String>) {
         self.bindings
             .get_or_insert_with(Box::default)
             .names
@@ -104,7 +105,8 @@ impl CdpConnection {
     }
 
     /// Drains queued calls for this binding in arrival order.
-    pub fn take_binding_calls(&mut self, name: &str) -> Vec<BindingCall> {
+    #[cfg(test)]
+    fn take_binding_calls(&mut self, name: &str) -> Vec<BindingCall> {
         let mut calls = Vec::new();
         if let Some(queue) = self.drain_binding(name) {
             let mut lifecycle = Vec::new();

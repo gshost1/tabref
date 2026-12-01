@@ -8,6 +8,7 @@
   const nodes = new Map();
   const reclaimed = new FinalizationRegistry(id => { nodes.delete(id); roots.delete(id); });
   const observed = new WeakSet();
+  const fresh = new Set();
   const roots = new Set();
   const late = new Map();
   const controls = new Map();
@@ -92,7 +93,9 @@
         else if (shadow) parent.shadow = value.id;
         else parent.kids.push(value.id);
       }
-      if (root) stack.push({node: root, parent: value, shadow: true});
+      if (root && (!history || (observed.has(root) && !fresh.has(root)))) {
+        stack.push({node: root, parent: value, shadow: true});
+      }
       for (let index = children.length - 1; index >= 0; index--) {
         if (included(children[index])) stack.push({node: children[index], parent: value});
       }
@@ -139,6 +142,7 @@
   function observe(root) {
     if (observed.has(root)) return;
     observed.add(root);
+    if (root !== document) fresh.add(root);
     roots.add(identify(root));
     observer.observe(root, {subtree: true, childList: true, attributes: true, characterData: true});
     for (const type of ['input', 'change', 'toggle']) root.addEventListener(type, onProp, true);
@@ -202,7 +206,7 @@
         late.delete(id);
       } else if (host.shadowRoot) {
         late.delete(id);
-        trackShadow(host);
+        if (!observed.has(host.shadowRoot)) sweepShadows(host);
       } else if (host.matches(':defined')) {
         if (until === null) late.set(id, now + 1_000);
         else if (now >= until) late.delete(id);
@@ -210,27 +214,20 @@
     }
   }
 
-  function trackShadow(host) {
-    const root = host.shadowRoot;
-    if (root && !observed.has(root)) sweepShadows(host, true);
-  }
-
-  function sweepShadows(root, announce) {
-    const todo = [[root, announce]];
+  function sweepShadows(root) {
+    const todo = [root];
     while (todo.length) {
-      const [tree, report] = todo.pop();
+      const tree = todo.pop();
       const walker = document.createTreeWalker(tree, NodeFilter.SHOW_ELEMENT);
       let host = tree.nodeType === Node.ELEMENT_NODE ? tree : walker.nextNode();
       for (; host; host = walker.nextNode()) {
         const shadow = host.shadowRoot;
         if (!shadow) continue;
-        const unseen = !observed.has(shadow);
-        if (unseen) {
+        if (!observed.has(shadow)) {
           observe(shadow);
           scan(shadow);
-          if (report) append({shadow, target: identify(host)});
         }
-        todo.push([shadow, report && !unseen]);
+        todo.push(shadow);
       }
     }
   }
@@ -274,7 +271,6 @@
   }
 
   function subtree(node, history) {
-    if (node.nodeType === Node.ELEMENT_NODE) sweepShadows(node, false);
     const {roots, nodes, nodes_left} = readTree([node], nodeBudget, history);
     if (nodes_left) throw new RangeError('oversize subtree');
     return {root: roots[0], nodes};
@@ -282,11 +278,6 @@
 
   function recordFor(entry, history) {
     if (entry.record) return entry.record;
-    if (entry.shadow) {
-      if (history.shadowHosts.has(entry.target)) return null;
-      return {t: 'children', target: entry.target,
-        added: [subtree(entry.shadow, history)], removed: [], prev: null};
-    }
     const {mutation} = entry;
     const {target} = mutation;
     switch (mutation.type) {
@@ -303,16 +294,34 @@
         let before = start - 1;
         while (before >= 0 && !included(list[before])) before--;
         const added = Array.from(mutation.addedNodes).filter(included)
-          .map(node => subtree(node, history));
-        for (const tree of added) for (const child of tree.nodes) {
-          if (child.shadow !== undefined) history.shadowHosts.add(child.id);
-        }
+          .map(node => {
+            if (node.nodeType === Node.ELEMENT_NODE) sweepShadows(node);
+            return subtree(node, history);
+          });
         const removed = Array.from(mutation.removedNodes).filter(included).map(identify);
         return added.length || removed.length ? {t: 'children', target: identify(target),
           added, removed, prev: before < 0 ? null : identify(list[before])} : null;
       }
       default:
         return null;
+    }
+  }
+
+  function* batchRecords(entries) {
+    const history = historicalChildren(entries);
+    for (const entry of entries) {
+      const record = recordFor(entry, history);
+      if (record) yield record;
+    }
+    for (const root of fresh) {
+      if (!root.host.isConnected) continue;
+      let ancestor = root.host.getRootNode();
+      while (ancestor instanceof ShadowRoot && !fresh.has(ancestor)) {
+        ancestor = ancestor.host.getRootNode();
+      }
+      if (fresh.has(ancestor)) continue;
+      yield {t: 'children', target: identify(root.host),
+        added: [subtree(root)], removed: [], prev: null};
     }
   }
 
@@ -325,16 +334,13 @@
       reset('record_overflow');
       return true;
     }
-    if (!entries.length) return false;
+    if (!entries.length && !fresh.size) return false;
     const prefix = JSON.stringify({t: 'batch', v: 1, doc, seq: seq + 1, url: location.href.toWellFormed(), title: document.title.toWellFormed()});
     let bytes = encoder.encode(prefix).length + 13;
     const records = [];
     try {
-      const history = historicalChildren(entries);
-      history.shadowHosts = new Set();
-      for (const entry of entries) {
-        const record = recordFor(entry, history);
-        if (!record) continue;
+      for (const record of batchRecords(entries)) {
+        if (records.length === maxRecords) return reset('record_overflow'), true;
         const json = JSON.stringify(record);
         bytes += encoder.encode(json).length + 1;
         if (bytes > maxBytes) {
@@ -361,12 +367,13 @@
     clearTimeout(timer);
     timer = undefined;
     collect(observer.takeRecords());
-    if (sweep) sweepShadows(document, true);
+    if (sweep) sweepShadows(document);
     checkLate();
     checkControls();
     clearTimeout(timer);
     timer = undefined;
     if (send()) last = performance.now();
+    fresh.clear();
     if (late.size || controls.size) timer = setTimeout(drain, interval);
     return seq;
   }
@@ -383,7 +390,8 @@
 
   globalThis[key] = {dump, facts, flush, node, idOf, doc, stop};
   observe(document);
-  sweepShadows(document, false);
+  sweepShadows(document);
+  fresh.clear();
   scan(document);
   binding(JSON.stringify({t: 'hello', v: 1, doc, seq, url: location.href.toWellFormed(), title: document.title.toWellFormed()}));
 })();

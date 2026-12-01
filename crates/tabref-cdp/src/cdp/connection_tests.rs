@@ -381,3 +381,6 @@ fn a_cancelled_caller_stops_waiting_and_sends_nothing_more() {
     assert_eq!(again.details.unwrap()["kind"], "cancelled");
     assert!(!connection.is_closed());
 }
+
+#[path = "raw_reply_tests.rs"]
+mod raw_reply_tests;
