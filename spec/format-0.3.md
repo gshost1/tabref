@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 9 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 10 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -90,7 +90,7 @@ one `{see}` away.
   `disabled`, `readonly`, `required`, `invalid`.
 - Page text inside delta lines, event lines and error messages follows §A4's bracket rule (`\[`, `\]`).
 - Several controls on one line are separated by one space. Controls that sit next to each other share a line up
-  to 110 characters.
+  to 110 printed characters (indent and escapes included).
 
 Examples:
 
@@ -136,7 +136,8 @@ The last line of every view is the footer.
 -- 24 lines, 1.5k chars; cut: 10 rows; more: {rows 21-} | {find <text>}
 ```
 
-- `N lines` counts printed body lines. Characters print exact under 1,000 (`690 chars`), else with one decimal and
+- `N lines` counts printed body lines; `N chars` counts the printed body lines' characters (indent, escapes and
+  each line's newline included; caps and cuts still count page characters, §A4). Characters print exact under 1,000 (`690 chars`), else with one decimal and
   `k` (`1.5k chars`).
 - `all shown`, or `cut: ` and what was left out, then `more: ` and the commands that show it, joined by ` | `.
   What was left out is a list joined by `, ` of: `N rows`, `N items`, `N lines` (code lines and the view budget),
@@ -571,9 +572,8 @@ history rows with a script); alias removal in 0.4 waits on students retrained on
 `--format 0.2` until then (§B1). Accepted as written: `no visible page change` with its `; not checked:` suffix,
 the reason lines, the cut markers, no milliseconds in text.
 
-Settled by contract PR #151 (merging): `Block.rows_below: Option<u32>` (also on `BlockMeta`) feeds the
+Settled by contract PR #151 (merged 2026-12-01): `Block.rows_below: Option<u32>` (also on `BlockMeta`) feeds the
 unloaded-rows marker (§A5), and `BlockKind::AlertDialog` feeds `alert "<label>":` (§B4, MirrorEngine only).
-Until #151 merges, tabref prints neither.
 
 Still open:
 
