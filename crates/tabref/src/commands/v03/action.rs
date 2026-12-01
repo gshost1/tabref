@@ -187,8 +187,13 @@ pub(super) fn refused(
 ) -> AppError {
     let code = serde_json::to_value(refusal.code).unwrap_or_default();
     let code = code.as_str().unwrap_or("action_failed");
-    let target = target_id.and_then(|id| {
-        control(&before.model.body, id).or_else(|| control(&before.model.dialogs, id))
+    let display_id =
+        target_id.or_else(|| refusal.details.pointer("/target/id")?.as_u64().map(NodeId));
+    let target = display_id.and_then(|id| {
+        control(&before.model.body, id)
+            .or_else(|| control(&before.model.dialogs, id))
+            .or_else(|| control(&after.model.body, id))
+            .or_else(|| control(&after.model.dialogs, id))
     });
     let fallback = ErrorText {
         message: refusal

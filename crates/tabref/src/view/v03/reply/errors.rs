@@ -1,7 +1,5 @@
-use std::fmt::Write as _;
-
 use serde_json::Value;
-use tabref_core::contract::{BlockKind, Control, PageModel, Refusal, RefusalCode};
+use tabref_core::contract::{Control, PageModel, Refusal, RefusalCode};
 use tabref_page::{cut_chars, escape_line, squash};
 
 use super::super::RefBook;
@@ -9,6 +7,7 @@ use super::super::body::{Node, find};
 use super::super::tokens::{escape_brackets, quote_label};
 use super::page_text::token as control_token;
 mod legacy;
+mod locate;
 pub(crate) use legacy::{refusal_details, refusal_text};
 
 #[derive(Clone, Debug, serde::Deserialize)]
@@ -168,63 +167,7 @@ pub(crate) fn display_target_refusal(
             .collect()
     };
     let text = match refusal.code {
-        LocateNotFound | LocateAmbiguous => {
-            let query = field("query")?;
-            let mut candidates = Vec::new();
-            for id in &refusal.candidates {
-                match find(&context.model.body, *id).or_else(|| find(&context.model.dialogs, *id)) {
-                    Some(Node::Control(control)) => candidates.push(token(context, control).0),
-                    Some(Node::Block(block)) => {
-                        let kind = match &block.kind {
-                            BlockKind::Landmark(kind) => kind,
-                            BlockKind::List => "list",
-                            BlockKind::Table => "table",
-                            _ => "block",
-                        };
-                        candidates.push(format!(
-                            "[{kind} {}]",
-                            escape_brackets(&squash(block.label.as_deref().unwrap_or("")))
-                        ));
-                    }
-                    _ => {}
-                }
-            }
-            let count = number("count").unwrap_or(refusal.candidates.len() as u64);
-            match (refusal.code, field("kind") == Some("block")) {
-                (LocateNotFound, true) => line(
-                    format!(
-                        "no scrollable block is labelled {}",
-                        quote_label(query).text
-                    ),
-                    None,
-                ),
-                (LocateAmbiguous, true) => line(
-                    format!(
-                        "{count} blocks are labelled {}: {}",
-                        quote_label(query).text,
-                        candidates.join(", ")
-                    ),
-                    Some("tabref do scroll down <ref of a control inside it>"),
-                ),
-                (LocateNotFound, false) => {
-                    let mut message = format!("no control matches {}", escape_brackets(query));
-                    if candidates.is_empty() {
-                        show_update = true;
-                    } else {
-                        let _ = write!(message, "; closest: {}", candidates.join(", "));
-                    }
-                    line(message, None)
-                }
-                _ => line(
-                    format!(
-                        "{count} controls match {}: {}",
-                        escape_brackets(query),
-                        candidates.join(", ")
-                    ),
-                    Some("add nth N or in \"<text near it>\""),
-                ),
-            }
-        }
+        LocateNotFound | LocateAmbiguous => locate::display(refusal, context, &mut show_update)?,
         LocateNthOutOfRange => line(
             format!(
                 "{} nth {} asks past the {} matches",

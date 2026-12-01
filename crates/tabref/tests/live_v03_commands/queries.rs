@@ -1,6 +1,113 @@
 use super::{harness, live, serve};
 
 #[test]
+fn engine_locator_refusals_render_a11_tokens_and_keep_all_candidates() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[(
+        "/",
+        concat!(
+            "<button>Save draft</button>",
+            "<button>Edit</button><button>Edit</button><button>Edit</button>",
+            "<button>Edit</button><button>Edit</button>",
+            "<select aria-label='Size'><option>Small</option><option>Medium regular</option>",
+            "<option>Medium tall</option></select>",
+            "<section aria-label='Files' style='height:60px;overflow:auto'><p style='height:300px'>First</p></section>",
+            "<section aria-label='Files' style='height:60px;overflow:auto'><p style='height:300px'>Second</p></section>",
+        ),
+    )]);
+    let harness = harness("v03-a11-engine");
+    let run = |args: &[&str]| harness.run(&[&["--format", "0.3", "--json"][..], args].concat());
+    let opened = run(&["open", &format!("http://127.0.0.1:{port}/")]);
+    assert!(opened.ok, "{}{}", opened.stdout, opened.stderr);
+    let fail = |step: &str| {
+        let output = run(&["do", step]);
+        assert!(!output.ok, "{step}: {}", output.stdout);
+        output.json()
+    };
+    let missing = fail(r#"click button "Sav draft""#);
+    assert_eq!(missing["error"]["code"], "locate_not_found", "{missing}");
+    let line = missing["error"]["message"].as_str().unwrap();
+    assert!(
+        line.starts_with(r#"no control matches button "Sav draft"; closest: [e"#)
+            && line.contains("button Save draft]"),
+        "{line}"
+    );
+
+    let ambiguous = fail(r#"click "Edit""#);
+    assert_eq!(
+        ambiguous["error"]["code"], "locate_ambiguous",
+        "{ambiguous}"
+    );
+    let line = ambiguous["error"]["message"].as_str().unwrap();
+    assert!(line.starts_with(r#"5 controls match "Edit": [e"#), "{line}");
+    assert_eq!(line.matches("button Edit]").count(), 3, "{line}");
+    assert!(line.ends_with(", … 2 more"), "{line}");
+    assert_eq!(
+        ambiguous["error"]["details"]["candidates"]
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
+
+    for (step, code, expected) in [
+        (
+            r#"click "Edit" nth 6"#,
+            "locate_nth_out_of_range",
+            r#""Edit" nth 6 asks past the 5 matches"#,
+        ),
+        (
+            r#"click "Edit" in "Unknown area""#,
+            "locate_scope_not_found",
+            r#"no text "Unknown area" to look near"#,
+        ),
+        (
+            r#"scroll down in "Missing files""#,
+            "locate_not_found",
+            r#"no scrollable block is labelled "Missing files""#,
+        ),
+        (
+            r#"scroll down in "Files""#,
+            "locate_ambiguous",
+            r#"2 blocks are labelled "Files": [region Files], [region Files]"#,
+        ),
+    ] {
+        let reply = fail(step);
+        assert_eq!(reply["error"]["code"], code, "{step}: {reply}");
+        assert_eq!(reply["error"]["message"], expected, "{step}: {reply}");
+        if step.starts_with("scroll") {
+            assert_eq!(reply["error"]["details"]["kind"], "block");
+        }
+    }
+    let unavailable = fail(r#"select "Size" Large"#);
+    assert_eq!(
+        unavailable["error"]["code"], "option_unavailable",
+        "{unavailable}"
+    );
+    assert!(
+        unavailable["error"]["message"]
+            .as_str()
+            .unwrap()
+            .ends_with(r#"has no option "Large"; options: Small | Medium regular | Medium tall"#),
+        "{unavailable}"
+    );
+    let ambiguous_option = fail(r#"select "Size" Medium"#);
+    assert_eq!(
+        ambiguous_option["error"]["code"], "option_ambiguous",
+        "{ambiguous_option}"
+    );
+    assert!(
+        ambiguous_option["error"]["message"]
+            .as_str()
+            .unwrap()
+            .ends_with(r#"match "Medium": Medium regular, Medium tall"#),
+        "{ambiguous_option}"
+    );
+}
+
+#[test]
 fn view_resolves_locators_and_heading_sections() {
     if !live() {
         return;

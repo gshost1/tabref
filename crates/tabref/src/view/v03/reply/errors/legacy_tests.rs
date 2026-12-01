@@ -68,6 +68,68 @@ fn with_context<T>(
 }
 
 #[test]
+fn odd_target_kinds_use_the_engine_words_verbatim() {
+    for kind in ["a locator", "that ref"] {
+        let refusal = Refusal {
+            code: RefusalCode::TargetKind,
+            details: json!({"verb": "press", "target_kind": kind}),
+            candidates: Vec::new(),
+            legacy: Some(AppError::new(
+                ErrorCode::InvalidArgs,
+                "unexpected {ref}{fresh}",
+            )),
+        };
+        let message = format!("press takes a control, not {kind}");
+        with_context("Save", 12, |context| {
+            context.target = None;
+            let display = display_target_refusal(&refusal, context, kind == "that ref").unwrap();
+            let reply = render_error(&display, &[], None, context.refs);
+            let json = serde_json::to_value(error_json(
+                "tabref do press Enter",
+                &reply,
+                &display,
+                None,
+                None,
+            ))
+            .unwrap();
+            assert_eq!(reply.text, format!("error target_kind: {message}\n"));
+            assert_eq!(json["error"]["message"], message);
+            assert_eq!(json["error"]["details"]["target_kind"], kind);
+            assert!(!json.to_string().contains("{ref}"));
+        });
+    }
+}
+
+#[test]
+fn ambiguous_blocks_use_the_surface_kind_and_count_a_single_omission() {
+    use tabref_core::contract::NodeId;
+
+    let candidates = json!([
+        {"id": 901, "kind": "list", "label": "Files"},
+        {"id": 902, "kind": "table", "label": "Files"},
+        {"id": 903, "kind": "list", "label": "Files"},
+        {"id": 904, "kind": "table", "label": "Files"}
+    ]);
+    let refusal = Refusal {
+        code: RefusalCode::LocateAmbiguous,
+        details: json!({"kind": "block", "query": "Files", "count": 4, "candidates": candidates}),
+        candidates: (901..905).map(NodeId).collect(),
+        legacy: Some(
+            AppError::new(ErrorCode::AmbiguousTarget, "Several blocks")
+                .with_details(json!({"kind": "locate_ambiguous"})),
+        ),
+    };
+    let (text, json) = render(&refusal, "Save");
+    assert!(text.starts_with("error locate_ambiguous: 4 blocks are labelled \"Files\": [list Files], [table Files], [list Files], … 1 more\n"), "{text}");
+    assert_eq!(json["error"]["details"]["kind"], "block");
+    assert_eq!(json["error"]["details"]["candidates"], candidates);
+    assert_eq!(
+        refusal.legacy.as_ref().and_then(AppError::kind),
+        Some("locate_ambiguous")
+    );
+}
+
+#[test]
 fn legacy_fresh_marker_is_removed_from_message_and_hint() {
     let (text, json) = reply(
         RefusalCode::CdpNotFocusable,
