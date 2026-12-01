@@ -66,6 +66,6 @@ exit: 0
 
 $ tabref --json click Noop
 stdout:
-{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[],"changes":[],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"point":{"x":88.0,"y":130.0},"target":"\"Noop\"","title":"Action reuse","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/action-reuse.html"}}
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[],"changes":[],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"point":{"x":N,"y":N},"target":"\"Noop\"","title":"Action reuse","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/action-reuse.html"}}
 stderr:
 exit: 0

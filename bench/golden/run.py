@@ -77,6 +77,7 @@ def command_args(args):
 
 def normalize_receipt(data, args, exit_code, is_stdout):
     data = re.sub(rb'("elapsed_ms":)[0-9]+', rb"\g<1>N", data)
+    data = re.sub(rb'("point":\{"x":)[-0-9.eE+]+(,"y":)[-0-9.eE+]+', rb"\g<1>N\g<2>N", data)
     if exit_code or not is_stdout:
         return data
     command = command_args(args)
