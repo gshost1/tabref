@@ -19,10 +19,15 @@ pub(super) struct State {
     store: RefStore,
     pub(super) callers: CallerStore,
     pub(super) caller: CallerId,
+    pub(super) include_json: bool,
 }
 
 impl State {
-    pub(super) fn open(session: &Session, caller: Option<CallerId>) -> Result<Self, AppError> {
+    pub(super) fn open(
+        session: &Session,
+        caller: Option<CallerId>,
+        include_json: bool,
+    ) -> Result<Self, AppError> {
         let root = session.store().base_dir().join("surface-v03");
         let browser = session.endpoint().websocket_url.as_url();
         let browser = format!(
@@ -63,6 +68,7 @@ impl State {
             callers: CallerStore::new(store.clone()),
             store,
             caller: caller.unwrap_or_else(local_caller),
+            include_json,
         })
     }
 

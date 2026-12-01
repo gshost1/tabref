@@ -12,7 +12,7 @@ use crate::output::outcome::Outcome;
 pub(crate) struct WireReply {
     #[serde(default)]
     pub(crate) text: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Value::is_null")]
     pub(crate) data: Value,
     #[serde(default)]
     pub(crate) error: Option<WireError>,

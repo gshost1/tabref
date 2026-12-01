@@ -28,8 +28,9 @@ pub(crate) fn dispatch(
     session: &mut Session,
     command: &Command,
     caller: Option<CallerId>,
+    include_json: bool,
 ) -> Result<Outcome, AppError> {
-    let state = State::open(session, caller)?;
+    let state = State::open(session, caller, include_json)?;
     let result = run(session, &state, command);
     result.map_err(|error| {
         if report::is_formatted(&error) {

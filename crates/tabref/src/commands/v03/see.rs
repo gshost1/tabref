@@ -122,15 +122,20 @@ pub(super) fn view(
     if let Some(error) = refs.take_error() {
         return Err(error);
     }
-    let outcome = success(
-        command,
-        update.lines.join("\n"),
-        None,
-        json!({
-            "view": view_data(model, &update.cursor.shown.ids, &refs),
-            "notes": cursor.notes,
-        }),
-    )?;
+    let text = update.lines.join("\n");
+    let outcome = if state.include_json {
+        success(
+            command,
+            text,
+            None,
+            json!({
+                "view": view_data(model, &update.cursor.shown.ids, &refs),
+                "notes": cursor.notes,
+            }),
+        )?
+    } else {
+        Outcome::new(text, serde_json::Value::Null)
+    };
     state.commit(&tab, &cursor, update.cursor)?;
     Ok(outcome)
 }

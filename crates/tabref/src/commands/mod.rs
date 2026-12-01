@@ -105,7 +105,7 @@ pub(crate) fn dispatch_cli(
 ) -> Result<Outcome, AppError> {
     let started_headless_profile = session.take_headless_profile_launch();
     password_memory::load(session.store());
-    let outcome = dispatch_with_caller(session, &cli.command, caller);
+    let outcome = dispatch_with_caller(session, &cli.command, caller, cli.json);
     password_memory::save(session.store());
     let outcome = downloads::after_command(session, outcome);
     let unused = session.connection().take_dialog_choice();
@@ -190,13 +190,14 @@ pub(crate) fn session_options(cli: &Cli) -> SessionOptions {
 
 /// Runs `command` against `session`, in-process or inside the daemon.
 pub(crate) fn dispatch(session: &mut Session, command: &Command) -> Result<Outcome, AppError> {
-    dispatch_with_caller(session, command, None)
+    dispatch_with_caller(session, command, None, true)
 }
 
 fn dispatch_with_caller(
     session: &mut Session,
     command: &Command,
     caller: Option<CallerId>,
+    include_json: bool,
 ) -> Result<Outcome, AppError> {
     match (session.format(), command) {
         (
@@ -207,7 +208,7 @@ fn dispatch_with_caller(
             | Command::Close { browser: true, .. },
         )
         | (OutputFormat::V02, _) => dispatch_v02(session, command),
-        (OutputFormat::V03, _) => v03::dispatch(session, command, caller),
+        (OutputFormat::V03, _) => v03::dispatch(session, command, caller, include_json),
     }
 }
 
