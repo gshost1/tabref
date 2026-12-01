@@ -49,7 +49,7 @@ use reached_browser::ReachedBrowser;
 use session_options::SessionOptions;
 use tab_claim::TabClaim;
 use tab_order::{order_text, stable_order};
-use user_chrome_record::{choice_in_use, opt_in_guard};
+use user_chrome_record::opt_in_guard;
 
 /// Everything one command runs against: the DevTools connection, the page
 /// sessions attached through it, the ref store and what the current command
@@ -73,7 +73,12 @@ pub(crate) struct Session {
 
 impl Session {
     pub(crate) fn open(options: &SessionOptions) -> Result<Self, AppError> {
-        Self::open_claimed(options, None)
+        Self::open_claimed(
+            options,
+            None,
+            RefStore::open()?,
+            &browser_choice::BrowserRecords::default(),
+        )
     }
 
     /// [`open`](Self::open) for a daemon command, which holds `claim` on the
@@ -81,15 +86,14 @@ impl Session {
     pub(crate) fn open_claimed(
         options: &SessionOptions,
         claim: Option<TabClaim>,
+        store: RefStore,
+        records: &browser_choice::BrowserRecords,
     ) -> Result<Self, AppError> {
         let scope = CommandScope::new(options, claim)?;
-        let store = RefStore::open()?;
-        let in_use = choice_in_use(&store, options);
-        let record = in_use
-            .as_ref()
-            .map(|(text, record)| (text.as_str(), record));
-        let browser = connect_browser(options, &store, record, scope.deadline)?;
-        let chosen = in_use.map(|(text, _)| text);
+        let in_use = records.user(&store, options);
+        let record = in_use.map(|(text, record)| (text.as_str(), record));
+        let browser = connect_browser(options, &store, record, records, scope.deadline)?;
+        let chosen = in_use.map(|(text, _)| text.clone());
         let choice = browser.choice;
         let mut connection = browser.connection;
         connection.set_cancel(scope.claim.as_ref().map(TabClaim::cancel_flag));
@@ -97,7 +101,7 @@ impl Session {
         connection.answer_next_dialog(options.dialog.clone());
         Ok(Self {
             connection,
-            browser: ReachedBrowser::new(browser.endpoint, &store),
+            browser: ReachedBrowser::new(browser.endpoint, &store, records),
             store,
             attached: HashMap::new(),
             scope,

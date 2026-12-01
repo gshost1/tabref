@@ -104,10 +104,12 @@ pub(crate) fn dispatch_cli(
     caller: Option<CallerId>,
 ) -> Result<Outcome, AppError> {
     let started_headless_profile = session.take_headless_profile_launch();
-    password_memory::load(session.store());
-    let outcome = dispatch_with_caller(session, &cli.command, caller, cli.json);
-    password_memory::save(session.store());
-    let outcome = downloads::after_command(session, outcome);
+    let password_record = password_memory::load(session.store());
+    let outcome = download_folder::with_cached_folder(cli.format, || {
+        let outcome = dispatch_with_caller(session, &cli.command, caller, cli.json);
+        password_memory::save(session.store(), password_record.as_deref());
+        downloads::after_command(session, outcome)
+    });
     let unused = session.connection().take_dialog_choice();
     let left = dialog_report::navigation_dialogs(session, None);
     let left = dialog_report::mark_other_tabs(session, left);
