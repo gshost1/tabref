@@ -134,13 +134,28 @@ impl Session {
     pub(crate) fn tabs(&mut self) -> Result<Vec<PageTarget>, AppError> {
         let listed = list_page_targets(&mut self.connection, self.scope.deadline)?;
         let name = format!("tab-order-{}", self.browser.endpoint.port());
-        let saved = self.store.read_state(&name).unwrap_or_default();
+        let saved = self.saved_tab_order();
         let tabs = stable_order(listed, &saved);
         let order = order_text(&tabs);
         if order != saved {
             self.store.write_state(&name, &order)?;
+            if matches!(self.scope.format, crate::cli::OutputFormat::V03) {
+                self.scope.saved_order = Some(order);
+            }
         }
         Ok(tabs)
+    }
+
+    pub(crate) fn saved_tab_order(&mut self) -> String {
+        let load = || {
+            let name = format!("tab-order-{}", self.browser.endpoint.port());
+            self.store.read_state(&name).unwrap_or_default()
+        };
+        if matches!(self.scope.format, crate::cli::OutputFormat::V03) {
+            self.scope.saved_order.get_or_insert_with(load).clone()
+        } else {
+            load()
+        }
     }
 
     /// The target id of the tab this command works in, chosen once.
@@ -169,11 +184,12 @@ impl Session {
         self.scope.claim(target_id)?;
         let leaving = self.scope.deadline.capped(Duration::from_millis(LEAVE_MS));
         self.leave_other_tabs(Some(target_id), leaving);
-        if remembered_is(&self.store, &self.tab_state_name(), target_id) {
-            self.scope.tab = Some(target_id.to_owned());
-            return Ok(());
+        if self.remembered_tab().as_deref() != Some(target_id) {
+            self.store.write_state(&self.tab_state_name(), target_id)?;
+            if matches!(self.scope.format, crate::cli::OutputFormat::V03) {
+                self.scope.remembered_tab = Some(Some(target_id.to_owned()));
+            }
         }
-        self.store.write_state(&self.tab_state_name(), target_id)?;
         self.scope.tab = Some(target_id.to_owned());
         Ok(())
     }
@@ -182,6 +198,9 @@ impl Session {
     pub(crate) fn forget_tab(&mut self) {
         self.scope.tab = None;
         self.store.remove_state(&self.tab_state_name());
+        if matches!(self.scope.format, crate::cli::OutputFormat::V03) {
+            self.scope.remembered_tab = Some(None);
+        }
     }
 
     /// The page session of the current tab.
@@ -307,7 +326,7 @@ impl Session {
         {
             return;
         }
-        let current = self.store.read_state(&self.tab_state_name());
+        let current = self.remembered_tab();
         if let Ok(deadline) = Deadline::after(LEAVE_MS) {
             self.leave_other_tabs(current.as_deref().map(str::trim), deadline);
         }
@@ -315,6 +334,16 @@ impl Session {
 
     fn tab_state_name(&self) -> String {
         format!("tab-{}", self.browser.endpoint.port())
+    }
+
+    fn remembered_tab(&mut self) -> Option<String> {
+        let key = self.tab_state_name();
+        let load = || self.store.read_state(&key);
+        if matches!(self.scope.format, crate::cli::OutputFormat::V03) {
+            self.scope.remembered_tab.get_or_insert_with(load).clone()
+        } else {
+            load()
+        }
     }
 }
 
@@ -353,10 +382,6 @@ fn failed_method(error: &AppError) -> &str {
         .and_then(|details| details.get("method"))
         .and_then(serde_json::Value::as_str)
         .unwrap_or("Target.attachToTarget")
-}
-
-fn remembered_is(store: &RefStore, name: &str, target_id: &str) -> bool {
-    store.read_state(name).as_deref() == Some(target_id)
 }
 
 #[cfg(test)]

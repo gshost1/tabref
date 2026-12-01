@@ -36,7 +36,7 @@ impl Session {
     /// window focus answers yes whatever Chrome shows, so its answer counts
     /// only when no other tab is showing; nothing is switched off to ask.
     pub(crate) fn chosen_tab(&mut self, tabs: &[PageTarget]) -> Result<Option<String>, AppError> {
-        let remembered = self.store.read_state(&self.tab_state_name());
+        let remembered = self.remembered_tab();
         let deadline = self.scope.deadline;
         let emulated = self.emulated_tabs();
         let connection = &mut self.connection;
