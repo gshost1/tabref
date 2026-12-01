@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 10 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 11 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -300,6 +300,10 @@ background churn line last.
   order under §A9.
 - A Removed + Added pair with equal content in the same parent is a move, not two lines.
 - Repeated equal lines fold into one with ` ×N`: `+ Required ×2`.
+- `Replaced` and `BlockMeta` take their old side (` was …`) from the model at the delta's start. When the reply
+  does not have that model (the delta starts at an older cursor, §A7.5, or no model was read before the action),
+  they print the new side only: `~ [e5 button Following]`, `~ <kind> "<new label>"`. A record is never dropped
+  for want of its old side. A `BlockMeta` whose label did not change prints no line.
 - Changes inside a part the view does not show (a cut region, rows outside the printed window) print no line
   each; they print one marker: `… 3 changes in parts not shown: <command that shows them>`. When they fall in
   more than one such part, the command is `{see}`.
@@ -310,7 +314,8 @@ background churn line last.
 - Past the cap: one summary line, then nothing more:
   `… 182 more changes (150 text, 30 added, 2 removed): {see}`
   The counts list only non-zero kinds, in this order: `text`, `added`, `removed`, `changed` (Value, States,
-  Replaced, BlockMeta), `moved`.
+  Replaced, BlockMeta), `moved`. They cover every change left unprinted, including the ones a cut-off
+  `… N changes in parts not shown` line would have counted; `churn` places are not changes and are not counted.
 - If the delta as rendered (before the cap) is ≥ 60% of the full view as rendered, print the full view instead,
   with `too many changes: full view` (§A6).
 
