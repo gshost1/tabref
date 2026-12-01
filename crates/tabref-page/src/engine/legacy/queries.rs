@@ -58,7 +58,7 @@ impl LegacyEngine<'_> {
             (&loaders, &mut capture.tokens),
             &capture.snapshot.tree,
             text,
-            role,
+            (role, mask_passwords),
         );
         self.identities
             .entry(tab.clone())
