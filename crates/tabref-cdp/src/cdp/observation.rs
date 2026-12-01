@@ -7,6 +7,7 @@ pub(super) struct Observations(HashMap<String, Subscription>);
 
 struct Subscription {
     sessions: HashSet<String>,
+    browser_events: bool,
     methods: &'static [&'static str],
     cap: usize,
     events: VecDeque<CdpEvent>,
@@ -15,11 +16,13 @@ struct Subscription {
 
 impl Observations {
     pub(super) fn route(&mut self, event: &CdpEvent) {
-        let Some(session) = &event.session_id else {
-            return;
-        };
         for observation in self.0.values_mut() {
-            if !observation.sessions.contains(session)
+            if !event
+                .session_id
+                .as_ref()
+                .map_or(observation.browser_events, |session| {
+                    observation.sessions.contains(session)
+                })
                 || !observation.methods.contains(&event.method.as_str())
             {
                 continue;
@@ -52,6 +55,7 @@ impl CdpConnection {
             .entry(name.to_owned())
             .or_insert_with(|| Subscription {
                 sessions: HashSet::new(),
+                browser_events: false,
                 methods,
                 cap,
                 events: VecDeque::new(),
@@ -63,6 +67,17 @@ impl CdpConnection {
         while observation.events.len() > cap {
             observation.events.pop_front();
             observation.dropped = observation.dropped.saturating_add(1);
+        }
+    }
+
+    /// Also accepts sessionless events that match this subscription's methods.
+    pub fn observe_browser_events(&mut self, name: &str) {
+        if let Some(feed) = self
+            .observations
+            .as_deref_mut()
+            .and_then(|feeds| feeds.0.get_mut(name))
+        {
+            feed.browser_events = true;
         }
     }
 

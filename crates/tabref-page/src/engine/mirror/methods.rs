@@ -277,39 +277,9 @@ impl Engine for MirrorEngine {
         deadline: Deadline,
     ) -> Result<WaitOutcome, AppError> {
         let before = self.before_verify(tab);
-        let binding = if let WaitFor::Element {
-            target: Target::Id(id),
-            state,
-        } = &condition
-        {
-            if let Err(error) = self.sync(tab, deadline) {
-                let _ = self.verify_settle(tab, before.as_ref(), deadline);
-                return Err(error);
-            }
-            match self.token(tab, *id, deadline) {
-                Ok(token) => Some((*id, token)),
-                Err(error) if state.absent() && error.code == tabref_core::ErrorCode::StaleRef => {
-                    self.verify_settle(tab, before.as_ref(), deadline)?;
-                    return Ok(WaitOutcome::Element(StateWait {
-                        held: true,
-                        now: "gone".into(),
-                    }));
-                }
-                Err(error) => {
-                    let _ = self.verify_settle(tab, before.as_ref(), deadline);
-                    return Err(error);
-                }
-            }
-        } else {
-            None
-        };
-        let mut legacy = self.legacy();
-        if let Some((id, (page, token))) = binding {
-            legacy.bind_mirror_token(tab, id, page, token);
-        }
-        let result = legacy.wait(tab, condition, deadline);
-        let settled = self.sync_and_verify(tab, before.as_ref(), deadline);
-        result.and_then(|outcome| settled.map(|()| outcome))
+        let result = self.wait_model(tab, &condition, deadline);
+        let verified = self.verify_settle(tab, before.as_ref(), deadline);
+        result.and_then(|outcome| verified.map(|()| outcome))
     }
 
     fn eval(&mut self, tab: &TabId, expr: &str, deadline: Deadline) -> Result<Json, AppError> {

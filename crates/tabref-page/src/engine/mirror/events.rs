@@ -1,4 +1,5 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tabref_core::contract::{EngineConfig, Event, EventCursor, EventSlice, redact_url};
@@ -11,6 +12,10 @@ pub(super) struct EventLog {
     events: VecDeque<(EventCursor, Event)>,
     requests: VecDeque<(EventCursor, Event)>,
     pending: HashMap<(String, String), Request>,
+    network_activity: Option<Instant>,
+    frames: HashSet<String>,
+    downloads: Vec<crate::DownloadRecord>,
+    download_cursor: EventCursor,
 }
 
 struct Request {
@@ -22,6 +27,20 @@ struct Request {
 }
 
 impl EventLog {
+    pub(super) fn idle(&self, since: Instant, quiet: Duration) -> bool {
+        self.pending.is_empty()
+            && self.network_activity.unwrap_or(since).max(since).elapsed() >= quiet
+    }
+
+    pub(super) fn next_download(&mut self) -> Option<Event> {
+        let (cursor, event) = self.events.iter().find(|(cursor, event)| {
+            *cursor > self.download_cursor
+                && matches!(event, Event::Download { state, .. } if state != "in_progress")
+        })?;
+        self.download_cursor = *cursor;
+        Some(event.clone())
+    }
+
     pub(super) fn cursor(&self) -> EventCursor {
         self.cursor
     }
@@ -90,6 +109,18 @@ impl EventLog {
     pub(super) fn absorb(&mut self, tab: &str, event: CdpEvent, config: &EngineConfig) {
         let params = &event.params;
         let item = match event.method.as_str() {
+            "Page.frameAttached" => {
+                self.frames.insert(string(params, "frameId"));
+                None
+            }
+            "Page.frameDetached" if params["reason"] == "remove" => {
+                self.frames
+                    .remove(params["frameId"].as_str().unwrap_or_default());
+                None
+            }
+            "Browser.downloadWillBegin" | "Browser.downloadProgress" => {
+                self.download(tab, &event, config.event_cap)
+            }
             "Page.frameNavigated"
                 if params.pointer("/frame/id").and_then(Value::as_str) == Some(tab) =>
             {
@@ -140,6 +171,30 @@ impl EventLog {
         }
     }
 
+    fn download(&mut self, tab: &str, event: &CdpEvent, cap: usize) -> Option<Event> {
+        use crate::settle::download_events::{apply_event, now_ms};
+        let guid = event.params["guid"].as_str()?;
+        let frame = event.params["frameId"].as_str().unwrap_or_default();
+        let before = self
+            .downloads
+            .iter()
+            .find(|record| record.guid == guid)
+            .cloned();
+        if before.is_none() && frame != tab && !self.frames.contains(frame) {
+            return None;
+        }
+        apply_event(&mut self.downloads, event, now_ms());
+        let record = self.downloads.iter().find(|record| record.guid == guid)?;
+        if before.as_ref() == Some(record) {
+            return None;
+        }
+        let item = super::super::legacy::events::download_event(record);
+        if self.downloads.len() > cap {
+            self.downloads.remove(0);
+        }
+        Some(item)
+    }
+
     fn network(
         &mut self,
         session: String,
@@ -150,6 +205,7 @@ impl EventLog {
         let key = (session, params["requestId"].as_str()?.to_owned());
         match method {
             "Network.requestWillBeSent" => {
+                self.network_activity = Some(Instant::now());
                 if self.pending.len() >= cap.saturating_mul(2).max(1)
                     && let Some(oldest) = self
                         .pending
@@ -182,6 +238,7 @@ impl EventLog {
             }
             "Network.loadingFinished" | "Network.loadingFailed" => {
                 let record = self.pending.remove(&key)?;
+                self.network_activity = Some(Instant::now());
                 let event = record.event(
                     &key.1,
                     params["timestamp"].as_f64()?,

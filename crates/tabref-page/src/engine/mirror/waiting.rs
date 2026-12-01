@@ -1,0 +1,247 @@
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use tabref_core::{
+    AppError, Deadline,
+    contract::{
+        Block, ElementState, Item, Locator, NodeId, PageModel, ScopeKind, StateWait, TabId, Target,
+        WaitFor, WaitOutcome, role_words::role_word,
+    },
+};
+
+use crate::locate::name_match::normalize;
+
+use super::{
+    super::shared::{refusals::target_kind, waiting::timed_out},
+    MirrorEngine,
+};
+
+impl MirrorEngine {
+    pub(super) fn wait_model(
+        &mut self,
+        tab: &TabId,
+        condition: &WaitFor,
+        deadline: Deadline,
+    ) -> Result<WaitOutcome, AppError> {
+        self.hold(tab, deadline)?;
+        if matches!(condition, WaitFor::Download) {
+            crate::enable_downloads(self.connection.connection(), None, deadline)?;
+        }
+        let start = Instant::now();
+        let mut now = "gone".to_owned();
+        let mut element = None;
+        loop {
+            if deadline.is_expired() {
+                break;
+            }
+            match self.sync(tab, deadline) {
+                Err(error) if tabref_cdp::is_timeout(&error) && deadline.is_expired() => break,
+                result => result?,
+            }
+            let state = self
+                .tabs
+                .get_mut(tab)
+                .ok_or_else(|| AppError::stale_ref(tab))?;
+            let model = state
+                .history
+                .current()
+                .ok_or_else(|| AppError::internal("Mirror has no readable document"))?;
+            let outcome = match condition {
+                WaitFor::Text(text) => {
+                    shows(model, text).then_some(WaitOutcome::Text { held: true })
+                }
+                WaitFor::Gone(text) => {
+                    (!shows(model, text)).then_some(WaitOutcome::Gone { held: true })
+                }
+                WaitFor::Url(part) => model
+                    .url
+                    .contains(part)
+                    .then(|| WaitOutcome::Url(Some(model.url.clone()))),
+                WaitFor::Idle => state
+                    .event_log
+                    .idle(start, Duration::from_millis(500))
+                    .then_some(WaitOutcome::Idle { held: true }),
+                WaitFor::Download => state
+                    .event_log
+                    .next_download()
+                    .map(|event| WaitOutcome::Download(Some(event))),
+                WaitFor::Element { target, state } => {
+                    let id = match target {
+                        Target::Id(id) => {
+                            if let Err(code) = self.ids.check_id(tab, *id)
+                                && !state.absent()
+                            {
+                                return Err(AppError::stale_ref("{ref}")
+                                    .with_details(json!({"kind": code, "node_id": id})));
+                            }
+                            Some(*id)
+                        }
+                        Target::Locate(locator) => {
+                            if element.is_none() {
+                                element = find_locator(model, locator)?;
+                            }
+                            element
+                        }
+                        _ => return Err(target_kind()),
+                    };
+                    let (held, label) = element_state(model, id, state);
+                    now = label;
+                    held.then(|| {
+                        WaitOutcome::Element(StateWait {
+                            held,
+                            now: now.clone(),
+                        })
+                    })
+                }
+            };
+            if let Some(outcome) = outcome {
+                return Ok(outcome);
+            }
+            std::thread::sleep(deadline.remaining().min(Duration::from_millis(20)));
+        }
+        Err(match condition {
+            WaitFor::Text(text) => timed_out(&format!("text {text:?} to appear"), deadline),
+            WaitFor::Gone(text) => timed_out(&format!("text {text:?} to go"), deadline),
+            WaitFor::Url(part) => timed_out(&format!("the address to contain {part:?}"), deadline),
+            WaitFor::Idle => timed_out("the network to go quiet", deadline),
+            WaitFor::Element { target, state } => {
+                let state = state.describe();
+                let target = match target {
+                    Target::Id(_) => "{ref}".to_owned(),
+                    Target::Locate(locator) => locator.describe(),
+                    _ => return Err(target_kind()),
+                };
+                timed_out(&format!("{target} to be {state}"), deadline)
+                    .with_details(json!({"kind": "wait_timeout", "state": state, "now": now}))
+            }
+            WaitFor::Download => AppError::timeout(format!(
+                "no download started or finished within {} ms",
+                deadline.elapsed().as_millis()
+            ))
+            .with_details(json!({"kind": "download_timeout", "timeout_ms": deadline.timeout_ms()})),
+        })
+    }
+}
+
+fn flattened<'a>(block: &'a Block, result: &mut Vec<&'a Item>) {
+    for item in &block.items {
+        result.push(item);
+        if let Item::Block(block) = item {
+            flattened(block, result);
+        }
+    }
+}
+
+fn text_of(item: &Item) -> &str {
+    match item {
+        Item::Text { text, .. } => text,
+        Item::Control(control) => &control.name,
+        Item::Block(block) => block.label.as_deref().unwrap_or_default(),
+        Item::Break { .. } => "",
+    }
+}
+
+fn shows(model: &PageModel, text: &str) -> bool {
+    let mut all = Vec::new();
+    flattened(&model.body, &mut all);
+    flattened(&model.dialogs, &mut all);
+    normalize(&all.into_iter().map(text_of).collect::<Vec<_>>().join(" "))
+        .contains(&normalize(text))
+}
+
+fn find_locator(model: &PageModel, locator: &Locator) -> Result<Option<NodeId>, AppError> {
+    let mut all = Vec::new();
+    flattened(&model.body, &mut all);
+    flattened(&model.dialogs, &mut all);
+    if let Some(scope) = &locator.scope {
+        let scope = normalize(scope);
+        let Some(index) = all
+            .iter()
+            .position(|item| normalize(text_of(item)).contains(&scope))
+        else {
+            return Ok(None);
+        };
+        all = match (&locator.scope_kind, all[index]) {
+            (ScopeKind::Within, Item::Block(block)) => {
+                let mut scoped = Vec::new();
+                flattened(block, &mut scoped);
+                scoped
+            }
+            (ScopeKind::Within, _) => Vec::new(),
+            (ScopeKind::After, _) => all.split_off(index + 1),
+            (ScopeKind::Before, _) => {
+                all.truncate(index);
+                all.reverse();
+                all
+            }
+        };
+    }
+    let name = locator.name.as_deref().map(normalize);
+    let mut matches: Vec<_> = all
+        .into_iter()
+        .filter_map(|item| {
+            let Item::Control(control) = item else {
+                return None;
+            };
+            if locator.role.as_deref().is_some_and(|role| {
+                !role_word(role).map_or(role == control.role, |roles| {
+                    roles.contains(&control.role.as_str())
+                })
+            }) {
+                return None;
+            }
+            let label = normalize(&control.name);
+            let rank = match name.as_deref() {
+                None => 0,
+                Some(name) if label == name => 0,
+                Some(name) if label.contains(name) => 1,
+                _ => return None,
+            };
+            Some((rank, control.id))
+        })
+        .collect();
+    matches.sort_by_key(|&(rank, _)| rank);
+    if let Some(nth) = locator.nth {
+        return Ok(nth
+            .checked_sub(1)
+            .and_then(|index| matches.get(index))
+            .map(|&(_, id)| id));
+    }
+    match matches.as_slice() {
+        [(rank, _), (next, _), ..]
+            if rank == next
+                && (locator.scope.is_none() || locator.scope_kind == ScopeKind::Within) =>
+        {
+            Err(AppError::invalid_args(format!(
+                "multiple elements match {}",
+                locator.describe()
+            )))
+        }
+        [(_, id), ..] => Ok(Some(*id)),
+        [] => Ok(None),
+    }
+}
+
+fn element_state(model: &PageModel, id: Option<NodeId>, state: &ElementState) -> (bool, String) {
+    let mut all = Vec::new();
+    flattened(&model.body, &mut all);
+    flattened(&model.dialogs, &mut all);
+    let Some(item) = all.into_iter().find(|item| Some(item.id()) == id) else {
+        return (state.absent(), "gone".into());
+    };
+    let (disabled, value) = match item {
+        Item::Control(control) => (
+            control.states.iter().any(|state| state == "disabled"),
+            control.value.as_deref().unwrap_or(&control.name),
+        ),
+        _ => (false, text_of(item)),
+    };
+    match state {
+        ElementState::Enabled => (
+            !disabled,
+            if disabled { "disabled" } else { "enabled" }.into(),
+        ),
+        ElementState::Value(expected) => (value == expected, format!("value {value:?}")),
+        _ => (matches!(state, ElementState::Visible), "visible".into()),
+    }
+}

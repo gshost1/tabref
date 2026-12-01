@@ -93,7 +93,7 @@ pub(super) fn dialog_event(dialog: &serde_json::Value) -> Event {
     }
 }
 
-pub(super) fn download_event(record: &DownloadRecord) -> Event {
+pub(in crate::engine) fn download_event(record: &DownloadRecord) -> Event {
     Event::Download {
         id: record.guid.clone(),
         state: match record.state {

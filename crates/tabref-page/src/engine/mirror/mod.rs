@@ -20,6 +20,7 @@ mod settlement;
 mod tab;
 mod targets;
 mod verify;
+mod waiting;
 
 pub use connection::MirrorConnection;
 pub use history::ModelHistory;

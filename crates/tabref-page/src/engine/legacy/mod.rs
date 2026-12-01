@@ -4,7 +4,7 @@ mod action_tests;
 mod actions;
 #[cfg(test)]
 mod binding_tests;
-mod events;
+pub(in crate::engine) mod events;
 mod id;
 mod model;
 mod preflight;

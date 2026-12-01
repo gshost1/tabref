@@ -25,6 +25,10 @@ const OBSERVED_METHODS: &[&str] = &[
     "Page.domContentEventFired",
     "Page.frameStoppedLoading",
     "Page.javascriptDialogOpening",
+    "Page.frameAttached",
+    "Page.frameDetached",
+    "Browser.downloadWillBegin",
+    "Browser.downloadProgress",
 ];
 
 pub struct MirrorConnection {
@@ -71,6 +75,7 @@ impl MirrorConnection {
             OBSERVED_METHODS,
             OBSERVATION_CAP,
         );
+        connection.observe_browser_events(tab);
         let observer = match Mirror::install(connection, &page, deadline) {
             Ok(observer) => observer,
             Err(error) => {
