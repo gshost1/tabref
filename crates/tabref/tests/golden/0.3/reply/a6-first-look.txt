@@ -1,0 +1,4 @@
+ok press Escape
+first look: full view
+page "Cart" https://fixture.test/cart
+-- 0 lines, 0 chars, all shown

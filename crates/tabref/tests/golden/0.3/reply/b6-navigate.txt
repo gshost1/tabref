@@ -1,0 +1,5 @@
+ok click [e9 View cart -> /cart]
+-> /cart "Cart"
+page changed: full view
+page "Cart" https://fixture.test/cart
+-- 0 lines, 0 chars, all shown

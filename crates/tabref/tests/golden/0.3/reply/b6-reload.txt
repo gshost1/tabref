@@ -1,0 +1,5 @@
+ok click [e5 button Save]
+-> /cart "Cart"; page reloaded
+page changed: full view
+page "Cart" https://fixture.test/cart
+-- 0 lines, 0 chars, all shown

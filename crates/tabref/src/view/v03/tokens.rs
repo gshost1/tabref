@@ -65,9 +65,8 @@ pub(super) fn control_token(
             output.push_str(" = \"••••\"");
         }
     } else if let Some(value) = &control.value {
-        let value = value.replace("\r\n", "⏎").replace(['\n', '\r'], "⏎");
         output.push_str(" = ");
-        output.push_quoted(&cut_chars(&value, 80), false);
+        output.append(&quote_value(value, 80));
     }
     if !control.options.is_empty() {
         output.push_str(" options: ");
@@ -120,11 +119,18 @@ pub(super) fn quote_label(text: &str) -> Escaped {
     label
 }
 
+pub(super) fn quote_value(value: &str, limit: usize) -> Escaped {
+    let value = value.replace("\r\n", "⏎").replace(['\n', '\r'], "⏎");
+    let mut quoted = Escaped::default();
+    quoted.push_quoted(&cut_chars(&value, limit), true);
+    quoted
+}
+
 pub(super) fn escape_brackets(text: &str) -> String {
     text.replace('[', "\\[").replace(']', "\\]")
 }
 
-fn short_address(page_url: &str, href: &str) -> Escaped {
+pub(super) fn short_address(page_url: &str, href: &str) -> Escaped {
     let resolved = resolve_href(page_url, href);
     let page = page_url.split_once('#').map_or(page_url, |(page, _)| page);
     let short = if let Some((document, fragment)) = resolved.split_once('#')

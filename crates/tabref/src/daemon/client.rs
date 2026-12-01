@@ -11,6 +11,7 @@ use tabref_core::{AppError, DeliverySemantics, ErrorCode};
 
 use super::NO_DAEMON_ENV;
 use super::build_id::build_id;
+use super::caller_state::client_caller;
 use super::daemon_address::DaemonAddress;
 use super::private_dir::{check_private, check_socket};
 use super::request_paths::{resolved_paths, runs_in_process};
@@ -60,6 +61,7 @@ pub(crate) fn run_through_daemon(cli: &Cli) -> Option<Result<Outcome, AppError>>
         cdp: cli.cdp.clone(),
         paths: resolved_paths(&cli.command),
         stdin,
+        caller: client_caller(),
     };
     let wait = Duration::from_millis(cli.timeout_ms()).saturating_add(REPLY_SLACK);
     for _ in 0..3 {

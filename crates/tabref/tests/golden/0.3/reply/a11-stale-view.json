@@ -1,0 +1,132 @@
+{
+  "command": "tabref do click e5",
+  "session": {
+    "tab": "tab-a",
+    "next": 300,
+    "refs": {
+      "tab-a": {
+        "1495254255": 12
+      }
+    },
+    "notes": [],
+    "cursor": {
+      "version": 1,
+      "shown": {
+        "ids": [
+          1495254255
+        ],
+        "cuts": []
+      }
+    }
+  },
+  "kind": "refusal",
+  "refusal": {
+    "code": "stale_ref",
+    "details": {
+      "ref": "e12"
+    },
+    "candidates": [],
+    "legacy": null
+  },
+  "look": {
+    "model": {
+      "tab": "tab-a",
+      "version": 2,
+      "url": "https://fixture.test/cart",
+      "title": "Cart",
+      "body": {
+        "id": 2316239926,
+        "kind": "generic",
+        "items": [],
+        "label": null,
+        "key": null,
+        "stable": null,
+        "rows_below": null
+      },
+      "dialogs": {
+        "id": 1926545838,
+        "kind": "dialogs",
+        "items": [],
+        "label": null,
+        "key": null,
+        "stable": null,
+        "rows_below": null
+      },
+      "ref_order": [],
+      "frames": {
+        "stats": {
+          "shown": 0,
+          "tiny": 0,
+          "cross_origin": 0,
+          "empty": 0,
+          "unread": 0
+        },
+        "skipped": []
+      },
+      "truncated": null
+    },
+    "since": "gone"
+  },
+  "before": {
+    "tab": "tab-a",
+    "version": 2,
+    "url": "https://fixture.test/cart",
+    "title": "Cart",
+    "body": {
+      "id": 2316239926,
+      "kind": "generic",
+      "items": [
+        {
+          "control": {
+            "id": 1495254255,
+            "name": "Save",
+            "role": "button",
+            "stable": {
+              "key": "anchor-591fc4ef",
+              "ambiguous": false
+            },
+            "href": null,
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        }
+      ],
+      "label": null,
+      "key": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {
+      "id": 1926545838,
+      "kind": "dialogs",
+      "items": [],
+      "label": null,
+      "key": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "ref_order": [
+      {
+        "id": 1495254255,
+        "role": "button",
+        "name": "Save"
+      }
+    ],
+    "frames": {
+      "stats": {
+        "shown": 0,
+        "tiny": 0,
+        "cross_origin": 0,
+        "empty": 0,
+        "unread": 0
+      },
+      "skipped": []
+    },
+    "truncated": null
+  },
+  "target": 1495254255,
+  "fallback": null
+}

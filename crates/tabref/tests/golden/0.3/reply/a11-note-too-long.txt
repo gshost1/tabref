@@ -1,0 +1,1 @@
+error note_too_long: a note holds at most 80 characters
