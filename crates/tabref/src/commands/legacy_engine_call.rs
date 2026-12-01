@@ -86,7 +86,6 @@ impl BoundRef {
         let launched = session.launched_by_tabref();
         let result = {
             let mut engine = LegacyEngine::new(session.connection(), EngineConfig::default(), None);
-            engine.set_surface_reports_navigation();
             engine.set_current_tab(tab.clone());
             engine.set_launched_by_tabref(launched);
             engine.adopt_session(&self.target.token.target_id, self.target.session.clone());
