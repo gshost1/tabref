@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 21 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 22 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -89,8 +89,8 @@ one `{see}` away.
 - States, in this order when several apply: `focused`, `selected`, `checked`, `mixed`, `expanded`, `collapsed`,
   `disabled`, `readonly`, `required`, `invalid`.
 - Page text inside delta lines, event lines and error messages follows §A4's bracket rule (`\[`, `\]`).
-- Several controls on one line are separated by one space. Controls that sit next to each other share a line up
-  to 110 printed characters (indent and escapes included).
+- Several controls on one line are separated by one space. Controls of at most 40 printed characters each that
+  sit next to each other share a line up to 110 printed characters (indent and escapes included).
 
 Examples:
 
@@ -132,7 +132,7 @@ Examples:
   `[e35 radio Public reply] Public reply` prints `[e35 radio Public reply]`.
 - Form items share a line: a run of consecutive items in one block that contains at least one form control
   (`textbox`, `select`, `checkbox`, `radio`, `switch`, `slider`, `stepper`), made of those controls, buttons and text
-  items of at most 40 characters, prints on one line up to 110 printed characters (indent and escapes included),
+  items of at most 40 printed characters each (controls included), prints on one line up to 110 printed characters (indent and escapes included),
   controls separated by one space and a text item from its neighbours by ` · `:
   `Type · [e35 radio Public reply (checked)] [e36 radio Internal note]`. Prose is never split or joined this way: a
   run with no form control (text, links, buttons) keeps its usual layout, and headings, longer text, code, lists,
