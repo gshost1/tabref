@@ -1,8 +1,9 @@
 use std::process::{Command, Output};
 
-use tabref_core::contract::{Event, FrameSkipReason, Item, SECRET_QUERY_KEYS};
+use tabref_core::contract::{EngineConfig, Event, Item, SECRET_QUERY_KEYS};
 
 use super::{
+    actions::LEGACY_FAULT_SKIP,
     harness::{MIRROR_NOTICE, SILENCE_CHILD, TIMING_ROWS, TabSetup, config, items, run_at},
     server,
 };
@@ -240,7 +241,11 @@ fn c26_engine_does_not_write_stdout_or_stderr() {
 }
 
 fn only_libtest_output(row: &str, filtered: usize, child: &Output, mirror_skip: bool) -> bool {
+    let legacy_fault_skip = !mirror_skip
+        && row.starts_with("actions::c14_")
+        && child.stderr == format!("{row}: {LEGACY_FAULT_SKIP}\n").as_bytes();
     let valid_stderr = child.stderr.is_empty()
+        || legacy_fault_skip
         || (mirror_skip && child.stderr == format!("{MIRROR_NOTICE}\n").as_bytes());
     if !valid_stderr {
         return false;
@@ -266,10 +271,6 @@ fn libtest_stdout(row: &str, filtered: usize, code: Option<i32>, stdout: &str) -
     match code {
         Some(0) => {
             prefix == format!("{start}ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored{end}")
-                || prefix
-                    == format!(
-                        "{start}ignored, fault points land with E3b\n\ntest result: ok. 0 passed; 0 failed; 1 ignored{end}"
-                    )
                 || prefix
                     == format!(
                         "{start}ignored, until E3 wires MirrorEngine; P6 removes this ignore\n\ntest result: ok. 0 passed; 0 failed; 1 ignored{end}"
@@ -299,11 +300,18 @@ fn silence_check_distinguishes_failed_rows_from_extra_stdout() {
     }
 }
 
-/// §10.4: Legacy has no per-frame node budget.
+const FRAME_BUDGET: usize = 200;
+const FRAME_PARAGRAPHS: usize = 600;
+
+/// §1: tests pass a small node budget; §10.4: Legacy has no per-frame budget.
 #[test]
 fn c27_cross_origin_frames_are_captured_and_truncated_per_frame() {
+    let config = EngineConfig {
+        node_budget_per_frame: FRAME_BUDGET,
+        ..config()
+    };
     run_at(
-        config(),
+        config,
         || {
             let frame = crate::common::serve(&[(
                 "/",
@@ -320,8 +328,8 @@ fn c27_cross_origin_frames_are_captured_and_truncated_per_frame() {
         TabSetup::Background,
         |page| {
             let model = page.look();
-            let frame_captured = items(&model.body).iter().any(|item| matches!(item, tabref_core::contract::Item::Text { text, .. } if text.contains("Cross origin marker")));
-            page.eval("new Promise(resolve => { const frame = document.createElement('iframe'); frame.width = 900; frame.height = 550; frame.onload = () => resolve(true); frame.srcdoc = '<button>Budget frame marker</button>' + '<p>Overflow item</p>'.repeat(22000); document.body.append(frame); })");
+            let frame_captured = items(&model.body).iter().any(|item| matches!(item, Item::Text { text, .. } if text.contains("Cross origin marker")));
+            page.eval(&format!("new Promise(resolve => {{ const frame = document.createElement('iframe'); frame.width = 900; frame.height = 550; frame.onload = () => resolve(true); frame.srcdoc = '<button>Budget frame marker</button>' + Array.from({{length: {FRAME_PARAGRAPHS}}}, (_, i) => `<p>Overflow item ${{i}}</p>`).join(''); document.body.append(frame); }})"));
             let model = page.look();
             assert!(
                 frame_captured,
@@ -330,20 +338,16 @@ fn c27_cross_origin_frames_are_captured_and_truncated_per_frame() {
             );
             let model_items = items(&model.body);
             let budget_marker = model_items.iter().any(|item| matches!(item, Item::Control(control) if control.name == "Budget frame marker"));
+            assert!(budget_marker, "missing budget frame marker");
+            let last = format!("Overflow item {}", FRAME_PARAGRAPHS - 1);
+            let last_captured = model_items
+                .iter()
+                .any(|item| matches!(item, Item::Text { text, .. } if text.contains(&last)));
             if page.legacy {
                 assert!(model.truncated.is_none(), "{:?}", model.truncated);
-                assert!(
-                    model
-                        .frames
-                        .skipped
-                        .iter()
-                        .any(|frame| frame.url == "about:srcdoc"
-                            && frame.reason == FrameSkipReason::TimedOut),
-                    "expected srcdoc TimedOut; {:?}",
-                    model.frames
-                );
+                assert!(last_captured, "legacy cut the frame; {:?}", model.frames);
             } else {
-                assert!(budget_marker, "missing budget frame marker");
+                assert!(!last_captured, "budget {FRAME_BUDGET} not applied");
                 let srcdoc = page.frame_id("about:srcdoc");
                 assert!(
                     model.truncated.as_ref().is_some_and(|truncation| truncation

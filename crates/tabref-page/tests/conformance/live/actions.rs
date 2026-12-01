@@ -15,23 +15,33 @@ pub(super) fn upload_file() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/conformance/live/actions.html")
 }
 
+pub(super) const LEGACY_FAULT_SKIP: &str = "SKIPPED: legacy has no fault points, §10.4";
+
+/// §10.4: Fault rows apply to MirrorEngine only; legacy says so on stderr.
 #[cfg(feature = "fault-inject")]
 fn fault_after_dispatch(name: &str, fault: &str) {
     if std::env::var_os("TABREF_CONFORMANCE_FAULT_CHILD").is_none() {
-        if crate::common::live() {
-            let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", name, "--ignored", "--nocapture"])
-                .env("TABREF_CONFORMANCE_FAULT_CHILD", "1")
-                .env("TABREF_FAULT", fault)
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "fault child: {}{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            );
+        if !crate::common::live() {
+            return;
         }
+        if std::env::var("TABREF_ENGINE").as_deref() != Ok("mirror") {
+            use std::io::Write;
+            let line = format!("{name}: {LEGACY_FAULT_SKIP}\n");
+            std::io::stderr().write_all(line.as_bytes()).unwrap();
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture"])
+            .env("TABREF_CONFORMANCE_FAULT_CHILD", "1")
+            .env("TABREF_FAULT", fault)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("test result: ok. 1 passed;"),
+            "fault child: {stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         return;
     }
     run(&[("/", HTML)], config(), |page| {
@@ -56,7 +66,6 @@ fn fault_after_dispatch(name: &str, fault: &str) {
 macro_rules! fault_test {
     ($name:ident, $point:literal) => {
         #[test]
-        #[ignore = "fault points land with E3b"]
         fn $name() {
             fault_after_dispatch(
                 concat!("actions::", stringify!($name)),
@@ -75,25 +84,18 @@ fault_test!(c14_navigate_after_dispatch_is_uncertain, "navigate");
 #[cfg(feature = "fault-inject")]
 fault_test!(c14_drop_socket_after_dispatch_is_uncertain, "drop_socket");
 
-/// §10.4: Legacy Select dispatches synthetic input and change events.
+/// §5: Select on both engines fires one synthetic input and one change.
 /// §10.4: Legacy Scroll uses page script and emits no wheel input.
 /// A trusted focus event cannot distinguish script focus from input focus.
 #[test]
 fn c15_every_action_uses_trusted_input() {
     run_foreground(&[("/", HTML)], config(), |page| {
-        let mut failures = Vec::new();
+        let mut failures = select_fires_one_input_and_one_change(page);
         for (target, action, event) in [
             (named("Operate"), Action::Click { count: 1 }, "click"),
             (named("Field"), Action::Fill { text: "A".into() }, "input"),
             (named("Field"), Action::Type { text: "B".into() }, "input"),
             (named("Field"), Action::Append { text: "C".into() }, "input"),
-            (
-                named("Choice"),
-                Action::Select {
-                    option: "Two".into(),
-                },
-                "change",
-            ),
             (named("Check"), Action::SetChecked(true), "change"),
             (
                 Target::Page,
@@ -129,9 +131,7 @@ fn c15_every_action_uses_trusted_input() {
             let events =
                 page.eval("new Promise(resolve => setTimeout(() => resolve(inputEvents), 50))");
             let observed = events.as_array().unwrap();
-            let expected_events = if page.legacy && matches!(action, Action::Select { .. }) {
-                observed.as_slice() == [json!(["input", false]), json!(["change", false])]
-            } else if page.legacy && matches!(action, Action::Scroll(_)) {
+            let expected_events = if page.legacy && matches!(action, Action::Scroll(_)) {
                 observed.as_slice() == [json!(["scroll", true])]
             } else {
                 observed.contains(&json!([event, true]))
@@ -149,6 +149,48 @@ fn c15_every_action_uses_trusted_input() {
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     });
+}
+
+/// §5: Option steps apart must still fire exactly one input and one change.
+fn select_fires_one_input_and_one_change(page: &mut Page<'_>) -> Vec<String> {
+    let mut failures = Vec::new();
+    for (label, value) in [("Three", "three"), ("One", "one"), ("Two", "two")] {
+        page.eval("inputEvents.length = 0");
+        let result = page.engine.act(
+            &page.tab,
+            named("Choice"),
+            Action::Select {
+                option: label.into(),
+            },
+            ActOptions::default(),
+            crate::common::deadline(),
+        );
+        let events =
+            page.eval("new Promise(resolve => setTimeout(() => resolve(inputEvents), 50))");
+        let observed = events.as_array().unwrap();
+        let form_events: Vec<_> = observed
+            .iter()
+            .filter(|event| event[0] == "input" || event[0] == "change")
+            .map(|event| event[0].as_str().unwrap())
+            .collect();
+        let others_trusted = observed
+            .iter()
+            .filter(|event| event[0] != "input" && event[0] != "change")
+            .all(|event| event[1] == true);
+        let selected = page.eval("document.querySelector('#choice').value");
+        if !result
+            .as_ref()
+            .is_ok_and(|o| matches!(o.delivery, Delivery::Delivered { .. }))
+            || form_events != ["input", "change"]
+            || !others_trusted
+            || selected != value
+        {
+            failures.push(format!(
+                "Select {label}: events {observed:?}, value {selected}, delivery {result:?}"
+            ));
+        }
+    }
+    failures
 }
 
 #[test]
