@@ -209,6 +209,18 @@ fn model_and_changes_round_trip() {
 #[test]
 fn actions_round_trip_and_codes_use_closed_wire_strings() {
     round_trip(Target::Id(NodeId(5)));
+    round_trip(Target::Block("Files".to_string()));
+    round_trip(Target::Page);
+    round_trip(Target::Css("input[type=file]".to_string()));
+    round_trip(ScrollTo::Until {
+        text: "Total".to_string(),
+        dx: 0.0,
+        dy: 600.0,
+    });
+    round_trip(ScrollTo::End {
+        dx: 0.0,
+        dy: -600.0,
+    });
     round_trip(Target::Locate(Locator {
         name: Some("Submit".into()),
         ..Locator::default()
@@ -309,8 +321,10 @@ fn queries_waits_and_events_round_trip() {
     });
     let json: Json = json!({"name": 1});
     round_trip(json);
-    let png: Png = vec![137, 80, 78, 71];
-    round_trip(png);
+    round_trip(Screenshot {
+        png: vec![137, 80, 78, 71],
+        device_scale: 2.0,
+    });
     let cursor: EventCursor = 41;
     round_trip(cursor);
     round_trip(request());
