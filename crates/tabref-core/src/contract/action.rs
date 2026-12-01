@@ -55,12 +55,22 @@ pub struct Refusal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActOptions {
     pub follow_late_navigation: bool,
+    /// Reports navigation events from LegacyEngine. MirrorEngine ignores this flag.
+    #[serde(default = "ActOptions::default_report_navigation_event")]
+    pub report_navigation_event: bool,
+}
+
+impl ActOptions {
+    fn default_report_navigation_event() -> bool {
+        true
+    }
 }
 
 impl Default for ActOptions {
     fn default() -> Self {
         Self {
             follow_late_navigation: true,
+            report_navigation_event: Self::default_report_navigation_event(),
         }
     }
 }
