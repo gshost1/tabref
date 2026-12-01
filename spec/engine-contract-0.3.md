@@ -130,6 +130,7 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 - **Net change:** `changes_since` returns the net change over the range: at most one
   Text/Value/States/Replaced per id (first old, last new); a node added and removed inside the range
   is left out. `overflow` counts net records (`record_cap`, default 2,000) [B7].
+  A `Removed` block takes its whole subtree; a set never also removes a node inside it (`NestedRemoval`).
 - **Versions** only grow for the life of the engine instance, across navigations. `version` bumps once
   per applied batch; a no-op batch (same text written back) bumps nothing [G-C7, N7].
 - **Gone vs navigated:** a version from an earlier document of the tab → `Changes { navigated: true,

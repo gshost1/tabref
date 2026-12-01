@@ -1,0 +1,7 @@
+{
+  "check": "both",
+  "index": 1,
+  "reason": {
+    "nested_removal": 11
+  }
+}

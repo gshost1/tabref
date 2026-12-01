@@ -1,0 +1,52 @@
+$ tabref open --launch http://127.0.0.1:PORT/dialogs.html --profile TMP/profile
+stdout:
+page "Browser dialogs" http://127.0.0.1:PORT/dialogs.html · refs eN = eN
+# Browser dialogs
+[e1 button Confirm] [e2 button Alert] [e3 button Prompt]
+Ready
+-- 3 lines, 81 chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref --dialog dismiss click Confirm
+stdout:
+clicked "Confirm"
+dialog confirm "Keep this order?" dismissed
+{Ready -> Discarded}
+stderr:
+exit: 0
+
+$ tabref --json read
+stdout:
+{"version":"1.0","ok":true,"command":"read","data":{"after_to":null,"chars_total":49,"complete":true,"first_cut_line":null,"frames_skipped":0,"lines":["# Browser dialogs","Confirm Alert Prompt","Discarded"],"lines_shown":3,"lines_total":3,"ref_count":0,"skipped_frames":[],"snapshot_id":null,"title":"Browser dialogs","unreadable_frames":0,"url":"http://127.0.0.1:PORT/dialogs.html"}}
+stderr:
+exit: 0
+
+$ tabref click Alert
+stdout:
+clicked "Alert"
+dialog alert "Review this order" accepted
+{Discard -> Review}ed
+stderr:
+exit: 0
+
+$ tabref --json read
+stdout:
+{"version":"1.0","ok":true,"command":"read","data":{"after_to":null,"chars_total":48,"complete":true,"first_cut_line":null,"frames_skipped":0,"lines":["# Browser dialogs","Confirm Alert Prompt","Reviewed"],"lines_shown":3,"lines_total":3,"ref_count":0,"skipped_frames":[],"snapshot_id":null,"title":"Browser dialogs","unreadable_frames":0,"url":"http://127.0.0.1:PORT/dialogs.html"}}
+stderr:
+exit: 0
+
+$ tabref --dialog accept=Ada click Prompt
+stdout:
+clicked "Prompt"
+dialog prompt "What name?" answered "Ada"
+{Reviewed -> Name: Ada}
+stderr:
+exit: 0
+
+$ tabref --json read
+stdout:
+{"version":"1.0","ok":true,"command":"read","data":{"after_to":null,"chars_total":49,"complete":true,"first_cut_line":null,"frames_skipped":0,"lines":["# Browser dialogs","Confirm Alert Prompt","Name: Ada"],"lines_shown":3,"lines_total":3,"ref_count":0,"skipped_frames":[],"snapshot_id":null,"title":"Browser dialogs","unreadable_frames":0,"url":"http://127.0.0.1:PORT/dialogs.html"}}
+stderr:
+exit: 0

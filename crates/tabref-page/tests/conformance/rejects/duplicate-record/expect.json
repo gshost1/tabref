@@ -1,0 +1,7 @@
+{
+  "check": "apply",
+  "index": 1,
+  "reason": {
+    "duplicate_record": 11
+  }
+}
