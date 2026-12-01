@@ -1,0 +1,2 @@
+error stale_ref: e12 is gone (was [e12 button Save])
+hint: fresh: [e40 button Save]

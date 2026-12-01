@@ -52,7 +52,7 @@ pub(crate) fn find_json<'a>(
     envelope(command, reply, json!({ "hits": values }))
 }
 
-fn annotate(block: &mut Value, printed: &HashSet<NodeId>, tab: &str, refs: &RefBook) {
+pub(super) fn annotate(block: &mut Value, printed: &HashSet<NodeId>, tab: &str, refs: &RefBook) {
     let Some(items) = block["items"].as_array_mut() else {
         return;
     };

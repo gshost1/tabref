@@ -1,0 +1,1 @@
+~ [e9 textbox Name = "new \[value\] \"quoted\""] was "old \[value\]"

@@ -1,0 +1,3 @@
+ok click [e5 button Save]
+settle: cap 5s, still changing
+no visible page change

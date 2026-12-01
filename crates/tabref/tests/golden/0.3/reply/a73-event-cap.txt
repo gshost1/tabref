@@ -1,0 +1,8 @@
+ok click [e5 button Save]
+dialog alert "Message 1" accepted
+dialog alert "Message 2" accepted
+dialog alert "Message 3" accepted
+dialog alert "Message 4" accepted
+dialog alert "Message 5" accepted
+… 2 more events
+no visible page change

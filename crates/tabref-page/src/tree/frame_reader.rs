@@ -100,13 +100,16 @@ impl FrameReader {
         connection: &mut CdpConnection,
         target: usize,
     ) -> Result<(), AppError> {
-        self.send(
-            connection,
-            AUTO_ATTACH,
-            auto_attach_params(true),
-            PendingRead::AutoAttach(target),
-        )?;
-        self.auto_attached.push(target);
+        let watched = connection.has_binding_session(&self.targets[target].session.session_id);
+        if !watched {
+            self.send(
+                connection,
+                AUTO_ATTACH,
+                auto_attach_params(true),
+                PendingRead::AutoAttach(target),
+            )?;
+            self.auto_attached.push(target);
+        }
         self.send(
             connection,
             "Page.getFrameTree",
@@ -123,7 +126,11 @@ impl FrameReader {
             target,
             frame_id: String::new(),
         };
-        self.send(connection, "Accessibility.getFullAXTree", json!({}), root)
+        self.send(connection, "Accessibility.getFullAXTree", json!({}), root)?;
+        if watched {
+            self.on_auto_attach(connection, target, Ok(Value::Null))?;
+        }
+        Ok(())
     }
 
     /// Sends `method` to `target`'s session and remembers what it is for. A

@@ -2,13 +2,15 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use clap::{
-    ArgAction, ArgMatches, Args, Command as ClapCommand, Error, FromArgMatches, error::ErrorKind,
+    ArgAction, ArgMatches, Args, Command as ClapCommand, CommandFactory, Error, FromArgMatches,
+    error::{ContextKind, ContextValue, ErrorKind},
     parser::ValueSource,
 };
 use tabref_page::Word;
 
 use super::command::Command;
 use super::qualifiers;
+use crate::daemon::caller_state::NoteStep;
 
 pub(super) const STEP_VERBS: &[&str] = &[
     "click",
@@ -28,7 +30,7 @@ pub(super) const STEP_VERBS: &[&str] = &[
 
 #[derive(Debug, Args)]
 struct See {
-    #[arg(value_name = "REF")]
+    #[arg(value_name = "T")]
     target: Option<String>,
     /// Search the whole page for text
     #[arg(long, num_args = 1.., conflicts_with_all = ["target", "text", "png", "all", "full", "rows", "from", "to"])]
@@ -76,10 +78,12 @@ impl See {
             .get_many::<String>("target")
             .and_then(|mut words| words.nth(1))
         {
+            let mut parser = see_command().bin_name("tabref see");
             return Err(Error::raw(
                 ErrorKind::UnknownArgument,
                 format!("unexpected argument '{extra}' found"),
-            ));
+            )
+            .format(&mut parser));
         }
         Ok(see)
     }
@@ -159,17 +163,26 @@ fn see_command() -> ClapCommand {
 }
 
 pub(super) fn command(command: ClapCommand) -> ClapCommand {
+    let usage = see_command().bin_name("tabref see").render_usage();
     let mut command = command
         .subcommand(
             see_command()
                 .mut_arg("target", qualifiers::target_arg)
+                .override_usage(usage.to_string().trim_start_matches("Usage: ").to_owned())
                 .display_order(2),
         )
         .mut_subcommand("open", |sub| sub.display_order(1))
         .mut_subcommand("do", |sub| {
+            let usage = ClapCommand::new("tabref do")
+                .arg(clap::Arg::new("verb").required(true).value_name("VERB"))
+                .arg(clap::Arg::new("args").num_args(0..).value_name("ARGS"))
+                .render_usage();
             sub.display_order(3)
-                .override_usage("tabref do [OPTIONS] [STEPS]\n       tabref do VERB ARGS...")
-                .after_help(format!("Step verbs: {}", STEP_VERBS.join(", ")))
+                .override_usage(format!(
+                    "{}\n       tabref do <<'EOF'",
+                    usage.to_string().trim_start_matches("Usage: ")
+                ))
+                .after_help(format!("Step verbs: {}, note", STEP_VERBS.join(", ")))
         })
         .mut_subcommand("js", |sub| sub.display_order(4))
         .mut_subcommand("tabs", |sub| Tabs::augment_args(sub).display_order(5));
@@ -186,15 +199,63 @@ pub(super) fn desugar(
         Some(("tabs", args)) => {
             let tabs = Tabs::from_arg_matches(args)?;
             if tabs.target.is_some() && args.value_source("tab") == Some(ValueSource::CommandLine) {
-                return Err(Error::raw(
-                    ErrorKind::ArgumentConflict,
-                    "the argument '[TAB]' cannot be used with '--tab <TAB>'",
-                ));
+                let mut error = Error::new(ErrorKind::ArgumentConflict);
+                error.insert(
+                    ContextKind::InvalidArg,
+                    ContextValue::String("[TAB]".into()),
+                );
+                error.insert(
+                    ContextKind::PriorArg,
+                    ContextValue::String("--tab <TAB>".into()),
+                );
+                if let Some(tabs) = super::Cli::command().find_subcommand_mut("tabs") {
+                    error.insert(
+                        ContextKind::Usage,
+                        ContextValue::StyledStr(tabs.render_usage()),
+                    );
+                }
+                return Err(error);
             }
             Ok(Some(tabs.desugar(tab_override)))
         }
         _ => Ok(None),
     }
+}
+
+#[allow(dead_code, reason = "The 0.3 command wiring follows separately")]
+pub(crate) fn note_step(words: &[Word]) -> Option<Result<NoteStep, Error>> {
+    let (verb, args) = words.split_first()?;
+    if verb.quoted || verb.text != "note" {
+        return None;
+    }
+    Some(parse_note(args))
+}
+
+fn parse_note(args: &[Word]) -> Result<NoteStep, Error> {
+    let mut parser = ClapCommand::new("note")
+        .disable_help_flag(true)
+        .arg(
+            clap::Arg::new("clear")
+                .long("clear")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("text"),
+        )
+        .arg(
+            clap::Arg::new("text")
+                .value_name("TEXT")
+                .required_unless_present("clear"),
+        );
+    if let [word] = args
+        && word.quoted
+    {
+        return Ok(NoteStep::Pin(word.text.clone()));
+    }
+    let parsed = parser.try_get_matches_from_mut(
+        std::iter::once("note").chain(args.iter().map(|word| word.text.as_str())),
+    )?;
+    Ok(parsed
+        .get_one::<String>("text")
+        .map_or(NoteStep::Clear, |text| NoteStep::Pin(text.clone())))
 }
 
 pub(crate) fn see_step_command(args: &[Word]) -> Result<(Command, Vec<Word>), Error> {

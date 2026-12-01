@@ -110,10 +110,13 @@ fn answer(
         return (WireReply::replaced(), true);
     }
     match request.op.as_str() {
-        "run" => (
-            WireReply::from_result(&run_request(state, request, cancel)),
-            false,
-        ),
+        "run" => {
+            let caller = request.caller_id();
+            (
+                WireReply::from_result(&run_request(state, request, caller, cancel)),
+                false,
+            )
+        }
         "stop" => {
             state.shut_down();
             let stopped = Outcome::new("daemon stopped", serde_json::json!({ "stopped": true }));

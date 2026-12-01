@@ -10,4 +10,5 @@ pub(crate) struct Waiter {
     pub(crate) session_id: Option<String>,
     pub(crate) params: Option<Value>,
     pub(crate) raw: bool,
+    pub(crate) raw_deep: bool,
 }

@@ -1,0 +1,3 @@
+ok click [e4 button Sign in]
+opened dialog "Sign in":
+  [e9 button Continue]
