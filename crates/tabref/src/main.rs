@@ -23,7 +23,14 @@ fn main() -> ExitCode {
     if daemon::is_daemon_process() {
         return daemon::serve();
     }
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) if cli::is_format_error(&error) => {
+            eprintln!("error usage: --format takes 0.2");
+            return ExitCode::from(2);
+        }
+        Err(error) => error.exit(),
+    };
     let name = cli.command.name();
     let result = match &cli.command {
         Command::Daemon { action } => daemon::control::run(&cli, action),
