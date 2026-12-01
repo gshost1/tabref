@@ -135,15 +135,10 @@ impl LegacyEngine<'_> {
                 head.capped = true;
                 break;
             }
-            let before = self.connection.input_sends();
             let (next, moved_px) =
                 match settle_step(self.connection, page, site, (delta, true), deadline) {
                     Ok(next) => next,
-                    Err(error)
-                        if deadline.is_expired()
-                            && is_timeout(&error)
-                            && self.connection.input_sends() == before =>
-                    {
+                    Err(error) if is_timeout(&error) && deadline.is_expired() => {
                         head.capped = true;
                         break;
                     }
@@ -283,3 +278,7 @@ fn scroll_error(error: AppError, prior_steps: bool) -> AppError {
         error
     }
 }
+
+#[cfg(test)]
+#[path = "scroll_tests.rs"]
+mod tests;

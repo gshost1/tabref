@@ -47,7 +47,7 @@ impl LegacyEngine<'_> {
             }
             WaitFor::Element { target, state } => {
                 let label = match &target {
-                    Target::Id(_) => "that element".to_owned(),
+                    Target::Id(_) => "{ref}".to_owned(),
                     Target::Locate(locator) => locator.describe(),
                     _ => return Err(super::refusals::target_kind()),
                 };
@@ -198,4 +198,56 @@ fn timed_out(condition: &str, deadline: Deadline) -> AppError {
     ))
     .with_details(json!({ "kind": "wait_timeout" }))
     .with_disposition(DeliverySemantics::not_delivered())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use tabref_cdp::ScriptedTransport;
+    use tabref_core::ErrorCode;
+    use tabref_core::contract::{ElementState, Engine, NodeId, Target, WaitFor};
+
+    use super::super::action_tests::engine_with_id;
+    use crate::CdpConnection;
+    use crate::act::act_fixture::{deadline, proven, resolved, session};
+
+    #[test]
+    fn id_wait_timeouts_use_the_full_ref_placeholder_for_every_state() {
+        for state in [
+            ElementState::Enabled,
+            ElementState::Visible,
+            ElementState::Hidden,
+            ElementState::Gone,
+            ElementState::Value("ready".into()),
+        ] {
+            let transport = resolved(proven(ScriptedTransport::new()))
+                .expect(
+                    "Runtime.callFunctionOn",
+                    json!({"result":{"value":{"held":false,"now":"visible"}}}),
+                )
+                .expect("Runtime.releaseObject", json!({}));
+            let mut connection = CdpConnection::new(transport.boxed());
+            let label = state.describe();
+            let error = engine_with_id(&mut connection)
+                .wait(
+                    &session().target_id,
+                    WaitFor::Element {
+                        target: Target::Id(NodeId(9)),
+                        state,
+                    },
+                    deadline(),
+                )
+                .unwrap_err();
+            assert_eq!(error.code, ErrorCode::Timeout);
+            assert!(
+                error
+                    .message
+                    .ends_with(&format!(" ms for {{ref}} to be {label}"))
+            );
+            assert_eq!(
+                error.details,
+                Some(json!({"kind":"wait_timeout","state":label,"now":"visible"}))
+            );
+        }
+    }
 }

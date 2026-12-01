@@ -133,10 +133,7 @@ impl<'a> LegacyEngine<'a> {
     }
 
     fn enable_action_downloads(&mut self, deadline: Deadline) -> Result<(), AppError> {
-        let Some(folder) = self.download_folder.as_deref() else {
-            return Ok(());
-        };
-        match crate::enable_downloads(self.connection, Some(folder), deadline) {
+        match crate::enable_downloads(self.connection, self.download_folder.as_deref(), deadline) {
             Err(error) if error.kind() == Some("download_folder_unsafe") => Err(error),
             _ => Ok(()),
         }
@@ -283,8 +280,8 @@ impl Engine for LegacyEngine<'_> {
         })
     }
 
-    fn tabs(&mut self) -> Result<Vec<TabInfo>, AppError> {
-        self.list_tabs()
+    fn tabs(&mut self, deadline: Deadline) -> Result<Vec<TabInfo>, AppError> {
+        self.list_tabs(deadline)
     }
 
     fn open(
