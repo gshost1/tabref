@@ -8,6 +8,7 @@
 mod act;
 pub mod engine;
 mod locate;
+pub mod mirror;
 mod outline;
 mod page;
 mod settle;
