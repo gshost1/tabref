@@ -385,7 +385,7 @@ def mirror(path):
     )
     lines = ["## Mirror go/no-go", "", provenance, f"Process spawn floor: {fmt(data['spawn_floor_ms'], 3)} ms", ""]
     header = [
-        "| Page | After script: a_changed legacy / mirror ms | Ratio | After script: a_unchanged legacy / mirror ms | Ratio | After open: a_changed legacy / mirror ms | Ratio | Tokens as designed v0.2.1 / legacy / mirror | Tokens look after every action v0.2.1 / legacy / mirror (diagnostic) | Misses | a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra (of missed) | Verify shadow gaps | Verify unchecked | Nodes after open / timed page | Engine check |",
+        "| Page | After script: a_changed legacy / mirror ms | Ratio | After script: a_unchanged legacy / mirror ms | Ratio | After open: a_changed legacy / mirror ms | Ratio | Tokens as designed v0.2.1 / legacy / mirror | Tokens look after every action v0.2.1 / legacy / mirror (diagnostic) | Misses | (a) a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra (of missed) | Verify shadow gaps | Verify unchecked | Nodes after open / timed page | Engine check |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for diagnostic in (False, True):
@@ -429,9 +429,16 @@ def mirror(path):
                     cell += " (mirror inferred)"
                 cells.append(cell)
             cells.append(str(len(row["misses"])))
-            a_verdict = row["verdict"].get("a_changed", "not measured")
-            if "a_changed_after_open" in row["verdict"]:
-                a_verdict += f" / after open {row['verdict']['a_changed_after_open']}"
+            verdicts = row["verdict"]
+            a_verdict = verdicts.get("a_changed", "not measured")
+            if "a_changed_after_script" in verdicts:
+                # Since the after-open point gates (a): a_changed is after open, after script is reported only.
+                a_verdict = f"after open {a_verdict}; after script {verdicts['a_changed_after_script']} (not gated)"
+            else:
+                # Older runs gated after the script (#200's also reported after open).
+                a_verdict = f"after script {a_verdict} (gated)"
+                if "a_changed_after_open" in verdicts:
+                    a_verdict += f"; after open {verdicts['a_changed_after_open']} (not gated)"
             cells.append(a_verdict)
             cells += ["— (old run)" if old_run else row["verdict"]["b"], row["verdict"]["c1"]]
             c2 = row["verdict"]["c2"]
