@@ -9,6 +9,7 @@ mod options;
 mod project;
 mod recording;
 pub mod replay;
+mod rows;
 mod scope;
 mod tab;
 

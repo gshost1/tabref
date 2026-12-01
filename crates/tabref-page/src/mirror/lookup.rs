@@ -150,7 +150,7 @@ impl FrameWorld {
         Ok(reply)
     }
 
-    fn read<T: DeserializeOwned>(
+    pub(crate) fn read<T: DeserializeOwned>(
         &self,
         conn: &mut CdpConnection,
         expression: &str,

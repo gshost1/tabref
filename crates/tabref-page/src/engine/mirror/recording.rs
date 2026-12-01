@@ -70,6 +70,21 @@ impl Recording {
         let have = signatures(mirror);
         let want = signatures(legacy);
         let mut missed = difference(&want, &have);
+        let mut extra = difference(&have, &want);
+        compare_order(
+            "ref_order",
+            refs(legacy),
+            refs(mirror),
+            &mut missed,
+            &mut extra,
+        );
+        compare_order(
+            "rows_below",
+            rows(legacy),
+            rows(mirror),
+            &mut missed,
+            &mut extra,
+        );
         if !replayed {
             missed.push("change replay".into());
         }
@@ -77,9 +92,54 @@ impl Recording {
             path,
             &json!({
                 "tab": mirror.tab, "version": mirror.version, "missed": missed,
-                "extra": difference(&have, &want), "shadow_gaps": gaps,
+                "extra": extra, "shadow_gaps": gaps,
             }),
         )
+    }
+}
+
+fn refs(model: &PageModel) -> Vec<String> {
+    model
+        .ref_order
+        .iter()
+        .map(|node| format!("{}:{:?}", node.role, node.name))
+        .collect()
+}
+
+fn rows(model: &PageModel) -> Vec<String> {
+    fn visit(block: &Block, counts: &mut Vec<String>) {
+        if let Some(count) = block.rows_below {
+            counts.push(format!("{:?}:{count}", block.kind));
+        }
+        for item in &block.items {
+            if let Item::Block(child) = item {
+                visit(child, counts);
+            }
+        }
+    }
+    let mut counts = vec![];
+    visit(&model.body, &mut counts);
+    visit(&model.dialogs, &mut counts);
+    counts
+}
+
+fn compare_order(
+    field: &str,
+    want: Vec<String>,
+    have: Vec<String>,
+    missed: &mut Vec<String>,
+    extra: &mut Vec<String>,
+) {
+    for i in 0..want.len().max(have.len()) {
+        if want.get(i) == have.get(i) {
+            continue;
+        }
+        if let Some(value) = want.get(i) {
+            missed.push(format!("{field}[{i}]:{value}"));
+        }
+        if let Some(value) = have.get(i) {
+            extra.push(format!("{field}[{i}]:{value}"));
+        }
     }
 }
 

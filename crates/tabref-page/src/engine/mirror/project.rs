@@ -35,6 +35,8 @@ pub(super) struct Fragment {
     pub dialogs: Vec<Item>,
 }
 
+pub(super) type RefEntry = (DomId, Option<RefNode>);
+
 pub(super) struct Input<'a> {
     pub tab: &'a TabId,
     pub frame: &'a str,
@@ -84,9 +86,18 @@ impl Projection {
         &mut self,
         input: &Input<'_>,
         ids: &mut MirrorModelStore,
-    ) -> Result<Vec<RefNode>, AppError> {
+    ) -> Result<Vec<RefEntry>, AppError> {
         let known: HashSet<_> = input.ax.order.iter().copied().collect();
+        let retained = |id| {
+            input.ax.controls.contains_key(&id)
+                || input
+                    .dom
+                    .nodes
+                    .get(&id)
+                    .is_some_and(|node| matches!(node.tag.as_deref(), Some("iframe" | "frame")))
+        };
         let mut order = input.ax.order.clone();
+        order.retain(|&id| retained(id));
         let mut stack: Vec<_> = input.dom.roots.iter().rev().copied().collect();
         let mut preceding = None;
         while let Some(id) = stack.pop() {
@@ -94,7 +105,7 @@ impl Projection {
                 continue;
             };
             stack.extend(node.kids.iter().chain(&node.shadow).rev().copied());
-            if input.ax.controls.contains_key(&id) {
+            if retained(id) {
                 if !known.contains(&id) {
                     let at = preceding
                         .and_then(|prev| order.iter().position(|id| *id == prev))
@@ -106,13 +117,17 @@ impl Projection {
         }
         order
             .into_iter()
-            .filter_map(|dom| input.ax.controls.get(&dom).map(|ax| (dom, ax)))
-            .map(|(dom, ax)| {
-                Ok(RefNode {
-                    id: self.id(dom, Kind::Control, input, ids)?,
-                    role: ax.role.clone(),
-                    name: ax.name.clone(),
-                })
+            .map(|dom| {
+                let node = if let Some(ax) = input.ax.controls.get(&dom) {
+                    Some(RefNode {
+                        id: self.id(dom, Kind::Control, input, ids)?,
+                        role: ax.role.clone(),
+                        name: ax.name.clone().filter(|name| !name.is_empty()),
+                    })
+                } else {
+                    None
+                };
+                Ok((dom, node))
             })
             .collect()
     }

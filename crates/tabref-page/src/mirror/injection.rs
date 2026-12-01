@@ -7,7 +7,7 @@ use tabref_core::{AppError, Deadline};
 
 use super::OBSERVER_SOURCE;
 
-pub(super) const OBSERVER: &str = "globalThis[Symbol.for('tabref.mirror.v1')]";
+pub(crate) const OBSERVER: &str = "globalThis[Symbol.for('tabref.mirror.v1')]";
 pub(super) const AUTO_ATTACH: &str = "Target.setAutoAttach";
 
 pub(super) struct Injection {

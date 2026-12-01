@@ -7,6 +7,7 @@ mod pierced;
 mod sequence;
 mod wire;
 
+pub(crate) use injection::OBSERVER;
 pub use lookup::NodeObject;
 pub use observer::{FrameWorld, Mirror};
 pub use wire::{

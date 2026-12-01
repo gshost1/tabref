@@ -1,5 +1,6 @@
 mod legacy;
 mod mirror;
+mod rows;
 mod shared;
 
 pub use legacy::{LegacyEngine, control_id, outline_of};

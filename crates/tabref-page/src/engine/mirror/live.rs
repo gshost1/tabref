@@ -37,6 +37,7 @@ pub(super) struct Frame {
     pub ax: AxCache,
     pub projection: Projection,
     pub(super) facts: HashMap<DomId, Facts>,
+    pub(super) rows: HashMap<DomId, u32>,
     pub(super) owner: Option<(String, DomId)>,
     pub(super) shadow_gap: bool,
 }
@@ -142,6 +143,7 @@ impl MirrorEngine {
         let budget = self.config.node_budget_per_frame;
         self.connection
             .with_tab(tab, |conn, page, mirror, _| {
+                let mut published = false;
                 for event in events {
                     let frame = event.frame_id;
                     let current = mirror
@@ -205,7 +207,9 @@ impl MirrorEngine {
                         }
                         _ => continue,
                     };
+                    state.refresh_rows(conn, mirror, deadline)?;
                     state.publish(tab, ids, recording, uncovered)?;
+                    published = true;
                 }
                 let missing: Vec<_> = mirror
                     .frames()
@@ -216,6 +220,11 @@ impl MirrorEngine {
                     for world in missing {
                         state.seed((conn, page, mirror), Some(world), ids, (budget, deadline))?;
                     }
+                    state.refresh_rows(conn, mirror, deadline)?;
+                    state.publish(tab, ids, recording, 0)?;
+                    published = true;
+                }
+                if !published && state.refresh_rows(conn, mirror, deadline)? {
                     state.publish(tab, ids, recording, 0)?;
                 }
                 Ok(())

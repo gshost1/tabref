@@ -26,9 +26,12 @@ fn combines_same_origin_oopif_and_shadow_with_dialog_overlay() {
     let port = serve(&[
         (
             "/",
-            "<title>Outer</title><p>outer text</p><iframe src='/same'></iframe><div id='open'></div><div id='closed'></div><dialog open role='alertdialog' aria-label='Alert'><p>dialog text</p></dialog><script>document.querySelector('#open').attachShadow({mode:'open'}).innerHTML='<p>open text</p>'; document.querySelector('#closed').attachShadow({mode:'closed'}).innerHTML='<p>closed text</p>';</script>",
+            "<title>Outer</title><p>outer text</p><section><button>Before</button></section><iframe src='/same'></iframe><div id='open'></div><div id='closed'></div><dialog open role='alertdialog' aria-label='Alert'><p>dialog text</p></dialog><button>After</button><script>document.querySelector('#open').attachShadow({mode:'open'}).innerHTML='<p>open text</p>'; document.querySelector('#closed').attachShadow({mode:'closed'}).innerHTML='<p>closed text</p>';</script>",
         ),
-        ("/same", "<p>same origin text</p>"),
+        (
+            "/same",
+            "<p>same origin text</p><button>Same button</button>",
+        ),
         (
             "/cross",
             "<p>cross origin text</p><button>Cross button</button>",
@@ -41,7 +44,7 @@ fn combines_same_origin_oopif_and_shadow_with_dialog_overlay() {
         &mut command,
         &tab.session_id,
         &format!(
-            "new Promise(ok => {{const frame = document.createElement('iframe'); frame.onload = () => ok(true); frame.src='http://localhost:{port}/cross'; document.body.append(frame)}})"
+            "new Promise(ok => {{const frame = document.createElement('iframe'); frame.onload = () => ok(true); frame.src='http://localhost:{port}/cross'; document.body.insertBefore(frame, document.querySelector('body > button'))}})"
         ),
     );
     let mut engine = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
@@ -71,6 +74,14 @@ fn combines_same_origin_oopif_and_shadow_with_dialog_overlay() {
             .any(|item| matches!(item, Item::Block(block) if block.kind == BlockKind::AlertDialog))
     );
     assert_eq!(model.frames.stats.shown, 2);
+    assert_eq!(
+        model
+            .ref_order
+            .iter()
+            .filter_map(|entry| entry.name.as_deref())
+            .collect::<Vec<_>>(),
+        ["Before", "Same button", "Cross button", "After"],
+    );
     engine.shutdown(deadline());
 
     let mut observer = Mirror::install(&mut command, &tab, deadline()).unwrap();
@@ -130,6 +141,54 @@ fn combines_same_origin_oopif_and_shadow_with_dialog_overlay() {
         lookup_ms[10], partial_ms[10]
     );
     observer.uninstall(&mut command, deadline()).unwrap();
+}
+
+#[test]
+fn rows_below_changes_on_scroll_without_dom_mutation() {
+    if !live() {
+        return;
+    }
+    fn counts(block: &Block, out: &mut Vec<Option<u32>>) {
+        if matches!(block.kind, BlockKind::List | BlockKind::Table) {
+            out.push(block.rows_below);
+        }
+        for item in &block.items {
+            if let Item::Block(child) = item {
+                counts(child, out);
+            }
+        }
+    }
+    let port = serve(&[(
+        "/",
+        "<style>ul,.table{height:40px;overflow:auto;margin:0} li,tr{height:20px} table{border-spacing:0}</style><ul id='list'><li>A</li><li>B</li><li>C</li><li>D</li></ul><ul aria-rowcount='90'><li>E</li><li>F</li><li>G</li></ul><div class='table'><table><tr><td>H</td></tr><tr><td>I</td></tr><tr><td>J</td></tr></table></div>",
+    )]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let tab = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    let mut engine = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let first = engine
+        .look(&tab.target_id, None, None, deadline())
+        .unwrap()
+        .model;
+    let mut before = vec![];
+    counts(&first.body, &mut before);
+    assert_eq!(before, [Some(2), None, Some(1)]);
+    eval(
+        &mut command,
+        &tab.session_id,
+        "document.querySelector('#list').scrollTop = 20",
+    );
+    let after = engine
+        .look(&tab.target_id, None, Some(first.version), deadline())
+        .unwrap();
+    let mut next = vec![];
+    counts(&after.model.body, &mut next);
+    assert_eq!(next, [Some(1), None, Some(1)]);
+    let Some(Since::Changes(set)) = after.since else {
+        panic!("expected a scroll delta")
+    };
+    assert_eq!(apply(&first, &set).unwrap(), after.model);
+    engine.shutdown(deadline());
 }
 
 #[test]

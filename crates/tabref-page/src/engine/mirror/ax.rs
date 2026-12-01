@@ -6,8 +6,12 @@ use tabref_core::{AppError, Deadline, capability, is_ref_able_role_actions};
 
 use crate::mirror::{FrameWorld, Mirror, Node, NodeId};
 use crate::tree::{
-    ax_value::AxValue, cdp_ax_node::CdpAxNode, node_actions::actions_of, node_states::states_of,
-    target_read::parse_nodes, web_roles::map_cdp_role,
+    ax_value::AxValue,
+    cdp_ax_node::CdpAxNode,
+    node_actions::actions_of,
+    node_states::states_of,
+    target_read::parse_nodes,
+    web_roles::{is_frame_owner_role, map_cdp_role},
 };
 
 use super::replay::{FrameDom, Impact};
@@ -43,18 +47,25 @@ impl AxCache {
         )?;
         let nodes = parse_nodes(conn.reply(id, deadline)?)?;
         let mut cache = Self::default();
-        for node in nodes {
-            let Some((backend, control)) = node.backend_dom_node_id.zip(control(&node)) else {
+        for node in preorder(&nodes) {
+            let Some(backend) = node.backend_dom_node_id else {
                 continue;
             };
+            let control = control(node);
+            if control.is_none() && !is_frame_owner_role(&node.raw_role()) {
+                continue;
+            }
             let id = match mirror.id_of(conn, &world.frame_id, backend, deadline) {
                 Ok(id) => id,
                 Err(error) if is_node_gone(&error) => None,
                 Err(error) => return Err(error),
             };
             if let Some(id) = id.filter(|id| dom.nodes.contains_key(id)) {
-                if cache.controls.insert(id, control).is_none() {
+                if !cache.backends.contains_key(&id) {
                     cache.order.push(id);
+                }
+                if let Some(control) = control {
+                    cache.controls.insert(id, control);
                 }
                 cache.backends.insert(id, backend);
             }
@@ -107,8 +118,7 @@ impl AxCache {
                 }
             }
         }
-        self.order
-            .retain(|id| self.controls.contains_key(id) && !impact.removed.contains(id));
+        self.order.retain(|id| !impact.removed.contains(id));
         Ok(dirty)
     }
 
@@ -182,6 +192,30 @@ impl AxCache {
         sorted.sort_unstable();
         sorted
     }
+}
+
+fn preorder(nodes: &[CdpAxNode]) -> Vec<&CdpAxNode> {
+    let children: HashSet<_> = nodes.iter().flat_map(|node| &node.child_ids).collect();
+    let by_id: HashMap<_, _> = nodes.iter().map(|node| (&node.node_id, node)).collect();
+    let mut pending: Vec<_> = nodes
+        .iter()
+        .rev()
+        .filter(|node| !children.contains(&node.node_id))
+        .collect();
+    let mut seen = HashSet::new();
+    let mut ordered = Vec::new();
+    while let Some(node) = pending.pop() {
+        if seen.insert(&node.node_id) {
+            ordered.push(node);
+            pending.extend(
+                node.child_ids
+                    .iter()
+                    .rev()
+                    .filter_map(|id| by_id.get(id).copied()),
+            );
+        }
+    }
+    ordered
 }
 
 fn candidate(node: &Node) -> bool {

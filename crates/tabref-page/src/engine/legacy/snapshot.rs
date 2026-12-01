@@ -106,21 +106,66 @@ impl LegacyEngine<'_> {
         opaque: &HashSet<(String, i64)>,
         deadline: Deadline,
     ) -> Result<PageModel, AppError> {
-        self.model_from_capture(tab, (None, None), deadline, |capture| {
-            for tree in capture
-                .input
-                .trees
-                .iter_mut()
-                .chain(capture.input.frames.values_mut().flatten())
-            {
-                for node in &mut tree.nodes {
-                    if opaque.contains(&(tree.frame_id.clone(), node.backend_id)) {
-                        node.children.clear();
+        let mut model = self
+            .model_from_capture(tab, (None, None), deadline, |capture| {
+                let mut hidden_refs = HashSet::new();
+                for tree in capture
+                    .input
+                    .trees
+                    .iter_mut()
+                    .chain(capture.input.frames.values_mut().flatten())
+                {
+                    for index in 0..tree.nodes.len() {
+                        if opaque.contains(&(tree.frame_id.clone(), tree.nodes[index].backend_id)) {
+                            let mut pending = std::mem::take(&mut tree.nodes[index].children);
+                            while let Some(child) = pending.pop().and_then(|i| tree.nodes.get(i)) {
+                                if hidden_refs.insert((tree.frame_id.clone(), child.backend_id)) {
+                                    pending.extend(child.children.iter().copied());
+                                }
+                            }
+                        }
                     }
                 }
+                capture.ref_order.retain(|entry| {
+                    capture.tokens.get(&entry.id).is_none_or(|token| {
+                        !hidden_refs.contains(&(token.frame_id.clone(), token.backend_node_id))
+                    })
+                });
+            })?
+            .model;
+        let mut blocks = Vec::new();
+        let mut collect = |block: &mut Block| blocks.push(block.id);
+        super::super::rows::visit(&mut model.body, &mut collect);
+        super::super::rows::visit(&mut model.dialogs, &mut collect);
+        let mut counts = HashMap::new();
+        for id in blocks {
+            let Some(token) = self
+                .tokens
+                .get(tab)
+                .and_then(|tokens| tokens.get(&id))
+                .cloned()
+            else {
+                continue;
+            };
+            let page = self.attach(&token.target_id, deadline)?;
+            let count = crate::act::remote_element::call_on_element(
+                self.connection,
+                &page,
+                &token,
+                crate::act::element_call::ElementCall {
+                    function: super::super::rows::COUNT,
+                    arguments: vec![],
+                },
+                deadline,
+            )?;
+            if let Some(count) = count.as_u64().and_then(|count| u32::try_from(count).ok()) {
+                counts.insert(id, count);
             }
-        })
-        .map(|look| look.model)
+        }
+        let mut set = |block: &mut Block| block.rows_below = counts.get(&block.id).copied();
+        super::super::rows::visit(&mut model.body, &mut set);
+        super::super::rows::visit(&mut model.dialogs, &mut set);
+        Ok(model)
     }
 
     fn model_from_capture(

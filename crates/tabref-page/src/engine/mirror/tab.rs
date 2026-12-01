@@ -12,7 +12,7 @@ use super::{
     MirrorModelStore,
     ax::AxCache,
     live::{Frame, Tab, count, graft, read_facts},
-    project::{Input, Projection, empty_block},
+    project::{Input, Projection, RefEntry, empty_block},
     replay::{FrameDom, Impact},
 };
 
@@ -119,6 +119,7 @@ impl Tab {
                 ax,
                 projection,
                 facts,
+                rows: HashMap::new(),
                 owner,
                 shadow_gap: false,
             },
@@ -157,6 +158,7 @@ impl Tab {
             truncated: None,
         };
         let mut fragments = BTreeMap::new();
+        let mut refs = HashMap::new();
         let mut cuts = Vec::new();
         let mut owners = Vec::new();
         for (key, frame) in &mut self.frames {
@@ -168,7 +170,7 @@ impl Tab {
                 ax: &frame.ax,
             };
             fragments.insert(key.clone(), frame.projection.project(&input, ids)?);
-            model.ref_order.extend(frame.projection.refs(&input, ids)?);
+            refs.insert(key.clone(), frame.projection.refs(&input, ids)?);
             if frame.dom.nodes_left != 0 {
                 cuts.push(TruncatedFrame {
                     frame: key.clone(),
@@ -179,6 +181,11 @@ impl Tab {
                 owners.push((key.clone(), owner.clone()));
             }
         }
+        let ref_mounts = owners
+            .iter()
+            .map(|(child, owner)| (owner.clone(), child.clone()))
+            .collect();
+        graft_refs(tab, &ref_mounts, &mut refs, &mut model.ref_order);
         let mounts: HashMap<_, _> = owners
             .into_iter()
             .filter_map(|(child, (parent, node))| {
@@ -197,6 +204,7 @@ impl Tab {
             &mut model.frames.stats.shown,
         );
         model.frames.stats.unread = fragments.len();
+        self.project_rows(&mut model);
         let coverage = Coverage {
             unread_frames: count(fragments.len()),
             unchecked_blocks: self.frames.values().fold(
@@ -216,5 +224,21 @@ impl Tab {
             recording.model(model, step.as_ref())?;
         }
         Ok(())
+    }
+}
+
+type FrameRefs = HashMap<String, Vec<RefEntry>>;
+
+fn graft_refs(
+    frame: &str,
+    mounts: &HashMap<(String, crate::mirror::NodeId), String>,
+    refs: &mut FrameRefs,
+    out: &mut Vec<tabref_core::contract::RefNode>,
+) {
+    for (dom, node) in refs.remove(frame).into_iter().flatten() {
+        out.extend(node);
+        if let Some(child) = mounts.get(&(frame.to_owned(), dom)) {
+            graft_refs(child, mounts, refs, out);
+        }
     }
 }
