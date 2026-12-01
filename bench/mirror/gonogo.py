@@ -211,10 +211,10 @@ def browser(binary, temp, engine, verify, record, baseline):
     for name in ("TABREF_CDP", "TABREF_NO_DAEMON", "TABREF_REFS", "TABREF_MIRROR_VERIFY", "TABREF_ENGINE_RECORD",
                  "TABREF_DAEMON", "TABREF_DAEMON_CDP", "TABREF_DAEMON_IDLE_MS"):
         env.pop(name, None)
-    (temp / "runtime").mkdir(parents=True, mode=0o700)
+    temp.mkdir()
     env.update(HOME=str(temp), TABREF_HOME=str(temp / "state"), TMPDIR=str(temp.parent),
                XDG_CONFIG_HOME=str(temp / "config"), XDG_CACHE_HOME=str(temp / "cache"),
-               XDG_RUNTIME_DIR=str(temp / "runtime"), TABREF_ENGINE=engine)
+               XDG_RUNTIME_DIR=str(temp.parent / "rt"), TABREF_ENGINE=engine)
     env["TABREF_CHROME_ARGS"] = (
         env.get("TABREF_CHROME_ARGS", "")
         + " --disable-background-networking --proxy-server=http://127.0.0.1:9"
@@ -355,6 +355,13 @@ def sample_stats(samples):
     return {"median_ms": statistics.median(samples), "iqr_ms": q3 - q1, "samples_ms": samples}
 
 
+def runtime_directory(root):
+    runtime = root / "rt"
+    if len(os.fsencode(runtime)) > 64:
+        raise ValueError(f"daemon runtime directory exceeds 64 bytes: {runtime}; set a shorter TMPDIR")
+    runtime.mkdir(mode=0o700)
+
+
 def measure_views(binary, legacy_env, mirror_env):
     timings = {}
     for mode in ("a_unchanged", "a_changed"):
@@ -418,8 +425,10 @@ def main():
     if floor is not None:
         print(f"Process spawn floor (tabref --version): {floor:.3f} ms", flush=True)
     rows = []
-    with tempfile.TemporaryDirectory(prefix="mir-") as temp, web_server() as origin:
-        root = Path(temp)
+    with tempfile.TemporaryDirectory(prefix="mir-") as temp, contextlib.ExitStack() as run_stack:
+        root = Path(temp).resolve()
+        runtime_directory(root)
+        origin = run_stack.enter_context(web_server())
         for page in pages:
             measure = not args.smoke and page != "ticker"
             with contextlib.ExitStack() as stack:

@@ -42,6 +42,10 @@ class GoNoGoTest(unittest.TestCase):
         samples = list(range(1, 16))
         self.assertEqual(gonogo.sample_stats(samples), {"median_ms": 8, "iqr_ms": 7, "samples_ms": samples})
 
+    def test_runtime_path_over_budget_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "set a shorter TMPDIR"):
+            gonogo.runtime_directory(Path("/") / ("ü" * 32))
+
     def test_daemon_status_requires_requested_engine_and_running_daemon(self):
         with patch.object(gonogo, "command", return_value=('{"data":{"running":true,"pid":9}}', "", 1, 0)):
             self.assertEqual(gonogo.daemon_status("bin", {}, "legacy", "arm"), ("unreported", 9))
