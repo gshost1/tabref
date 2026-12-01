@@ -6,8 +6,9 @@ use std::sync::Barrier;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tabref_core::RefStore;
-use tabref_core::contract::NodeId;
+use tabref_core::contract::{Control, Item, NodeId, PageModel};
 
+use super::counter::book::{BOOK_IO, read_book_state};
 use super::counter::{allocate, next_number, write_next_number};
 use super::{RefBook, RefError, ViewOptions, render_view};
 
@@ -147,4 +148,113 @@ fn rendering_a_budget_cut_does_not_assign_the_control_it_hides() {
     );
     assert!(all.text.contains("[e1 button After the budget]"));
     assert_eq!(next_number(&store), 2);
+}
+
+fn control(id: u64) -> Control {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/golden/0.3/reply/a11-stale-fresh.json"
+    ))
+    .unwrap();
+    let model: PageModel = serde_json::from_value(fixture["before"].clone()).unwrap();
+    let Item::Control(mut control) = model.body.items.into_iter().next().unwrap() else {
+        unreachable!()
+    };
+    control.id = NodeId(id);
+    control
+}
+
+fn print(book: &mut RefBook, controls: &[Control]) {
+    let mut numbers = book.numbering();
+    for control in controls {
+        assert!(numbers.number(control.id).is_some());
+    }
+    numbers.finish();
+    for control in controls {
+        book.remember_control(control, book.tab());
+    }
+    assert!(book.take_error().is_none());
+}
+
+#[test]
+fn storage_io_has_the_same_bound_for_one_or_many_printed_controls() {
+    for count in [1, 300] {
+        let state = State::new();
+        let store = state.store();
+        let template = control(0);
+        let controls: Vec<_> = (1..=count)
+            .map(|id| Control {
+                id: NodeId(id),
+                ..template.clone()
+            })
+            .collect();
+        BOOK_IO.set((0, 0));
+        print(&mut RefBook::open(store.clone(), "a"), &controls);
+        assert_eq!(BOOK_IO.get(), (2, 2));
+        let mut book = RefBook::open(store, "a");
+        BOOK_IO.set((0, 0));
+        print(&mut book, &controls);
+        for id in 1..=count {
+            assert_eq!(
+                book.owner(&format!("e{id}")),
+                Ok(("a".to_owned(), NodeId(id)))
+            );
+            assert!(book.retired_token(&format!("e{id}")).is_some());
+        }
+        assert_eq!(BOOK_IO.get(), (1, 0));
+    }
+}
+
+#[test]
+fn cap_evicts_the_least_recently_printed_ref_without_reusing_its_number() {
+    let state = State::new();
+    let store = state.store();
+    let template = control(1);
+    let controls: Vec<_> = (1..=5_000)
+        .map(|id| Control {
+            id: NodeId(id),
+            ..template.clone()
+        })
+        .collect();
+    print(&mut RefBook::open(store.clone(), "a"), &controls);
+    let mut book = RefBook::open(store.clone(), "a");
+    print(&mut book, &[template, control(5_001)]);
+    let mut book = RefBook::open(store.clone(), "b");
+    assert_eq!(book.resolve("a", "e1"), Ok(NodeId(1)));
+    assert_eq!(book.resolve("a", "e2"), Err(RefError::StaleRef));
+    assert_eq!(book.resolve("a", "e5001"), Ok(NodeId(5_001)));
+    assert_eq!(book.retired_token("e2"), None);
+    assert_eq!(book.number("a", NodeId(2)), None);
+    book.select_tab("a");
+    print(&mut book, &[control(2)]);
+    assert_eq!(book.resolve("a", "e5002"), Ok(NodeId(2)));
+    assert_eq!(book.resolve("a", "e3"), Err(RefError::StaleRef));
+    let rows: Vec<serde_json::Value> = read_book_state(&store, "refs-v03-book-61")
+        .unwrap()
+        .unwrap();
+    assert_eq!(rows.len(), 5_000);
+}
+
+#[test]
+fn old_ref_files_are_ignored_without_resetting_the_session_counter() {
+    let state = State::new();
+    let store = state.store();
+    for (key, value) in [
+        ("refs-v03-owner-1", "42\na"),
+        ("refs-v03-tab-61-42", "1"),
+        ("refs-v03-identity-1", "[e1 button Old]"),
+    ] {
+        store.write_state(key, value).unwrap();
+    }
+    write_next_number(&store, 2).unwrap();
+    let mut book = RefBook::open(store, "a");
+    assert_eq!(book.resolve("a", "e1"), Err(RefError::StaleRef));
+    assert_eq!(book.retired_token("e1"), None);
+    assert_eq!(book.number("a", NodeId(42)), None);
+    print(&mut book, &[control(42)]);
+    assert_eq!(book.resolve("a", "e2"), Ok(NodeId(42)));
+
+    let fresh_state = State::new();
+    let mut fresh = RefBook::open(fresh_state.store(), "a");
+    print(&mut fresh, &[control(42)]);
+    assert_eq!(fresh.resolve("a", "e1"), Ok(NodeId(42)));
 }
