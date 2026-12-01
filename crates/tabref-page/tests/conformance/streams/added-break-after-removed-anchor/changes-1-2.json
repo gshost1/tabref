@@ -1,0 +1,47 @@
+{
+  "from": 1,
+  "to": 2,
+  "navigated": false,
+  "overflow": false,
+  "coverage": {
+    "unread_frames": 0,
+    "unchecked_blocks": 0
+  },
+  "churn": [],
+  "records": [
+    {
+      "added": {
+        "parent": 100,
+        "after": null,
+        "item": {
+          "text": {
+            "id": 50,
+            "text": "Upcoming tickets"
+          }
+        }
+      }
+    },
+    {
+      "added": {
+        "parent": 100,
+        "after": 20,
+        "item": {
+          "break": {
+            "id": 30
+          }
+        }
+      }
+    },
+    {
+      "removed": {
+        "id": 20,
+        "item": {
+          "text": {
+            "id": 20,
+            "text": "Temporary anchor"
+          }
+        }
+      }
+    }
+  ]
+}
