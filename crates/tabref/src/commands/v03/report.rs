@@ -109,11 +109,7 @@ pub(super) fn display(error: &AppError) -> ErrorDisplay {
 
 pub(super) fn failure(command: &str, error: AppError, state: &State) -> AppError {
     let display = display(&error);
-    let notes = state
-        .callers
-        .read(&state.caller)
-        .map(|caller| caller.notes)
-        .unwrap_or_default();
+    let notes = state.notes().unwrap_or_default();
     let mut refs = crate::view::v03::RefBook::memory("", 1, Default::default());
     let reply = render_error(&display, &notes, None, &mut refs);
     let envelope = error_json(command, &reply, &display, None, None);

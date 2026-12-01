@@ -16,6 +16,15 @@ fn see_text_matches_the_json_envelopes_text() {
         format!("{}\n", json["text"].as_str().unwrap())
     );
     assert_eq!(json["data"]["view"]["url"], url);
+    let batch = "see; js 1 + 1";
+    let plain = harness.ok(&["--format", "0.3", "do", batch]);
+    let json = harness
+        .ok(&["--format", "0.3", "--json", "do", batch])
+        .json();
+    assert_eq!(
+        plain.stdout,
+        format!("{}\n", json["text"].as_str().unwrap())
+    );
 }
 
 pub(super) fn assert_retired_ref(reply: &serde_json::Value) {

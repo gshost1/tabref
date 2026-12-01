@@ -1,9 +1,13 @@
+use std::cell::RefCell;
 use std::fs::OpenOptions;
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use tabref_core::{AppError, RefStore, create_private_dir, new_snapshot_id};
 
-use crate::daemon::caller_state::{CallerId, CallerState, CallerStore, Cursor, local_caller};
+use crate::daemon::caller_state::{
+    CallerId, CallerState, CallerStore, Cursor, NoteReceipt, NoteStep, NoteTooLong, local_caller,
+};
 use crate::session::Session;
 use crate::view::v03::RefBook;
 
@@ -17,9 +21,16 @@ struct Active {
 
 pub(super) struct State {
     store: RefStore,
-    pub(super) callers: CallerStore,
-    pub(super) caller: CallerId,
+    callers: CallerStore,
+    caller: CallerId,
+    command: RefCell<Option<CommandCaller>>,
     pub(super) include_json: bool,
+}
+
+#[derive(Default)]
+struct CommandCaller {
+    caller: CallerState,
+    changed: bool,
 }
 
 impl State {
@@ -68,6 +79,7 @@ impl State {
             callers: CallerStore::new(store.clone()),
             store,
             caller: caller.unwrap_or_else(local_caller),
+            command: RefCell::new(None),
             include_json,
         })
     }
@@ -76,7 +88,46 @@ impl State {
         RefBook::open(self.store.clone(), tab)
     }
 
+    pub(super) fn with_caller<T>(
+        &self,
+        run: impl FnOnce() -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        self.callers.update(&self.caller, |caller| {
+            self.command.replace(Some(CommandCaller {
+                caller: std::mem::take(caller),
+                changed: false,
+            }));
+            let result = run();
+            let command = self.command.take().unwrap_or_default();
+            *caller = command.caller;
+            (result, command.changed)
+        })?
+    }
+
+    pub(super) fn notes(&self) -> Result<Vec<String>, AppError> {
+        if let Some(command) = self.command.borrow().as_ref() {
+            return Ok(command.caller.notes.clone());
+        }
+        Ok(self.callers.read(&self.caller)?.notes)
+    }
+
+    pub(super) fn apply_note(
+        &self,
+        step: NoteStep,
+    ) -> Result<Result<NoteReceipt, NoteTooLong>, AppError> {
+        if let Some(command) = self.command.borrow_mut().as_mut() {
+            let (receipt, changed) = command.caller.apply_note(step);
+            command.changed |= changed;
+            return Ok(receipt);
+        }
+        self.callers.apply_note(&self.caller, step)
+    }
+
     pub(super) fn read(&self, tab: &str) -> Result<CallerState, AppError> {
+        if let Some(command) = self.command.borrow_mut().as_mut() {
+            command.changed |= command.caller.observe_tab(tab, SystemTime::now());
+            return Ok(command.caller.clone());
+        }
         self.callers.read_for_tab(&self.caller, tab)
     }
 
@@ -86,6 +137,14 @@ impl State {
         before: &CallerState,
         after: Cursor,
     ) -> Result<(), AppError> {
+        if let Some(command) = self.command.borrow_mut().as_mut() {
+            let (_, changed) =
+                command
+                    .caller
+                    .commit(tab, before.cursors.get(tab), after, SystemTime::now());
+            command.changed |= changed;
+            return Ok(());
+        }
         self.callers
             .commit_after_success(&self.caller, tab, before.cursors.get(tab), after)?;
         Ok(())

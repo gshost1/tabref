@@ -102,18 +102,15 @@ fn run_step(
 ) -> Result<Outcome, AppError> {
     if let Some(note) = note_step(&step.words) {
         let note = note.map_err(|error| AppError::invalid_args(error.to_string()))?;
-        let receipt = state
-            .callers
-            .apply_note(&state.caller, note)?
-            .map_err(|_| {
-                error(
-                    "note_too_long",
-                    ErrorCode::InvalidArgs,
-                    ErrorInput::NoteTooLong.display().text.message,
-                )
-            })?;
+        let receipt = state.apply_note(note)?.map_err(|_| {
+            error(
+                "note_too_long",
+                ErrorCode::InvalidArgs,
+                ErrorInput::NoteTooLong.display().text.message,
+            )
+        })?;
         let receipt = note_receipt(receipt.count, receipt.dropped.as_deref());
-        let notes = state.callers.read(&state.caller)?.notes;
+        let notes = state.notes()?;
         let text = [Some(receipt.clone()), notes_line(&notes)]
             .into_iter()
             .flatten()

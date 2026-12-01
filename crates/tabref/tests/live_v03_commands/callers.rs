@@ -80,7 +80,7 @@ fn forty_five_detached_sees_keep_caller_state_io_flat() {
         detached(&harness, &["see", "--full"]);
         assert_eq!(only_caller_file(&harness), path);
         size = fs::metadata(&path).unwrap().len();
-        samples.push((size, 2 * before, size));
+        samples.push((size, before, size));
     }
     let baseline = samples[0].0;
     for &(size, read_bound, write_bound) in &samples[1..] {

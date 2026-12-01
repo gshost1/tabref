@@ -1,9 +1,9 @@
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind};
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tabref_core::{AppError, RefStore, create_private_dir, read_bounded, write_atomic};
+use tabref_core::{AppError, RefStore, create_private_dir, write_atomic};
 
 use super::{CallerId, CallerState, caller_hash};
 
@@ -19,14 +19,15 @@ pub(super) struct CallerFile {
 }
 
 impl CallerFile {
-    fn read(path: &Path, caller: &CallerId) -> Result<(CallerState, bool), AppError> {
-        match read_bounded(path, MAX_STATE_BYTES) {
+    fn read(path: &Path, caller: &CallerId) -> Result<Option<(CallerState, bool)>, AppError> {
+        match read_caller_bytes(path) {
             Ok(bytes) => match serde_json::from_slice::<Self>(&bytes) {
-                Ok(file) if file.caller == *caller => Ok((file.state, false)),
-                _ => Ok((CallerState::default(), true)),
+                Ok(file) if file.caller == *caller => Ok(Some((file.state, false))),
+                _ => Ok(Some((CallerState::default(), true))),
             },
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) if error.kind() == ErrorKind::InvalidData => {
-                Ok((CallerState::default(), true))
+                Ok(Some((CallerState::default(), true)))
             }
             Err(error) => Err(error.into()),
         }
@@ -70,7 +71,7 @@ impl CallerStore {
             .join(format!("{:016x}.json", caller_hash(&caller.0)))
     }
 
-    pub(super) fn update<T>(
+    pub(crate) fn update<T>(
         &self,
         caller: &CallerId,
         apply: impl FnOnce(&mut CallerState) -> (T, bool),
@@ -79,29 +80,12 @@ impl CallerStore {
         let folder = self.folder();
         create_private_dir(&folder)?;
         let path = self.path(caller);
-        let directory_lock = lock_file(&folder.join("directory.lock"))?;
-        directory_lock.lock_shared()?;
-        if !path.try_exists()? {
-            directory_lock.unlock()?;
-            directory_lock.lock()?;
-            if !path.try_exists()? {
-                let mut state = CallerState::default();
-                let (result, changed) = apply(&mut state);
-                if changed {
-                    let bytes = CallerFile {
-                        caller: caller.clone(),
-                        state,
-                    }
-                    .fit()?;
-                    evict_for_new_caller(&folder)?;
-                    write_atomic(&path, &bytes)?;
-                }
-                return Ok(result);
-            }
-        }
-        let caller_lock = lock_file(&path.with_extension("lock"))?;
-        caller_lock.lock()?;
-        let (mut state, repair) = CallerFile::read(&path, caller)?;
+        let lock_path = path.with_extension("lock");
+        let directory = lock_file(&folder.join("directory.lock"))?;
+        let _caller_lock = lock_caller(&directory, &lock_path)?;
+        let previous = CallerFile::read(&path, caller)?;
+        let exists = previous.is_some();
+        let (mut state, repair) = previous.unwrap_or_default();
         let (result, changed) = apply(&mut state);
         if changed || repair {
             let bytes = CallerFile {
@@ -109,9 +93,44 @@ impl CallerStore {
                 state,
             }
             .fit()?;
-            write_atomic(&path, &bytes)?;
+            if exists {
+                write_atomic(&path, &bytes)?;
+            } else {
+                write_new_caller(&directory, &folder, &path, &bytes)?;
+            }
+        } else if !exists {
+            directory.lock()?;
+            remove_if_exists(&lock_path)?;
         }
         Ok(result)
+    }
+}
+
+fn read_caller_bytes(path: &Path) -> io::Result<Vec<u8>> {
+    let file = File::open(path)?;
+    let size = file.metadata()?.len();
+    if size > MAX_STATE_BYTES {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let mut bytes = Vec::with_capacity(size as usize + 1);
+    file.take(MAX_STATE_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_STATE_BYTES {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    Ok(bytes)
+}
+
+fn lock_caller(directory: &File, path: &Path) -> io::Result<File> {
+    loop {
+        directory.lock_shared()?;
+        let caller = lock_file(path)?;
+        let acquired = caller.try_lock();
+        directory.unlock()?;
+        match acquired {
+            Ok(()) => return Ok(caller),
+            Err(TryLockError::WouldBlock) => caller.lock()?,
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
     }
 }
 
@@ -133,7 +152,19 @@ fn remove_if_exists(path: &Path) -> io::Result<()> {
     }
 }
 
-fn evict_for_new_caller(folder: &Path) -> io::Result<()> {
+fn write_new_caller(directory: &File, folder: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
+    loop {
+        directory.lock()?;
+        if let Some(wait) = evict_for_new_caller(folder)? {
+            directory.unlock()?;
+            wait.lock()?;
+        } else {
+            return write_atomic(path, bytes);
+        }
+    }
+}
+
+fn evict_for_new_caller(folder: &Path) -> io::Result<Option<File>> {
     let mut callers = Vec::new();
     for entry in fs::read_dir(folder)? {
         let path = entry?.path();
@@ -151,8 +182,14 @@ fn evict_for_new_caller(folder: &Path) -> io::Result<()> {
     callers.sort_unstable();
     let excess = (callers.len() + 1).saturating_sub(MAX_CALLERS);
     for (_, path) in callers.into_iter().take(excess) {
+        let lock = lock_file(&path.with_extension("lock"))?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Ok(Some(lock)),
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
         fs::remove_file(&path)?;
         remove_if_exists(&path.with_extension("lock"))?;
     }
-    Ok(())
+    Ok(None)
 }

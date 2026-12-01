@@ -30,16 +30,29 @@ pub(crate) fn dispatch(
     caller: Option<CallerId>,
     include_json: bool,
 ) -> Result<Outcome, AppError> {
-    let state = State::open(session, caller, include_json)?;
-    let result = run(session, &state, command);
-    result.map_err(|error| {
-        if report::is_formatted(&error) {
-            return error;
-        }
-        let line = command_line(command);
-        see::ref_failure(session, &state, &line, &error)
-            .unwrap_or_else(|| failure(&line, error, &state))
-    })
+    let state = State::open(
+        session,
+        caller,
+        include_json || matches!(command, Command::Do { .. }),
+    )?;
+    let mut dispatch = || {
+        run(session, &state, command).map_err(|error| {
+            if report::is_formatted(&error) {
+                return error;
+            }
+            let line = command_line(command);
+            see::ref_failure(session, &state, &line, &error)
+                .unwrap_or_else(|| failure(&line, error, &state))
+        })
+    };
+    if matches!(
+        command,
+        Command::Find { .. } | Command::Tabs | Command::Close { .. } | Command::Js { .. }
+    ) {
+        dispatch()
+    } else {
+        state.with_caller(dispatch)
+    }
 }
 
 fn command_line(command: &Command) -> String {
