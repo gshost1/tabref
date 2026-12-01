@@ -5,7 +5,7 @@ use std::sync::Arc;
 use tabref_cdp::CdpConnection;
 use tabref_core::{
     AppError, Deadline,
-    contract::{EngineConfig, Item, NodeId, SharedLook, TabId},
+    contract::{EngineConfig, Item, Look, NodeId, TabId},
 };
 
 use crate::mirror::{Facts, FrameWorld, Mirror, MirrorEvent, NodeId as DomId, missing_context};
@@ -239,7 +239,7 @@ impl MirrorEngine {
         tab: &TabId,
         root: Option<NodeId>,
         since: Option<u64>,
-    ) -> Result<SharedLook, AppError> {
+    ) -> Result<Look, AppError> {
         let state = self.tabs.get(tab).ok_or_else(|| AppError::stale_ref(tab))?;
         let mut model = state
             .history
@@ -248,8 +248,8 @@ impl MirrorEngine {
         if let Some(root) = root {
             super::scope::scope(Arc::make_mut(&mut model), root)?;
         }
-        Ok(SharedLook {
-            model,
+        Ok(Look {
+            model: Arc::unwrap_or_clone(model),
             since: since.map(|from| state.history.changes_since(from)),
         })
     }

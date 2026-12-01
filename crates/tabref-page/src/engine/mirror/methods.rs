@@ -32,16 +32,6 @@ impl Engine for MirrorEngine {
         since: Option<u64>,
         deadline: Deadline,
     ) -> Result<Look, AppError> {
-        self.look_shared(tab, root, since, deadline).map(Look::from)
-    }
-
-    fn look_shared(
-        &mut self,
-        tab: &TabId,
-        root: Option<NodeId>,
-        since: Option<u64>,
-        deadline: Deadline,
-    ) -> Result<SharedLook, AppError> {
         if deadline.is_expired() {
             return Err(deadline.timeout_error());
         }

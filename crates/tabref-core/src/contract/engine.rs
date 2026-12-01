@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use serde::{Deserialize, Serialize};
 
 use crate::AppError;
@@ -20,20 +18,6 @@ pub struct Screenshot {
 pub struct Look {
     pub model: PageModel,
     pub since: Option<Since>,
-}
-
-pub struct SharedLook {
-    pub model: Arc<PageModel>,
-    pub since: Option<Since>,
-}
-
-impl From<SharedLook> for Look {
-    fn from(look: SharedLook) -> Self {
-        Self {
-            model: Arc::unwrap_or_clone(look.model),
-            since: look.since,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,19 +55,6 @@ pub trait Engine {
         since: Option<u64>,
         deadline: Deadline,
     ) -> Result<Look, AppError>;
-    fn look_shared(
-        &mut self,
-        tab: &TabId,
-        root: Option<NodeId>,
-        since: Option<u64>,
-        deadline: Deadline,
-    ) -> Result<SharedLook, AppError> {
-        let Look { model, since } = self.look(tab, root, since, deadline)?;
-        Ok(SharedLook {
-            model: model.into(),
-            since,
-        })
-    }
     fn changes_since(&mut self, tab: &TabId, since: u64) -> Result<Since, AppError>;
     #[allow(clippy::result_large_err)]
     fn resolve(

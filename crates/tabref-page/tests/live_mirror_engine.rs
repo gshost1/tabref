@@ -32,7 +32,7 @@ use tabref_page::mirror::MirrorEventKind;
 use common::{connect_to, deadline, eval, launch, live, open_tab, serve};
 
 #[test]
-fn shared_and_owned_looks_return_equal_models_on_both_engines() {
+fn a_scoped_look_does_not_replace_the_full_model() {
     if !live() {
         return;
     }
@@ -45,40 +45,26 @@ fn shared_and_owned_looks_return_equal_models_on_both_engines() {
     let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
     let tab = &page.target_id;
 
-    let mut mirror = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
-    let owned = mirror.look(tab, None, None, deadline()).unwrap();
-    let shared = mirror.look_shared(tab, None, None, deadline()).unwrap();
-    assert_eq!(shared.model.as_ref(), &owned.model, "Mirror");
-    let root = Some(owned.model.ref_order[0].id);
-    let scoped = mirror.look_shared(tab, root, None, deadline()).unwrap();
-    assert_ne!(scoped.model.body, shared.model.body);
-    let full_again = mirror.look_shared(tab, None, None, deadline()).unwrap();
-    assert!(std::sync::Arc::ptr_eq(&shared.model, &full_again.model));
-    let scoped_again = mirror.look_shared(tab, root, None, deadline()).unwrap();
-    let scoped_owned = mirror.look(tab, root, None, deadline()).unwrap();
-    assert_eq!(scoped_again.model.as_ref(), &scoped_owned.model);
-    assert_eq!(scoped.model, scoped_again.model);
-    mirror.shutdown(deadline());
-
-    let mut connection = connect_to(&chrome);
-    let (owned, scoped_owned, full_again_owned) = {
-        let mut legacy = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
-        let full = legacy.look(tab, None, None, deadline()).unwrap();
+    let check = |engine: &mut dyn Engine| {
+        let full = engine.look(tab, None, None, deadline()).unwrap();
         let root = Some(full.model.ref_order[0].id);
-        let scoped = legacy.look(tab, root, None, deadline()).unwrap();
-        let full_again = legacy.look(tab, None, None, deadline()).unwrap();
-        (full, scoped, full_again)
+        let scoped = engine.look(tab, root, None, deadline()).unwrap();
+        assert_ne!(scoped.model.body, full.model.body);
+        let full_again = engine.look(tab, None, None, deadline()).unwrap();
+        assert_eq!(full_again.model.body, full.model.body);
+        assert_eq!(full_again.model.ref_order, full.model.ref_order);
+        let scoped_again = engine.look(tab, root, None, deadline()).unwrap();
+        assert_eq!(scoped_again.model.body, scoped.model.body);
+        assert_eq!(scoped_again.model.ref_order, scoped.model.ref_order);
     };
-    let mut legacy = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
-    let shared = legacy.look_shared(tab, None, None, deadline()).unwrap();
-    let root = Some(shared.model.ref_order[0].id);
-    let scoped = legacy.look_shared(tab, root, None, deadline()).unwrap();
-    let full_again = legacy.look_shared(tab, None, None, deadline()).unwrap();
-    assert_eq!(shared.model.as_ref(), &owned.model, "Legacy");
-    assert_ne!(scoped.model.body, shared.model.body);
-    assert_eq!(scoped.model.as_ref(), &scoped_owned.model);
-    assert_eq!(full_again.model.as_ref(), &full_again_owned.model);
-    assert_eq!(full_again.model.body, shared.model.body);
+    let mut mirror = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    check(&mut mirror);
+    mirror.shutdown(deadline());
+    check(&mut LegacyEngine::new(
+        &mut command,
+        EngineConfig::default(),
+        None,
+    ));
 }
 
 #[test]
@@ -106,10 +92,8 @@ fn the_first_look_can_be_scoped_without_affecting_a_full_look() {
                 deadline(),
             )
             .unwrap();
-        let scoped = engine
-            .look_shared(tab, Some(root), None, deadline())
-            .unwrap();
-        let full = engine.look_shared(tab, None, None, deadline()).unwrap();
+        let scoped = engine.look(tab, Some(root), None, deadline()).unwrap();
+        let full = engine.look(tab, None, None, deadline()).unwrap();
         assert_ne!(scoped.model.body, full.model.body);
         assert!(full.model.ref_order.iter().any(|entry| entry.id == root));
         assert_eq!(full.model.ref_order.len(), 2);

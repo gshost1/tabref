@@ -1,4 +1,4 @@
-use std::{path::Path, sync::Arc};
+use std::path::Path;
 
 use serde_json::json;
 use tabref_core::contract::{Look, NodeId, Refusal, RefusalCode, Target};
@@ -64,11 +64,11 @@ pub(super) fn view(
         _ => None,
     };
     let (mut look, resolved) = with_engine(session, |engine| {
-        let mut look = engine.look_shared(&tab, None, since, deadline)?;
+        let mut look = engine.look(&tab, None, since, deadline)?;
         let section = label.and_then(|label| {
             match engine.resolve(&tab, &Target::Block(label.to_owned()), None, deadline) {
                 Err(refusal) if refusal.code == RefusalCode::LocateNotFound => {
-                    heading_root(Arc::make_mut(&mut look.model), label).map(Ok)
+                    heading_root(&mut look.model, label).map(Ok)
                 }
                 result => Some(result),
             }
@@ -81,10 +81,6 @@ pub(super) fn view(
         Ok((look, resolved))
     })?;
     let resolved = resolved.transpose().map_err(|refusal| {
-        let look = Look {
-            model: look.model.as_ref().clone(),
-            since: look.since.clone(),
-        };
         let id = match target {
             Some(Target::Id(id)) => Some(id),
             _ => None,
@@ -100,25 +96,25 @@ pub(super) fn view(
             &mut refs,
         )
     })?;
+    let model = &mut look.model;
     let (root, main) = match scope {
         Scope::Page => (None, false),
         Scope::Main => (None, true),
         Scope::Root(_) | Scope::Text(_) => (resolved, matches!(scope, Scope::Text(_))),
         Scope::Section(label) => {
             let label = unquote(label);
-            let root = match named_section(Arc::make_mut(&mut look.model), label) {
+            let root = match named_section(model, label) {
                 Some(Ok(id)) => id,
                 Some(Err(refusal)) => {
                     return Err(refusal.legacy.unwrap_or_else(|| {
                         AppError::new(ErrorCode::AmbiguousTarget, "Section label is ambiguous")
                     }));
                 }
-                None => section_root(look.model.as_ref(), label)?,
+                None => section_root(model, label)?,
             };
             (Some(root), true)
         }
     };
-    let model = look.model.as_ref();
     let render = if main { render_main } else { render_view };
     let rendered = render(model, root, options, &mut refs);
     refs.remember_printed(model, &rendered.printed);

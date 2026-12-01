@@ -92,12 +92,12 @@ fn cached_look_invalidates_for_scripted_value_focus_checked_and_history() {
     let mut read = |script| {
         eval(&mut command, &page.session_id, script);
         engine
-            .look_shared(&page.target_id, None, None, deadline())
+            .look(&page.target_id, None, None, deadline())
             .unwrap()
             .model
     };
     let first = read("true");
-    assert!(std::sync::Arc::ptr_eq(&first, &read("true")));
+    assert_eq!(first, read("true"));
     let changed = read("message.value = 'updated'");
     assert_eq!(
         control(&changed.body).unwrap().value.as_deref(),
@@ -115,7 +115,7 @@ fn cached_look_invalidates_for_scripted_value_focus_checked_and_history() {
     assert!(!text(&checked.body).contains("Visibility probe"));
     let navigated = read("history.pushState(null, '', '/history-probe')");
     assert!(navigated.url.ends_with("/history-probe"));
-    assert!(std::sync::Arc::ptr_eq(&navigated, &read("true")));
+    assert_eq!(navigated, read("true"));
     engine.shutdown(deadline());
 }
 
