@@ -309,6 +309,8 @@ background churn line last.
 
 - Text in delta lines is quoted and cut at 80 characters with `…`, like a value (cut first, then quoted, so the
   closing `"` always prints).
+- Control tokens in delta lines leave out `options:`, as receipts do (§A7.1): `~ [e9 select Size = "L"] was "M"`.
+  The options print in the view.
 - An opened modal block (§A6) prints first, in full, outside the cap; the rest of the delta follows in record
   order under §A9.
 - A Removed + Added pair with equal content in the same parent is a move, not two lines.
