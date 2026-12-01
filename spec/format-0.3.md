@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 13 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 14 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -369,7 +369,7 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 | `locate_not_found` | `error locate_not_found: no control matches button "Sav"; closest: [e5 button Save], [e9 button Save draft]` / with nothing close: `error locate_not_found: no control matches "Sav"` + the delta or view / a block (§A14): `error locate_not_found: no scrollable block is labelled "Files"` |
 | `locate_ambiguous` | `error locate_ambiguous: 3 controls match "Edit": [e21 Edit], [e26 Edit], [e31 Edit]` + `hint: add nth N or in "<text near it>"` / blocks (§A14): `error locate_ambiguous: 2 blocks are labelled "Files": [list Files], [table Files]` + `hint: {scroll} down <ref of a control inside it>` |
 | `locate_nth_out_of_range` | `error locate_nth_out_of_range: "Edit" nth 5 asks past the 3 matches` |
-| `target_kind` | `error target_kind: click takes a control, not a block` (`<verb> takes a control, not <a block / the page / a selector>`) |
+| `target_kind` | `error target_kind: click takes a control, not a block` (`<verb> takes a control, not <a block / the page / a selector>`); when the refusal names what the verb expects: `error target_kind: select takes a select, not a button` (`<verb> takes <expected>, not <target kind>`: select on a non-select, check on a non-checkbox, upload on a non-file input). A refusal while resolving `{see} T` names the verb `see`. |
 | `locate_scope_not_found` | `error locate_scope_not_found: no text "Order 4411" to look near` |
 | `stale_ref` | `error stale_ref: e12 is gone (was [e12 button Save])` + `hint: fresh: [e40 button Save]` when one control has the same stable key, else the delta or view |
 | `ref_other_tab` | `error ref_other_tab: e12 belongs to tab 2, not the current tab` + `hint: {tool} tabs 2` (deskref: app) |
