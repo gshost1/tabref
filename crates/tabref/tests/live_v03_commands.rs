@@ -9,6 +9,39 @@ const DEFINITIONS: &str = include_str!("fixtures/view/definitions.html");
 const OTHER: &str = include_str!("fixtures/view/hidden.html");
 
 #[test]
+fn cold_miss_for_a_previously_shown_ref_is_stale() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[("/", "<button id='save'>Save</button>")]);
+    let harness = harness("v03-stale-ref");
+    let run = |args: &[&str]| harness.run(&[&["--format", "0.3", "--json"][..], args].concat());
+    let opened = run(&["open", &format!("http://127.0.0.1:{port}/")]);
+    assert!(opened.ok, "{}", opened.stderr);
+    let model = opened.json();
+    let (reference, _) = model["text"]
+        .as_str()
+        .unwrap()
+        .split_once("[e")
+        .unwrap()
+        .1
+        .split_once(" button Save]")
+        .unwrap();
+    let reference = format!("e{reference}");
+    let removed = run(&["js", "document.getElementById('save').remove(); true"]);
+    assert!(removed.ok, "{}", removed.stderr);
+    let refused = run(&["do", &format!("click {reference}")]);
+    assert!(!refused.ok);
+    let json = refused.json();
+    assert_eq!(json["version"], "0.3");
+    assert_eq!(json["error"]["code"], "stale_ref");
+    assert_eq!(json["error"]["message"], format!("{reference} is gone"));
+    for marker in ["{ref}", "{subject}", "{fresh}", "@s"] {
+        assert!(!refused.stdout.contains(marker));
+    }
+}
+
+#[test]
 fn see_do_open_and_tabs_in_both_connection_modes() {
     if !live() {
         return;

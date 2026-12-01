@@ -1,8 +1,13 @@
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
-use tabref_core::contract::{Control, PageModel, Refusal, RefusalCode};
+use tabref_cdp::{CdpConnection, CdpTransport, PageSession};
+use tabref_core::contract::{
+    ActOptions, Action, Control, Deadline, Engine, EngineConfig, PageModel, Refusal, RefusalCode,
+    Target,
+};
 use tabref_core::{AppError, ErrorCode};
+use tabref_page::{Blocker, ElementToken, LegacyEngine, Unactionable, engine::control_id};
 
 use super::super::super::{error_json, render_error};
 use super::super::{RefBook, RefusalContext, display_refusal};
@@ -24,6 +29,26 @@ fn reply(code: RefusalCode, message: &str, hint: &str) -> (String, Value) {
 }
 
 fn render(refusal: &Refusal, target_name: &str) -> (String, Value) {
+    with_context(target_name, 12, |context| {
+        let display = display_refusal(refusal, context).unwrap();
+        let reply = render_error(&display, &[], None, context.refs);
+        let json = serde_json::to_value(error_json(
+            "tabref do click e12",
+            &reply,
+            &display,
+            None,
+            context.target,
+        ))
+        .unwrap();
+        (reply.text, json)
+    })
+}
+
+fn with_context<T>(
+    target_name: &str,
+    number: u32,
+    render: impl FnOnce(&mut RefusalContext<'_>) -> T,
+) -> T {
     let fixture: Value = serde_json::from_str(include_str!(
         "../../../../../tests/golden/0.3/reply/a11-stale-fresh.json"
     ))
@@ -32,28 +57,14 @@ fn render(refusal: &Refusal, target_name: &str) -> (String, Value) {
     let mut target: Control =
         serde_json::from_value(fixture["before"]["body"]["items"][0]["control"].clone()).unwrap();
     target.name = target_name.to_owned();
-    let refs = HashMap::from([(target.id, 12), (model.ref_order[0].id, 40)]);
+    let refs = HashMap::from([(target.id, number), (model.ref_order[0].id, 40)]);
     let mut refs = RefBook::memory(&model.tab, 41, HashMap::from([(model.tab.clone(), refs)]));
-    let display = display_refusal(
-        refusal,
-        &mut RefusalContext {
-            model: &model,
-            target: Some(&target),
-            refs: &mut refs,
-            fallback: None,
-        },
-    )
-    .unwrap();
-    let reply = render_error(&display, &[], None, &mut refs);
-    let json = serde_json::to_value(error_json(
-        "tabref do click e12",
-        &reply,
-        &display,
-        None,
-        Some(&target),
-    ))
-    .unwrap();
-    (reply.text, json)
+    render(&mut RefusalContext {
+        model: &model,
+        target: Some(&target),
+        refs: &mut refs,
+        fallback: None,
+    })
 }
 
 #[test]
@@ -139,11 +150,13 @@ fn subject_expansion_preserves_literal_placeholders_in_control_names() {
 
 #[test]
 fn stale_ref_does_not_require_a_legacy_fresh_marker() {
+    let legacy = AppError::stale_ref("{ref}");
+    assert_eq!(legacy.message, "{ref} is not in its snapshot");
     let refusal = Refusal {
         code: RefusalCode::StaleRef,
         details: Value::Null,
         candidates: Vec::new(),
-        legacy: Some(AppError::stale_ref("{ref}")),
+        legacy: Some(legacy),
     };
     let (text, json) = render(&refusal, "Save");
     assert_eq!(
@@ -151,4 +164,121 @@ fn stale_ref_does_not_require_a_legacy_fresh_marker() {
         "error stale_ref: e12 is gone (was [e12 button Save])\nhint: fresh: [e40 button Save]\n"
     );
     assert_eq!(json["error"]["hint"], "fresh: [e40 button Save]");
+    assert!(!json.to_string().contains("{ref}"));
+}
+
+#[test]
+fn bound_target_id_refusals_consume_engine_placeholders() {
+    for (identity, code, engine_message, legacy_rendered, rendered) in [
+        (
+            json!({"result":{"nodes":[{
+                "nodeId":"1", "backendDOMNodeId":9, "ignored":false,
+                "role":{"type":"role","value":"button"},
+                "name":{"type":"computedString","value":"Delete"}
+            }]}}),
+            RefusalCode::StaleRef,
+            "{ref} changed since its snapshot{fresh}",
+            "e4 changed since its snapshot",
+            "error stale_ref: e12 is gone (was [e12 button Save])\nhint: fresh: [e40 button Save]\n",
+        ),
+        (
+            json!({"error":{"code":-32000,"message":"No node with given id found"}}),
+            RefusalCode::CdpNodeGone,
+            "DOM node 9 no longer exists in target T{fresh}",
+            "DOM node 9 no longer exists in target T",
+            "error cdp_node_gone: [e12 button Save] left the page before input was sent\n",
+        ),
+    ] {
+        let mut connection = CdpConnection::new(Box::new(IdentityTransport {
+            identity,
+            reply: None,
+        }));
+        let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+        let tab = "T".to_owned();
+        engine.adopt_session(
+            &tab,
+            PageSession {
+                target_id: tab.clone(),
+                session_id: "S".into(),
+            },
+        );
+        let token = ElementToken::parse("cdp:T:F:L:9").unwrap();
+        let id = control_id(&token);
+        engine.bind_snapshot(&tab, vec![(token, "button".into(), Some("Save".into()))]);
+        let refusal = engine
+            .act(
+                &tab,
+                Target::Id(id),
+                Action::Click { count: 1 },
+                ActOptions::default(),
+                Deadline::after(1_000).unwrap(),
+            )
+            .unwrap_err();
+        assert_eq!(refusal.code, code);
+        let legacy = refusal.legacy.as_ref().unwrap();
+        assert_eq!(legacy.message, engine_message);
+        with_context("Save", 4, |context| {
+            assert_eq!(super::display(legacy, context).message, legacy_rendered);
+        });
+        let (text, json) = render(&refusal, "Save");
+        assert_eq!(text, rendered);
+        for marker in ["{ref}", "{subject}", "{fresh}", "@s1:e"] {
+            assert!(!json.to_string().contains(marker));
+        }
+    }
+}
+
+struct IdentityTransport {
+    identity: Value,
+    reply: Option<String>,
+}
+
+impl CdpTransport for IdentityTransport {
+    fn send_text(&mut self, text: &str, _: Deadline) -> Result<(), AppError> {
+        let request: Value = serde_json::from_str(text)?;
+        let mut reply = match request["method"].as_str() {
+            Some("Page.getFrameTree") => {
+                json!({"result":{"frameTree":{"frame":{"id":"F","loaderId":"L"}}}})
+            }
+            Some("Accessibility.getPartialAXTree") => self.identity.take(),
+            _ => panic!("unexpected CDP request: {request}"),
+        };
+        reply["id"] = request["id"].clone();
+        reply["sessionId"] = request["sessionId"].clone();
+        self.reply = Some(reply.to_string());
+        Ok(())
+    }
+
+    fn receive_text(&mut self, _: Deadline) -> Result<String, AppError> {
+        Ok(self.reply.take().expect("pending CDP reply"))
+    }
+}
+
+#[test]
+fn legacy_hidden_subject_uses_the_surface_control() {
+    let legacy = Unactionable {
+        blocker: Blocker::Hidden,
+        detail: "display:none".into(),
+        waited_ms: 100,
+    }
+    .error("{subject}");
+    assert!(legacy.message.starts_with("{subject} is hidden"));
+    with_context("Save", 12, |context| {
+        assert_eq!(
+            super::display(&legacy, context).message,
+            "[e12 button Save] is hidden (display:none); open the section, tab or menu that holds it first"
+        );
+    });
+    let refusal = Refusal {
+        code: RefusalCode::ElementHidden,
+        details: legacy.details.clone().unwrap(),
+        candidates: Vec::new(),
+        legacy: Some(legacy),
+    };
+    let (text, json) = render(&refusal, "Save");
+    assert_eq!(
+        text,
+        "error element_hidden: [e12 button Save] is not visible\nhint: tabref do scroll e12\n"
+    );
+    assert!(!json.to_string().contains("{subject}"));
 }
