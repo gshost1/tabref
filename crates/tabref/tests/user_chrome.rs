@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::live;
+use common::port_lock::lock_9222;
 use user_home::{UserHome, kill, list_pages, start_user_chrome};
 
 fn impostor() -> (u16, Arc<AtomicUsize>) {
@@ -35,6 +36,7 @@ fn impostor() -> (u16, Arc<AtomicUsize>) {
 
 #[test]
 fn a_profile_pointing_at_another_program_is_never_contacted() {
+    let _port = lock_9222();
     let home = UserHome::new("uc-impostor");
     let (port, contacts) = impostor();
     std::fs::write(
@@ -77,6 +79,7 @@ fn the_users_browser_is_used_only_between_connect_and_off() {
     if !live() {
         return;
     }
+    let _port = lock_9222();
     let home = UserHome::new("uc-live");
     let browser = start_user_chrome(&home).expect("the user's Chrome never came up");
     let pid = browser.id();
@@ -140,6 +143,7 @@ fn open_launch_while_opted_in_uses_tabrefs_own_browser() {
     if !live() {
         return;
     }
+    let _port = lock_9222();
     let home = UserHome::new("uc-launch");
     let browser = start_user_chrome(&home).expect("the user's Chrome never came up");
     let connected = home.tabref(&["connect", "--user-chrome"]);
