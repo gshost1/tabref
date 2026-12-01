@@ -11,6 +11,7 @@ use super::page_view::{record_unread, unread_note};
 use super::step_done::StepDone;
 use super::target_spec::TargetSpec;
 use super::{check, click, fill, focus, hover, press, scroll, select, type_text};
+use crate::cli::{command::Command, five::see_step_command};
 use crate::session::Session;
 use crate::view::node_line::quote_text;
 
@@ -33,6 +34,7 @@ pub(crate) fn run_step(
         "find" => return find_step(session, args),
         "js" => return js_step(session, step, deadline),
         "snap" => return snap_step(session),
+        "see" => return see_step(session, args, deadline),
         "scroll" => return scroll_step(session, args, deadline),
         "click" | "double-click" => {
             let count = if step.verb() == "click" { 1 } else { 2 };
@@ -112,6 +114,61 @@ pub(crate) fn run_step(
         );
     }
     Ok(StepDone { text, data })
+}
+
+fn see_step(
+    session: &mut Session,
+    args: &[Word],
+    deadline: Deadline,
+) -> Result<StepDone, AppError> {
+    if args
+        .iter()
+        .map(|word| word.text.as_str())
+        .take_while(|word| *word != "--")
+        .any(|word| word == "--png" || word.starts_with("--png="))
+    {
+        return Err(AppError::invalid_args(
+            "--png is not available in do batches",
+        ));
+    }
+    let command = see_step_command(args.iter().map(|word| word.text.clone()))
+        .map_err(|error| AppError::invalid_args(error.to_string()))?;
+    match &command {
+        Command::Snap {
+            all: false,
+            root: None,
+            rows: None,
+            full: false,
+            from: 1,
+            to: None,
+        } => snap_step(session),
+        Command::Find { text, role: None } => {
+            let words: Vec<_> = text.iter().map(|word| Word::bare(word)).collect();
+            find_step(session, &words)
+        }
+        Command::Read {
+            target,
+            section: None,
+            rows: None,
+            from: 1,
+            to: None,
+            ..
+        } => {
+            let words: Vec<_> = target.iter().map(|word| Word::bare(word)).collect();
+            read_step(session, &words, deadline)
+        }
+        _ => {
+            let mut report = super::dispatch(session, &command)?;
+            let name = command.name();
+            if name != "snap" {
+                report.data["action"] = json!(name);
+            }
+            Ok(StepDone {
+                text: format!("ok {name}\n{}", report.text),
+                data: report.data,
+            })
+        }
+    }
 }
 
 fn target(

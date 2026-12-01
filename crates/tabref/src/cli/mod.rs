@@ -1,5 +1,9 @@
 pub(crate) mod command;
+pub(crate) mod five;
 mod qualifiers;
+
+#[cfg(test)]
+mod five_tests;
 
 #[cfg(test)]
 mod tests;
@@ -7,7 +11,9 @@ mod tests;
 #[cfg(test)]
 mod review_tests;
 
-use clap::Parser;
+use std::ffi::OsString;
+
+use clap::{Args, CommandFactory, FromArgMatches, Parser};
 use tabref_cdp::DialogChoice;
 
 use command::Command;
@@ -18,8 +24,22 @@ use command::Command;
 /// ref (e4) on each control; actions take a ref or a name the page shows
 /// ("Save"). Commands talk to Chrome over the DevTools protocol.
 #[derive(Debug, Parser)]
-#[command(name = "tabref", version, max_term_width = 100)]
+#[command(
+    name = "tabref",
+    version,
+    max_term_width = 100,
+    disable_help_subcommand = true,
+    after_help = "Setup: tabref connect --user-chrome | tabref skill | tabref daemon status"
+)]
 pub(crate) struct ParsedCli {
+    #[command(flatten)]
+    globals: Globals,
+    #[command(subcommand)]
+    pub(crate) command: Command,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct Globals {
     /// DevTools endpoint: a port, http://127.0.0.1:PORT or the browser's ws:// URL
     #[arg(long, global = true, env = "TABREF_CDP", value_name = "ENDPOINT")]
     pub(crate) cdp: Option<String>,
@@ -30,7 +50,7 @@ pub(crate) struct ParsedCli {
     #[arg(long, global = true)]
     pub(crate) json: bool,
     /// Deadline for the whole command, in milliseconds (default 10000, and
-    /// 120000 for `do`)
+    /// 120000 for a `do` batch)
     #[arg(long, global = true, value_name = "MS")]
     pub(crate) timeout: Option<u64>,
     /// How to answer the first confirm, prompt or leave-page dialog of the
@@ -42,8 +62,20 @@ pub(crate) struct ParsedCli {
     /// answered in the browser
     #[arg(long, global = true, value_name = "ANSWER", value_parser = dialog_choice)]
     pub(crate) dialog: Option<DialogChoice>,
-    #[command(subcommand)]
-    pub(crate) command: Command,
+}
+
+impl std::ops::Deref for ParsedCli {
+    type Target = Globals;
+
+    fn deref(&self) -> &Self::Target {
+        &self.globals
+    }
+}
+
+impl std::ops::DerefMut for ParsedCli {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.globals
+    }
 }
 
 const TIMEOUT_MS: u64 = 10_000;
@@ -78,30 +110,73 @@ impl std::ops::DerefMut for Cli {
 
 impl clap::CommandFactory for Cli {
     fn command() -> clap::Command {
-        qualifiers::command(ParsedCli::command())
+        five::command(qualifiers::command(ParsedCli::command()))
     }
 
     fn command_for_update() -> clap::Command {
-        qualifiers::command(ParsedCli::command_for_update())
+        five::command(qualifiers::command(ParsedCli::command_for_update()))
     }
 }
 
 impl clap::FromArgMatches for Cli {
     fn from_arg_matches(matches: &clap::ArgMatches) -> Result<Self, clap::Error> {
-        let normalized = qualifiers::target(matches)?;
-        let mut cli = ParsedCli::from_arg_matches(matches)?;
-        qualifiers::apply(&mut cli.command, normalized)?;
-        Ok(Self(cli))
+        let mut globals = Globals::from_arg_matches(matches)?;
+        let command = if let Some(command) = five::desugar(matches, &mut globals.tab)? {
+            command
+        } else {
+            let normalized = qualifiers::target(matches)?;
+            let mut command = Command::from_arg_matches(matches)?;
+            qualifiers::apply(&mut command, normalized)?;
+            command
+        };
+        Ok(Self(ParsedCli { globals, command }))
     }
 
     fn update_from_arg_matches(&mut self, matches: &clap::ArgMatches) -> Result<(), clap::Error> {
+        if matches!(matches.subcommand_name(), Some("see" | "tabs")) {
+            self.0.globals.update_from_arg_matches(matches)?;
+            if let Some(command) = five::desugar(matches, &mut self.0.globals.tab)? {
+                self.command = command;
+            }
+            return Ok(());
+        }
         let normalized = qualifiers::target(matches)?;
         self.0.update_from_arg_matches(matches)?;
         qualifiers::apply(&mut self.command, normalized)
     }
 }
 
-impl Parser for Cli {}
+impl Parser for Cli {
+    fn parse() -> Self {
+        Self::parse_from(std::env::args_os())
+    }
+
+    fn try_parse() -> Result<Self, clap::Error> {
+        Self::try_parse_from(std::env::args_os())
+    }
+
+    fn parse_from<I, T>(args: I) -> Self
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString> + Clone,
+    {
+        match Self::try_parse_from(args) {
+            Ok(cli) => cli,
+            Err(error) => error.exit(),
+        }
+    }
+
+    fn try_parse_from<I, T>(args: I) -> Result<Self, clap::Error>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString> + Clone,
+    {
+        let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        let mut command = Self::command();
+        let matches = five::matches(&mut command, &args)?;
+        Self::from_arg_matches(&matches).map_err(|error| error.format(&mut command))
+    }
+}
 
 fn dialog_choice(text: &str) -> Result<DialogChoice, String> {
     DialogChoice::parse(text).ok_or_else(|| {
