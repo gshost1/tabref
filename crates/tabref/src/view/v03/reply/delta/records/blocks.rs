@@ -2,6 +2,7 @@ use tabref_core::contract::{Block, BlockKind};
 
 use super::super::super::super::body::Layout;
 use super::super::super::super::lines::PACK_MAX;
+use super::super::super::super::tokens::ControlOptions;
 use super::super::super::super::view::{RenderSite, RowWindow, ViewOptions, fit};
 use super::{Kind, Line, RecordContext, block_name, modal};
 
@@ -29,7 +30,11 @@ impl RecordContext<'_> {
         let mut numbers = self.refs.numbering();
         let site = RenderSite {
             url: &self.model.url,
-            full: modal,
+            options: if modal {
+                ControlOptions::Full
+            } else {
+                ControlOptions::Omit
+            },
         };
         let fitted = fit(
             &layout.lines,
@@ -63,8 +68,10 @@ impl RecordContext<'_> {
         if first.is_empty() {
             return None;
         }
-        let mut line = Line::change(first, ids, 1, Kind::Added);
-        line.modal = modal;
-        Some(line)
+        Some(if modal {
+            Line::uncapped(first, ids)
+        } else {
+            Line::change(first, ids, 1, Kind::Added)
+        })
     }
 }

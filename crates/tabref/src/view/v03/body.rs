@@ -4,7 +4,7 @@ use tabref_page::{cut_chars, squash};
 use super::ViewOptions;
 use super::escaped::Escaped;
 use super::lines::{Line, Part, Title};
-use super::tokens::{has_token, quote_label};
+use super::tokens::{CONTROL_NAME_MAX, has_token, quote_label};
 
 const PROSE_MAX: usize = 700;
 const PRE_LINES: usize = 40;
@@ -139,10 +139,6 @@ impl<'a> Layout<'a> {
             && line.title.is_none()
             && line.prefix.text.is_empty()
             && line.window.is_none()
-            && !block
-                .items
-                .iter()
-                .any(|item| matches!(item, Item::Block(_)))
             && (!matches!(block.kind, BlockKind::Frame) || block.label.is_none())
         {
             line.depth = depth;
@@ -197,12 +193,37 @@ impl<'a> Layout<'a> {
     }
 
     fn flow(&mut self, items: &[Flow<'a>], depth: usize) {
+        let parts: Vec<_> = nonduplicated_parts(items).collect();
+        let mut rest = parts.into_iter().peekable();
+        let mut legacy = Vec::new();
+        while let Some(part) = rest.next() {
+            if !part.form_item() {
+                legacy.push(part);
+                continue;
+            }
+            let mut run = vec![part];
+            while rest.peek().is_some_and(Part::form_item) {
+                run.extend(rest.next());
+            }
+            if run.iter().any(Part::form_control) {
+                self.flow_line(std::mem::take(&mut legacy), depth, false);
+                self.flow_line(run, depth, true);
+            } else {
+                legacy.extend(run);
+            }
+        }
+        self.flow_line(legacy, depth, false);
+    }
+
+    fn flow_line(&mut self, parts: Vec<Part<'a>>, depth: usize, form: bool) {
         let mut line = Line {
             depth,
             wrap: true,
+            form,
             ..Line::default()
         };
-        line.parts = nonduplicated_parts(items)
+        line.parts = parts
+            .into_iter()
             .map(|part| match part {
                 Part::Text(id, mut text) => {
                     let len = text.chars().count();
@@ -251,33 +272,38 @@ pub(super) fn inline_parts(block: &Block) -> Vec<Part<'_>> {
 }
 
 fn nonduplicated_parts<'a>(items: &[Flow<'a>]) -> impl Iterator<Item = Part<'a>> {
-    let parts: Vec<_> = items
+    let mut parts: Vec<_> = items
         .iter()
         .filter_map(|item| match item {
             Flow::Text(id, text) => {
                 let text = squash(text);
                 (!text.is_empty()).then_some(Part::Text(*id, text))
             }
-            Flow::Control(control) if has_token(control) => Some(Part::Control(control)),
+            Flow::Control(control) if has_token(control) => Some(Part::Control(control, vec![])),
             Flow::Control(_) => None,
         })
         .collect();
-    let redundant: Vec<_> = parts
-        .iter()
-        .enumerate()
-        .map(|(index, part)| {
-            let Part::Text(_, text) = part else {
-                return false;
-            };
-            [index.checked_sub(1), Some(index + 1)]
-                .into_iter()
-                .flatten()
-                .filter_map(|neighbor| parts.get(neighbor))
-                .any(
-                    |part| matches!(part, Part::Control(control) if squash(&control.name) == *text),
-                )
-        })
-        .collect();
+    let mut redundant = vec![false; parts.len()];
+    for index in 0..parts.len() {
+        let Part::Text(id, text) = &parts[index] else {
+            continue;
+        };
+        if text.chars().count() > CONTROL_NAME_MAX {
+            continue;
+        }
+        let neighbor = [index.checked_sub(1), Some(index + 1)]
+            .into_iter()
+            .flatten()
+            .find(|&neighbor| {
+                matches!(parts.get(neighbor), Some(Part::Control(control, _))
+                    if squash(&control.name) == *text)
+            });
+        let id = *id;
+        if let Some(Part::Control(_, labels)) = neighbor.and_then(|index| parts.get_mut(index)) {
+            labels.push(id);
+            redundant[index] = true;
+        }
+    }
     parts
         .into_iter()
         .zip(redundant)

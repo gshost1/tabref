@@ -2,38 +2,51 @@ use tabref_core::contract::{Control, NodeId};
 
 use super::escaped::Escaped;
 use super::ref_book::Numbering;
-use super::tokens::control_token;
+use super::tokens::{ControlOptions, format_control};
 
 pub(super) const PACK_MAX: usize = 110;
 const SHORT_TEXT_MAX: usize = 40;
 
 pub(super) enum Part<'a> {
     Text(NodeId, String),
-    Control(&'a Control),
+    Control(&'a Control, Vec<NodeId>),
     Separator(&'static str),
 }
 
 impl Part<'_> {
-    fn long_text(&self) -> bool {
-        matches!(self, Self::Text(_, text) if text.chars().count() > SHORT_TEXT_MAX)
+    pub(super) fn form_control(&self) -> bool {
+        matches!(self, Self::Control(control, _) if matches!(
+            control.role.as_str(),
+            "textbox" | "textfield" | "searchbox" | "select" | "combobox" | "listbox"
+                | "checkbox" | "radio" | "radiobutton" | "switch" | "slider"
+                | "stepper" | "spinbutton" | "incrementor"
+        ))
+    }
+
+    pub(super) fn form_item(&self) -> bool {
+        match self {
+            Self::Text(_, text) => text.chars().count() <= SHORT_TEXT_MAX,
+            Self::Control(control, _) => control.role == "button" || self.form_control(),
+            Self::Separator(_) => false,
+        }
     }
 
     fn render(
         &self,
         numbers: &mut Numbering<'_>,
         url: &str,
-        full: bool,
+        options: ControlOptions,
     ) -> (Escaped, Option<NodeId>, Option<u32>) {
         match self {
             Self::Text(id, text) => (text.clone().into(), Some(*id), None),
-            Self::Control(control) => {
+            Self::Control(control, _) => {
                 let number = if control.addressable {
                     numbers.number(control.id)
                 } else {
                     None
                 };
                 (
-                    control_token(control, number, url, full),
+                    format_control(control, number, url, options),
                     Some(control.id),
                     number,
                 )
@@ -52,6 +65,7 @@ pub(super) struct Line<'a> {
     pub title: Option<Title>,
     pub bullet: bool,
     pub wrap: bool,
+    pub form: bool,
     pub keep: bool,
     pub code_cut: usize,
     pub paragraph_cut: usize,
@@ -103,6 +117,7 @@ pub(super) struct Output {
 
 struct Span {
     id: NodeId,
+    labels: Vec<NodeId>,
     start: usize,
     end: usize,
     after: u32,
@@ -124,10 +139,11 @@ impl Output {
     }
 
     pub(super) fn printed(&self) -> impl Iterator<Item = NodeId> {
-        self.ids
-            .iter()
-            .copied()
-            .chain(self.spans.iter().map(|span| span.id))
+        self.ids.iter().copied().chain(
+            self.spans
+                .iter()
+                .flat_map(|span| std::iter::once(span.id).chain(span.labels.iter().copied())),
+        )
     }
 
     pub(super) fn last_ref(&self) -> Option<u32> {
@@ -156,7 +172,7 @@ impl Line<'_> {
         &self,
         numbers: &mut Numbering<'_>,
         url: &str,
-        full: bool,
+        options: ControlOptions,
         mut emit: impl FnMut(Output, u32) -> u32,
     ) {
         let mut before = numbers.mark();
@@ -180,13 +196,11 @@ impl Line<'_> {
             let mut proposed = prefix.clone();
             join(&mut proposed, &self.prefix);
             for (index, part) in self.parts.iter().enumerate() {
-                let (text, _, _) = part.render(numbers, url, full);
+                let (text, _, _) = part.render(numbers, url, options);
                 append(&mut proposed, part, &text, self.flow_separator(index));
             }
             numbers.rewind(mark);
-            if !(self.wrap && self.parts.iter().any(Part::long_text))
-                && depth * 2 + proposed.text.chars().count() <= PACK_MAX
-            {
+            if depth * 2 + proposed.text.chars().count() <= PACK_MAX {
                 join(&mut prefix, &self.prefix);
                 ids.insert(0, title.id);
             } else {
@@ -211,14 +225,22 @@ impl Line<'_> {
         let mut spans = Vec::new();
         for (index, part) in self.parts.iter().enumerate() {
             let mark = numbers.mark();
-            let (mut text, mut id, mut reference) = part.render(numbers, url, full);
-            let control = matches!(part, Part::Control(_));
+            let (mut text, mut id, mut reference) = part.render(numbers, url, options);
+            let labels = match part {
+                Part::Control(_, labels) => Some(labels),
+                _ => None,
+            };
             let separator = self.flow_separator(index);
             if self.wrap
                 && !spans.is_empty()
-                && (part.long_text()
-                    || self.parts[index - 1].long_text()
-                    || packed_width(depth, &prefix, part, &text, separator) > PACK_MAX)
+                && if self.form {
+                    packed_width(depth, &prefix, part, &text, separator) > PACK_MAX
+                } else {
+                    labels.is_some()
+                        && matches!(self.parts[index - 1], Part::Control(..))
+                        && depth * 2 + prefix.text.chars().count() + 1 + text.text.chars().count()
+                            > PACK_MAX
+                }
             {
                 numbers.rewind(emit(
                     output(
@@ -231,7 +253,7 @@ impl Line<'_> {
                     before,
                 ));
                 before = numbers.mark();
-                (text, id, reference) = part.render(numbers, url, full);
+                (text, id, reference) = part.render(numbers, url, options);
                 if bullet {
                     depth += 1;
                     bullet = false;
@@ -243,11 +265,12 @@ impl Line<'_> {
                 let end = depth * 2 + prefix.text.len();
                 spans.push(Span {
                     id,
+                    labels: labels.cloned().unwrap_or_default(),
                     start: depth * 2 + start,
                     end,
                     after: numbers.mark(),
                     reference,
-                    atomic: control,
+                    atomic: labels.is_some(),
                 });
             }
         }
@@ -260,7 +283,7 @@ impl Line<'_> {
     }
 
     fn flow_separator(&self, index: usize) -> &'static str {
-        if self.wrap
+        if self.form
             && index > 0
             && (matches!(self.parts[index - 1], Part::Text(..))
                 || matches!(self.parts[index], Part::Text(..)))

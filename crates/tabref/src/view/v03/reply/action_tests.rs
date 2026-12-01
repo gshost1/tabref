@@ -3,6 +3,87 @@
 use super::*;
 
 #[test]
+fn select_receipt_omits_options_and_keeps_state() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../tests/golden/0.3/reply/a71-select.json"
+    ))
+    .unwrap();
+    let action = serde_json::from_value(fixture["action"].clone()).unwrap();
+    let look: Look = serde_json::from_value(fixture["look"].clone()).unwrap();
+    let outcome: ActionOutcome = serde_json::from_value(fixture["outcome"].clone()).unwrap();
+    let Some(super::super::super::body::Node::Control(control)) =
+        super::super::super::body::find(&look.model.body, outcome.target)
+    else {
+        panic!("the select fixture requires a target control");
+    };
+    assert!(!control.options.is_empty());
+    let input = ActionReply {
+        action: &action,
+        outcome: &outcome,
+        look: &look,
+        before: None,
+        url_before: &look.model.url,
+        cursor: None,
+        since_cursor: None,
+        notes: &[],
+        new_tab: None,
+        downloads: &BTreeMap::new(),
+    };
+    let mut refs = RefBook::memory(&look.model.tab, 7, Default::default());
+    assert_eq!(
+        receipt::receipt(&input, &mut refs),
+        (
+            "ok select [e7 select Size = \"M\" (focused)]".into(),
+            Some(outcome.target)
+        )
+    );
+}
+
+#[test]
+fn navigation_keeps_the_line_and_full_view_even_with_many_changes() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../tests/golden/0.3/reply/b6-navigate.json"
+    ))
+    .unwrap();
+    let action = serde_json::from_value(fixture["action"].clone()).unwrap();
+    let look: Look = serde_json::from_value(fixture["look"].clone()).unwrap();
+    let mut outcome: ActionOutcome = serde_json::from_value(fixture["outcome"].clone()).unwrap();
+    let cursor: Cursor = serde_json::from_value(fixture["session"]["cursor"].clone()).unwrap();
+    let Since::Changes(changes) = &mut outcome.changes else {
+        panic!("the navigation fixture requires changes");
+    };
+    changes
+        .records
+        .extend((0..13).map(|n| tabref_core::contract::Change::Text {
+            id: NodeId(n),
+            old: "old".into(),
+            new: "new".into(),
+        }));
+    let input = ActionReply {
+        action: &action,
+        outcome: &outcome,
+        look: &look,
+        before: None,
+        url_before: "https://fixture.test/start",
+        cursor: Some(&cursor),
+        since_cursor: None,
+        notes: &[],
+        new_tab: None,
+        downloads: &BTreeMap::new(),
+    };
+    let mut refs = RefBook::memory(&look.model.tab, 1, Default::default());
+    let reply = render_action(&input, &mut refs);
+    assert!(
+        reply
+            .text
+            .contains("-> /cart \"Cart\"\npage changed: full view\npage "),
+        "{}",
+        reply.text
+    );
+    assert!(!reply.text.contains("more changes:"));
+}
+
+#[test]
 fn missing_after_look_keeps_the_receipt_without_a_view_or_cursor_update() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../tests/golden/0.3/reply/a75-since-gone.json"

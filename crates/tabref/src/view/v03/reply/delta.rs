@@ -17,9 +17,8 @@ use view::preview_refs;
 pub(super) use view::full_view;
 pub(crate) use view::{RenderedUpdate, finish_view, render_view_reply};
 
-const MAX_LINES: usize = 30;
-const MAX_CHARS: usize = 2_000;
-const MAX_VIEW_PERCENT: usize = 60;
+const MAX_LINES: usize = 12;
+const MAX_CHARS: usize = 800;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum FullReason {
@@ -73,25 +72,11 @@ pub(crate) fn render_delta(delta: Delta<'_>, refs: &mut RefBook) -> RenderedUpda
     };
     let mut preview = preview_refs(refs, model, delta.before, &changes.records);
     let lines = records(&delta, changes, cursor, &mut preview);
-    let did_change = lines.iter().any(|line| line.count() > 0);
-    if did_change && !lines.iter().any(|line| line.modal) {
-        let mut preview = preview_refs(refs, model, delta.before, &changes.records);
-        let rendered = full_view(model, None, &mut preview);
-        let view_chars: usize = rendered
-            .lines
-            .iter()
-            .map(|line| line.chars().count() + 1)
-            .sum();
-        let delta_chars: usize = lines.iter().map(Line::chars).sum();
-        if delta_chars.saturating_mul(100) >= view_chars.saturating_mul(MAX_VIEW_PERCENT) {
-            return full_view(model, Some(FullReason::TooManyChanges), refs);
-        }
-    }
     let mut shown = cursor.shown.clone();
     shown.ids.clear();
     let mut text = Vec::new();
     let mut numbers = refs.numbering();
-    for line in cap(&lines) {
+    for line in cap(lines) {
         for &id in &line.ids {
             if preview.number(&model.tab, id).is_some() {
                 numbers.number(id);
@@ -148,7 +133,7 @@ const KINDS: [(Kind, &str); 5] = [
 ];
 
 struct Line {
-    modal: bool,
+    uncapped: bool,
     text: String,
     ids: Vec<NodeId>,
     counts: [usize; KINDS.len()],
@@ -160,7 +145,7 @@ impl Line {
         let mut counts = [0; KINDS.len()];
         counts[kind as usize] = count;
         Self {
-            modal: false,
+            uncapped: false,
             rows: text.lines().count(),
             text,
             ids,
@@ -170,7 +155,7 @@ impl Line {
 
     fn marker(text: String) -> Self {
         Self {
-            modal: false,
+            uncapped: false,
             rows: 1,
             text,
             ids: vec![],
@@ -178,8 +163,12 @@ impl Line {
         }
     }
 
-    fn chars(&self) -> usize {
-        self.text.chars().count() + 1
+    fn uncapped(text: String, ids: Vec<NodeId>) -> Self {
+        Self {
+            uncapped: true,
+            ids,
+            ..Self::marker(text)
+        }
     }
 
     fn count(&self) -> usize {
@@ -223,7 +212,7 @@ fn records(
             continue;
         }
         if let Some(line) = context.line(position, record) {
-            if !line.modal
+            if !line.uncapped
                 && line.rows == 1
                 && let Some(&index) = folded.get(&line.text)
             {
@@ -233,7 +222,7 @@ fn records(
                 }
                 previous.ids.extend(line.ids);
             } else {
-                if !line.modal && line.rows == 1 {
+                if !line.uncapped && line.rows == 1 {
                     folded.insert(line.text.clone(), lines.len());
                 }
                 lines.push(line);
@@ -261,7 +250,7 @@ fn records(
         )));
     }
     if lines.is_empty() {
-        lines.push(Line::marker(no_change(&changes.coverage)));
+        lines.push(Line::uncapped(no_change(&changes.coverage), vec![]));
     }
     lines
 }
@@ -285,41 +274,56 @@ fn no_change(coverage: &Coverage) -> String {
     line
 }
 
-fn cap(lines: &[Line]) -> Vec<Line> {
+fn cap(lines: Vec<Line>) -> Vec<Line> {
     let mut rows = 0;
     let mut chars = 0;
     let mut result = Vec::new();
-    for (position, line) in lines.iter().enumerate() {
-        if !line.modal {
-            rows += line.rows;
-            chars += line.chars();
+    let mut omitted = [0; KINDS.len()];
+    let mut capped = false;
+    for line in lines {
+        if line.uncapped {
+            result.push(line);
+            continue;
         }
-        if rows > MAX_LINES || chars > MAX_CHARS {
-            if let Some(summary) = summary(&lines[position..]) {
-                result.push(Line::marker(summary));
+        if !capped {
+            let mut change_lines = line
+                .text
+                .lines()
+                .filter(|row| matches!(row.as_bytes(), [b'+' | b'-' | b'~', b' ', ..]))
+                .peekable();
+            if change_lines.peek().is_none() && line.count() > 0 {
+                chars += line.text.chars().count() + usize::from(rows > 0);
+                rows += 1;
             }
-            break;
+            for row in change_lines {
+                chars += row.chars().count() + usize::from(rows > 0);
+                rows += 1;
+            }
+            capped = rows > MAX_LINES || chars > MAX_CHARS;
         }
-        result.push(Line {
-            modal: line.modal,
-            text: line.text.clone(),
-            ids: line.ids.clone(),
-            counts: line.counts,
-            rows: line.rows,
-        });
+        if capped {
+            for (count, added) in omitted.iter_mut().zip(line.counts) {
+                *count += added;
+            }
+        } else {
+            result.push(line);
+        }
+    }
+    if let Some(summary) = summary(omitted) {
+        result.push(Line::marker(summary));
     }
     result
 }
 
-fn summary(lines: &[Line]) -> Option<String> {
-    let count: usize = lines.iter().map(Line::count).sum();
+fn summary(counts: [usize; KINDS.len()]) -> Option<String> {
+    let count: usize = counts.iter().sum();
     if count == 0 {
         return None;
     }
     let parts: Vec<_> = KINDS
         .into_iter()
         .filter_map(|(kind, name)| {
-            let total: usize = lines.iter().map(|line| line.counts[kind as usize]).sum();
+            let total = counts[kind as usize];
             (total > 0).then(|| format!("{total} {name}"))
         })
         .collect();

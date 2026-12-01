@@ -55,7 +55,7 @@ impl RecordContext<'_> {
                 .filter_map(|item| self.limited_item(item, true, 40))
                 .collect::<Vec<_>>();
             let ids = items.iter().take(3).map(|item| item.id()).collect();
-            Some(Line::change(
+            Some(Line::uncapped(
                 format!(
                     "~ {} reordered: {count} of {} items moved; now first: {}",
                     block_name(parent),
@@ -63,8 +63,6 @@ impl RecordContext<'_> {
                     first.join(", ")
                 ),
                 ids,
-                count,
-                Kind::Moved,
             ))
         } else {
             let item = self.current.get(&id)?.item?;

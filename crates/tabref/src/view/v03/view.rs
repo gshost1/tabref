@@ -11,6 +11,7 @@ use super::escaped::Escaped;
 use super::lines::{Line, Output, WindowKind};
 use super::metadata::{FIND_HINT, frames_line, header, size, truncation_line};
 use super::ref_book::Numbering;
+use super::tokens::ControlOptions;
 
 #[cfg(test)]
 #[path = "text_tests.rs"]
@@ -200,7 +201,7 @@ fn render(
     };
     let site = RenderSite {
         url: &model.url,
-        full: opts.full,
+        options: ControlOptions::for_view(opts.full),
     };
     let body = fit(&layout.lines, &mut numbers, &site, budget, budget_hint);
     numbers.finish();
@@ -277,7 +278,7 @@ pub(super) struct Fitted {
 
 pub(super) struct RenderSite<'a> {
     pub(super) url: &'a str,
-    pub(super) full: bool,
+    pub(super) options: ControlOptions,
 }
 
 pub(super) fn fit(
@@ -377,7 +378,7 @@ fn render_line(
     mut emit: impl FnMut(Output, u32) -> u32,
 ) {
     let Some(unloaded) = &line.unloaded else {
-        line.render(numbers, site.url, site.full, emit);
+        line.render(numbers, site.url, site.options, emit);
         return;
     };
     let noun = unloaded.kind.noun();

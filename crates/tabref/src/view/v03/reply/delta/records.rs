@@ -216,11 +216,10 @@ impl<'a> RecordContext<'a> {
                 if let Item::Block(block) = item
                     && modal(block)
                 {
-                    (
+                    return Some(Line::uncapped(
                         format!("closed {}", block_name(block)),
                         vec![],
-                        Kind::Removed,
-                    )
+                    ));
                 } else {
                     (
                         format!("- {}", self.item(item, true)?),

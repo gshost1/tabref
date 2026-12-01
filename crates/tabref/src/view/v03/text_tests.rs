@@ -66,13 +66,17 @@ fn text(id: u64, text: impl Into<String>) -> Item {
 }
 
 fn button(id: u64, name: &str) -> Item {
+    control(id, "button", name)
+}
+
+fn control(id: u64, role: &str, name: &str) -> Item {
     Item::Control(Control {
         id: NodeId(id),
         stable: StableKey {
             key: id.to_string(),
             ambiguous: false,
         },
-        role: "button".into(),
+        role: role.into(),
         name: name.into(),
         href: None,
         value: None,
@@ -106,13 +110,87 @@ fn drops_equal_neighbor_text_only_inside_its_own_flow() {
     assert_eq!(
         lines[1..4],
         [
-            "[e1 button Save] · save",
+            "[e1 button Save] save",
             "Across blocks",
             "[e2 button Across blocks]"
         ]
     );
-    assert!(!rendered.printed.contains(&NodeId(101)));
-    assert!(!rendered.printed.contains(&NodeId(103)));
+    assert!(rendered.printed.contains(&NodeId(101)));
+    assert!(rendered.printed.contains(&NodeId(103)));
+}
+
+#[test]
+fn keeps_text_when_its_matching_control_name_is_truncated() {
+    let mut page = model(MAIN);
+    let fits = "é".repeat(80);
+    let too_long = "ø".repeat(81);
+    page.body.items = vec![
+        text(101, &fits),
+        button(102, &fits),
+        text(103, &too_long),
+        button(104, &too_long),
+    ];
+    let options = ViewOptions {
+        full: true,
+        ..ViewOptions::default()
+    };
+    let mut refs = RefBook::memory(&page.tab, 1, HashMap::new());
+    let rendered = render_main(&page, None, &options, &mut refs);
+    assert_eq!(rendered.text.matches(&fits).count(), 1);
+    assert!(rendered.text.contains(&too_long));
+    assert!(
+        rendered
+            .text
+            .contains(&format!("[e2 button {}…]", "ø".repeat(79)))
+    );
+}
+
+#[test]
+fn labelled_block_inlines_a_single_unlabelled_nested_line() {
+    let mut page = model(MAIN);
+    let mut nested = page.body.clone();
+    nested.id = NodeId(101);
+    nested.kind = BlockKind::Generic;
+    nested.label = None;
+    nested.items = vec![text(102, "Next")];
+    let mut nav = nested.clone();
+    nav.id = NodeId(103);
+    nav.kind = BlockKind::Landmark("navigation".into());
+    nav.label = Some("Pages".into());
+    nav.items = vec![Item::Block(nested)];
+    page.body.items = vec![Item::Block(nav)];
+    let mut refs = RefBook::memory(&page.tab, 1, HashMap::new());
+    let rendered = render_main(&page, None, &ViewOptions::default(), &mut refs);
+    assert_eq!(rendered.text.lines().nth(1), Some("Pages: Next"));
+}
+
+#[test]
+fn flow_packs_110_characters_but_splits_111() {
+    let mut page = model(MAIN);
+    let first = "a".repeat(42);
+    for (width, second) in [(110, "b".repeat(43)), (111, "b".repeat(44))] {
+        page.body.items = vec![control(101, "select", &first), button(102, &second)];
+        let mut refs = RefBook::memory(&page.tab, 1, HashMap::new());
+        let rendered = render_main(&page, None, &ViewOptions::default(), &mut refs);
+        let left = format!("[e1 select {first}]");
+        let right = format!("[e2 button {second}]");
+        let packed = format!("{left} {right}");
+        assert_eq!(packed.chars().count(), width);
+        let expected = if width == 110 {
+            vec![packed]
+        } else {
+            vec![left, right]
+        };
+        assert_eq!(
+            rendered
+                .text
+                .lines()
+                .skip(1)
+                .take(expected.len())
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
 }
 
 #[test]
@@ -126,11 +204,11 @@ fn packs_short_flow_items_using_indentation_escapes_and_printed_width() {
     let long = "x".repeat(41);
     block.items = vec![
         text(102, "Type"),
-        button(103, "Public"),
+        control(103, "radio", "Public"),
         button(104, "Internal"),
         Item::Break { id: NodeId(105) },
         text(106, &escaped),
-        button(107, "012345678901234"),
+        control(107, "select", "012345678901234"),
         text(108, &long),
         text(109, "Last"),
         text(110, "Two"),
@@ -141,9 +219,8 @@ fn packs_short_flow_items_using_indentation_escapes_and_printed_width() {
     let rendered = render_main(&page, None, &ViewOptions::default(), &mut refs);
     let lines = rendered.text.lines().collect::<Vec<_>>();
     assert_eq!(lines[1], "Group:");
-    assert_eq!(lines[2], "  Type · [e1 button Public] [e2 button Internal]");
+    assert_eq!(lines[2], "  Type · [e1 radio Public] [e2 button Internal]");
     assert_eq!(lines[3], format!("  {}", "\\[".repeat(40)));
-    assert_eq!(lines[4], "  [e3 button 012345678901234]");
-    assert_eq!(lines[5], format!("  {long}"));
-    assert_eq!(lines[6], "  Last · Two · [e4 button OK]");
+    assert_eq!(lines[4], "  [e3 select 012345678901234]");
+    assert_eq!(lines[5], format!("  {long} Last Two [e4 button OK]"));
 }
