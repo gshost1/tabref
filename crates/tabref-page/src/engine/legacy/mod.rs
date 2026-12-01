@@ -19,6 +19,7 @@ mod resolve_tests;
 mod review_tests;
 pub(in crate::engine) mod scroll;
 mod search;
+mod session;
 mod snapshot;
 #[cfg(test)]
 mod unsupported_target_tests;
@@ -27,8 +28,6 @@ mod waiting;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::time::Duration;
-use tabref_cdp::attach_to_target;
 use tabref_core::AppError;
 use tabref_core::contract::{
     ActOptions, Action, ActionOutcome, Deadline, ElementReading, Engine, EngineConfig, EventCursor,
@@ -195,28 +194,6 @@ impl<'a> LegacyEngine<'a> {
             Err(error) if error.kind() == Some("download_folder_unsafe") => Err(error),
             _ => Ok(()),
         }
-    }
-
-    fn attach(&mut self, target: &str, deadline: Deadline) -> Result<PageSession, AppError> {
-        let page = if let Some(page) = self.adopted_sessions.get(target).or_else(|| {
-            self.sessions
-                .get(target)
-                .filter(|page| !self.connection.is_session_detached(&page.session_id))
-        }) {
-            page.clone()
-        } else {
-            let page = attach_to_target(self.connection, target, deadline)?;
-            self.sessions.insert(target.to_owned(), page.clone());
-            page
-        };
-        if self.pending_popup_loads.remove(target) {
-            let _ = tabref_cdp::wait_for_load(
-                self.connection,
-                &page,
-                deadline.capped(Duration::from_secs(3)),
-            );
-        }
-        Ok(page)
     }
 }
 
