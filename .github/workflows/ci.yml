@@ -150,6 +150,27 @@ jobs:
       - name: Go/no-go unit tests
         run: python3 -I bench/mirror/gonogo_test.py
 
+      - name: Warm up Chrome
+        run: |
+          chrome=${TABREF_CHROME:-}
+          if [[ -z "$chrome" ]]; then
+            for candidate in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge; do
+              if chrome=$(type -P "$candidate"); then
+                break
+              fi
+            done
+          fi
+          if [[ -z "$chrome" ]]; then
+            echo "No Chrome or Chromium binary found" >&2
+            exit 1
+          fi
+          printf 'Browser: %s\n' "$chrome"
+          "$chrome" --version
+          if command -v fc-cache >/dev/null; then
+            fc-cache
+          fi
+          timeout 60 "$chrome" --no-sandbox --headless=new --disable-gpu --dump-dom about:blank
+
       - name: Go/no-go smoke
         env:
           TABREF_CHROME_ARGS: "--no-sandbox"
