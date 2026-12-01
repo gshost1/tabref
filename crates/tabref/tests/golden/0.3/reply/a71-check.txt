@@ -1,0 +1,2 @@
+ok check [e8 checkbox Terms (checked)]
+no visible page change

@@ -1,0 +1,5 @@
+ok click [e5 button Save]
+download \[draft\].pdf 1.2 MB saved: /tmp/\[draft\]/report.pdf
+download report.pdf canceled (policy \[limit\])
+download \[legacy\]
+no visible page change

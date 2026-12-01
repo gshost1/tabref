@@ -1,0 +1,5 @@
+ok click [e5 button Save]
+-> new tab 3 "Receipt", now the current tab
+first look: full view
+page "Receipt" https://fixture.test/receipt
+-- 0 lines, 0 chars, all shown

@@ -1,0 +1,26 @@
+{
+  "command": "tabref do",
+  "session": {
+    "tab": "tab-a",
+    "next": 300,
+    "refs": {
+      "tab-a": {}
+    },
+    "notes": [],
+    "cursor": {
+      "version": 1,
+      "shown": {
+        "ids": [
+          1495254255
+        ],
+        "cuts": []
+      }
+    }
+  },
+  "kind": "error",
+  "error": {
+    "kind": "malformed_ref",
+    "reference": "e1x"
+  },
+  "look": null
+}

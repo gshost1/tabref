@@ -1,0 +1,2 @@
+error wait_timeout: "Saved" did not appear in 10s
+no visible page change
