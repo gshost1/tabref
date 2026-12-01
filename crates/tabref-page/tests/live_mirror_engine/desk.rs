@@ -1,5 +1,6 @@
 use tabref_core::contract::{
-    ActOptions, Action, Block, BlockKind, Engine, EngineConfig, Item, Since, Target, apply,
+    ActOptions, Action, Block, BlockKind, Delivery, Engine, EngineConfig, Item, Since, Target,
+    apply,
 };
 use tabref_page::engine::{LegacyEngine, MirrorEngine};
 
@@ -23,7 +24,7 @@ fn iframe_form_navigation_is_published_in_the_action_delta() {
         ("/", "<iframe src='/form'></iframe>"),
         (
             "/form",
-            "<form action='/sent'><button>Submit</button></form>",
+            "<form action='/sent' method=post><label>Message <textarea name=body></textarea></label><button>Submit</button></form>",
         ),
         ("/sent", "<p role=status>Update sent.</p>"),
     ]);
@@ -32,6 +33,24 @@ fn iframe_form_navigation_is_published_in_the_action_delta() {
     let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
     let tab = &page.target_id;
     let mut mirror = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let initial = mirror.look(tab, None, None, deadline()).unwrap().model;
+    let message = initial
+        .ref_order
+        .iter()
+        .find(|entry| entry.name.as_deref() == Some("Message"))
+        .unwrap()
+        .id;
+    mirror
+        .act(
+            tab,
+            Target::Id(message),
+            Action::Fill {
+                text: "Reply before submit".into(),
+            },
+            ActOptions::default(),
+            deadline(),
+        )
+        .unwrap();
     let before = mirror.look(tab, None, None, deadline()).unwrap().model;
     let submit = before
         .ref_order
@@ -48,6 +67,10 @@ fn iframe_form_navigation_is_published_in_the_action_delta() {
             deadline(),
         )
         .unwrap();
+    assert!(
+        matches!(outcome.delivery, Delivery::Delivered { .. }),
+        "{outcome:?}"
+    );
     let Since::Changes(delta) = outcome.changes else {
         panic!("missing action delta: {outcome:?}");
     };

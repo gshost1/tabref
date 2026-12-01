@@ -8,6 +8,7 @@ use tabref_core::{
     contract::{Event, Settle, SettleEnd, TabId},
 };
 
+use crate::mirror::missing_context;
 use crate::settle::{
     page_barrier::page_turn, settle_tracker::SettleTracker, settle_wait::SettleWait,
 };
@@ -42,6 +43,13 @@ impl ActionSettlement {
                 _ => {}
             }
         }
+    }
+
+    fn retry_child_sync(&self, error: &AppError, retrying: bool) -> bool {
+        (retrying || self.child_load_ended || !self.loading_children.is_empty())
+            && (missing_context(error)
+                || (tabref_cdp::is_protocol_error(error)
+                    && error.platform_detail.as_deref() == Some("Frame is detached.")))
     }
 }
 
@@ -117,6 +125,7 @@ impl MirrorEngine {
         let mut late_until = None;
         let mut last_change = Instant::now();
         let mut version = self.tabs[tab].history.current().map(|model| model.version);
+        let mut retrying_child_sync = false;
         loop {
             if let Some(settlement) = self
                 .tabs
@@ -130,6 +139,9 @@ impl MirrorEngine {
             } else {
                 self.sync(tab, limit)
             };
+            if sync.is_err() {
+                self.collect_observations(tab);
+            }
             if deadline.is_expired() {
                 return Ok(SettleEnd::Deadline);
             }
@@ -145,11 +157,22 @@ impl MirrorEngine {
             } else {
                 SettleWait::Navigation
             };
+            let retry = sync
+                .as_ref()
+                .is_err_and(|error| settlement.retry_child_sync(error, retrying_child_sync));
             if limit.is_expired() {
+                if retry || retrying_child_sync {
+                    return Ok(SettleEnd::Capped);
+                }
                 return Ok(match wait {
                     SettleWait::Navigation | SettleWait::Network => SettleEnd::Capped,
                     SettleWait::QuietUntil(_) | SettleWait::Done => SettleEnd::Quiet,
                 });
+            }
+            retrying_child_sync = retry;
+            if retry {
+                std::thread::sleep(limit.remaining().min(SAMPLE));
+                continue;
             }
             sync?;
             if settlement.child_load_ended {

@@ -78,16 +78,25 @@ impl Recording {
 
     pub fn verify(
         &self,
-        mirror: &PageModel,
-        legacy: &PageModel,
+        tab: &TabId,
+        version: u64,
         (gaps, unchecked): (u32, u32),
-        replayed: bool,
+        (missed, extra): (Vec<String>, Vec<String>),
     ) -> Result<(), AppError> {
         let Some(path) = &self.verify else {
             return Ok(());
         };
-        let mut missed = Vec::new();
-        let mut extra = Vec::new();
+        append(
+            path,
+            &json!({
+                "tab": tab, "version": version, "missed": missed, "extra": extra,
+                "shadow_gaps": gaps, "unchecked": unchecked,
+            }),
+        )
+    }
+
+    pub fn compare(mirror: &PageModel, legacy: &PageModel) -> (Vec<String>, Vec<String>) {
+        let (mut missed, mut extra) = (Vec::new(), Vec::new());
         compare_outline(&legacy.body, &mirror.body, "body", &mut missed, &mut extra);
         compare_outline(
             &legacy.dialogs,
@@ -110,16 +119,7 @@ impl Recording {
             &mut missed,
             &mut extra,
         );
-        if !replayed {
-            missed.push("change replay".into());
-        }
-        append(
-            path,
-            &json!({
-                "tab": mirror.tab, "version": mirror.version, "missed": missed,
-                "extra": extra, "shadow_gaps": gaps, "unchecked": unchecked,
-            }),
-        )
+        (missed, extra)
     }
 }
 
