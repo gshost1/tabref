@@ -93,7 +93,7 @@ fn css_change_outside_rotation_reports_unchecked_coverage() {
     let Some(tabref_core::contract::Since::Changes(changes)) = after.since else {
         panic!("retained version must produce a ChangeSet");
     };
-    assert_eq!(changes.coverage.unchecked_blocks, 14_000);
+    assert_eq!(changes.coverage.unchecked_elements, 14_000);
     let line = std::fs::read_to_string(path)
         .unwrap()
         .lines()

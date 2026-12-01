@@ -180,10 +180,17 @@ fn model_and_changes_round_trip() {
     round_trip(frames());
     round_trip(truncation());
     round_trip(truncation().frames.remove(0));
-    round_trip(Coverage {
+    let coverage = Coverage {
         unread_frames: 1,
-        unchecked_blocks: 2,
-    });
+        unchecked_elements: 2,
+    };
+    assert_eq!(
+        serde_json::to_value(&coverage).unwrap(),
+        json!({
+            "unread_frames": 1, "unchecked_elements": 2,
+        })
+    );
+    round_trip(coverage);
     let record = Change::BlockMeta {
         id: page.body.id,
         kind: BlockKind::Generic,
