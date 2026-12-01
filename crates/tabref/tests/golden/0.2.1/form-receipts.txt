@@ -143,13 +143,13 @@ exit: 0
 
 $ tabref --json hover e49
 stdout:
-{"version":"1.0","ok":true,"command":"hover","data":{"action":"hover","change_counts":[{"count":1,"line":"Pointer {away -> over save}"}],"changes":["Pointer {away -> over save}"],"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":[],"point":{"x":68.0,"y":501.875},"target":"e49 button \"Save\"","title":"Order form","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/controls.html"}}
+{"version":"1.0","ok":true,"command":"hover","data":{"action":"hover","change_counts":[{"count":1,"line":"Pointer {away -> over save}"}],"changes":["Pointer {away -> over save}"],"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":[],"point":{"x":N,"y":N},"target":"e49 button \"Save\"","title":"Order form","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/controls.html"}}
 stderr:
 exit: 0
 
 $ tabref --json click e49
 stdout:
-{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[],"changes":[],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":[],"point":{"x":68.0,"y":501.875},"target":"e49 button \"Save\"","title":"Order form","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/controls.html"}}
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[],"changes":[],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":[],"point":{"x":N,"y":N},"target":"e49 button \"Save\"","title":"Order form","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/controls.html"}}
 stderr:
 exit: 0
 

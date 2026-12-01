@@ -59,7 +59,7 @@ exit: 0
 
 $ tabref --json click 'Reload editor'
 stdout:
-{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"Editor re{ady -> loaded}"}],"changes":["Editor re{ady -> loaded}"],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":["e58 combobox \"Status\" value=\"Open\" [haspopup]","e64 combobox \"Priority\" value=\"Normal\" [haspopup]","e68 button \"Save ticket\""],"point":{"x":55.640625,"y":18.5},"target":"\"Reload editor\"","title":"Ticket editor","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_native_frame.html"}}
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"Editor re{ady -> loaded}"}],"changes":["Editor re{ady -> loaded}"],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":["e58 combobox \"Status\" value=\"Open\" [haspopup]","e64 combobox \"Priority\" value=\"Normal\" [haspopup]","e68 button \"Save ticket\""],"point":{"x":N,"y":N},"target":"\"Reload editor\"","title":"Ticket editor","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_native_frame.html"}}
 stderr:
 exit: 0
 
@@ -113,6 +113,6 @@ exit: 0
 
 $ tabref --json do 'open http://127.0.0.1:PORT/change_report_form_error.html; click "Save ticket"; read'
 stdout:
-{"version":"1.0","ok":true,"command":"do","data":{"count":3,"steps":[{"data":{"action":"open","title":"Ticket form","url":"http://127.0.0.1:PORT/change_report_form_error.html"},"step":"open http://127.0.0.1:PORT/change_report_form_error.html","text":"ok open /change_report_form_error.html \"Ticket form\""},{"data":{"action":"click","count":1,"navigated":true,"point":{"x":295.6171875,"y":60.5},"target":"\"Save ticket\"","unchecked_text_blocks":0,"unread_frames":0},"step":"click \"Save ticket\"","text":"ok click \"Save ticket\" -> /form-error?status=Open&priority=Normal \"Ticket form\""},{"data":{"action":"read","text":"Ticket could not be saved: enter an owner.\n\nStatus\nOpen\nPending\nResolved\n Priority\nNormal\nHigh\n Save ticket","truncated":false},"step":"read","text":"ok read\nTicket could not be saved: enter an owner.\n\nStatus\nOpen\nPending\nResolved\n Priority\nNormal\nHigh\n Save ticket"}]}}
+{"version":"1.0","ok":true,"command":"do","data":{"count":3,"steps":[{"data":{"action":"open","title":"Ticket form","url":"http://127.0.0.1:PORT/change_report_form_error.html"},"step":"open http://127.0.0.1:PORT/change_report_form_error.html","text":"ok open /change_report_form_error.html \"Ticket form\""},{"data":{"action":"click","count":1,"navigated":true,"point":{"x":N,"y":N},"target":"\"Save ticket\"","unchecked_text_blocks":0,"unread_frames":0},"step":"click \"Save ticket\"","text":"ok click \"Save ticket\" -> /form-error?status=Open&priority=Normal \"Ticket form\""},{"data":{"action":"read","text":"Ticket could not be saved: enter an owner.\n\nStatus\nOpen\nPending\nResolved\n Priority\nNormal\nHigh\n Save ticket","truncated":false},"step":"read","text":"ok read\nTicket could not be saved: enter an owner.\n\nStatus\nOpen\nPending\nResolved\n Priority\nNormal\nHigh\n Save ticket"}]}}
 stderr:
 exit: 0
