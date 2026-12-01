@@ -1,4 +1,7 @@
 mod action_dispatch;
+mod action_effects;
+#[cfg(test)]
+mod action_tests;
 mod actions;
 mod events;
 mod id;
@@ -42,6 +45,7 @@ pub struct LegacyEngine<'a> {
     download_folder: Option<PathBuf>,
     reported_downloads: std::collections::HashSet<String>,
     current: Option<TabId>,
+    launched_by_tabref: bool,
 }
 
 impl<'a> LegacyEngine<'a> {
@@ -63,11 +67,16 @@ impl<'a> LegacyEngine<'a> {
             download_folder,
             reported_downloads: Default::default(),
             current: None,
+            launched_by_tabref: false,
         }
     }
 
     pub fn set_current_tab(&mut self, tab: TabId) {
         self.current = Some(tab);
+    }
+
+    pub fn set_launched_by_tabref(&mut self, launched: bool) {
+        self.launched_by_tabref = launched;
     }
 
     fn known_tokens(&self, tab: &TabId) -> Vec<String> {
@@ -108,6 +117,7 @@ impl<'a> LegacyEngine<'a> {
         &mut self,
         tab: &TabId,
         id: NodeId,
+        intent: crate::LocateIntent,
         deadline: Deadline,
     ) -> Result<ElementToken, AppError> {
         if !self
@@ -133,19 +143,41 @@ impl<'a> LegacyEngine<'a> {
             .get(tab)
             .and_then(|tokens| tokens.get(&id))
             .cloned()
-            .ok_or_else(stale_ref)?;
+            .ok_or_else(|| missing_node(id))?;
         let page = self.attach(&token.target_id, deadline)?;
         if let Some((role, name)) = self.identities.get(tab).and_then(|items| items.get(&id)) {
-            let live = crate::read_node_identity(self.connection, &page, &token, deadline)
+            let mut live = crate::read_node_identity(self.connection, &page, &token, deadline)
                 .map_err(refusals::id_error)?;
+            if intent != crate::LocateIntent::Read
+                && (&live.role != role || live.identity_name() != name.as_deref())
+                && tabref_core::state::has_state(
+                    &live.presentation.states,
+                    tabref_core::state::HIDDEN,
+                )
+            {
+                if let Some(blocked) = crate::wait_actionable(
+                    self.connection,
+                    &page,
+                    &token,
+                    crate::ActionNeed::Shown,
+                    deadline,
+                )
+                .map_err(refusals::id_error)?
+                {
+                    return Err(blocked.error("{subject}"));
+                }
+                live = crate::read_node_identity(self.connection, &page, &token, deadline)
+                    .map_err(refusals::id_error)?;
+            }
             if &live.role != role || live.identity_name() != name.as_deref() {
                 return Err(
-                    AppError::stale_ref_because("{subject} changed since its snapshot")
-                        .with_details(serde_json::json!({
+                    AppError::stale_ref_because("{ref} changed since its snapshot").with_details(
+                        serde_json::json!({
                             "kind": "cdp_node_drift",
                             "captured": {"role": role, "name": name},
                             "live": {"role": live.role, "name": live.identity_name()},
-                        })),
+                        }),
+                    ),
                 );
             }
         } else {
@@ -156,8 +188,9 @@ impl<'a> LegacyEngine<'a> {
     }
 }
 
-fn stale_ref() -> AppError {
-    AppError::stale_ref_because("{subject} is no longer in the page".to_owned())
+fn missing_node(id: NodeId) -> AppError {
+    AppError::stale_ref_because("The node no longer exists in the page")
+        .with_details(serde_json::json!({"kind": "cdp_node_gone", "node_id": id}))
 }
 
 fn default_deadline() -> Result<Deadline, AppError> {
@@ -206,7 +239,7 @@ impl Engine for LegacyEngine<'_> {
         id: NodeId,
         deadline: Deadline,
     ) -> Result<ElementReading, AppError> {
-        let token = self.element(tab, id, deadline)?;
+        let token = self.element(tab, id, crate::LocateIntent::Read, deadline)?;
         let page = self.attach(&token.target_id, deadline)?;
         crate::read_element(self.connection, &page, &token, deadline)
     }
@@ -231,7 +264,9 @@ impl Engine for LegacyEngine<'_> {
         root: Option<NodeId>,
         deadline: Deadline,
     ) -> Result<Screenshot, AppError> {
-        let token = root.map(|id| self.element(tab, id, deadline)).transpose()?;
+        let token = root
+            .map(|id| self.element(tab, id, crate::LocateIntent::Read, deadline))
+            .transpose()?;
         let target = token
             .as_ref()
             .map_or(tab.as_str(), |token| &token.target_id);
@@ -291,7 +326,7 @@ impl Engine for LegacyEngine<'_> {
     }
 
     fn events_since(&mut self, tab: &TabId, cursor: EventCursor) -> Result<EventSlice, AppError> {
-        self.capture_buffered_events();
+        self.capture_target_events(tab);
         Ok(self.events.get(tab).map_or(
             EventSlice {
                 events: Vec::new(),

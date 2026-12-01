@@ -11,7 +11,13 @@ pub(super) fn refusal(error: AppError) -> Refusal {
     let tagged = error
         .kind()
         .and_then(|kind| serde_json::from_value(Value::String(kind.to_owned())).ok());
-    let code = if tagged == Some(RefusalCode::CdpNodeDrift) {
+    let code = if tagged == Some(RefusalCode::CdpNodeDrift)
+        || (tagged == Some(RefusalCode::CdpNodeGone)
+            && error
+                .details
+                .as_ref()
+                .is_some_and(|details| details.get("node_id").is_some()))
+    {
         RefusalCode::StaleRef
     } else {
         tagged.unwrap_or_else(|| match error.code {
@@ -128,7 +134,10 @@ mod tests {
         }
         .error("button \"Save\"");
         for (error, code) in [
-            (super::super::stale_ref(), RefusalCode::StaleRef),
+            (
+                super::super::missing_node(tabref_core::contract::NodeId(1)),
+                RefusalCode::StaleRef,
+            ),
             (
                 AppError::new(ErrorCode::ElementNotFound, "nothing matches")
                     .with_details(json!({"kind":"locate_not_found","closest":[]})),

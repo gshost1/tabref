@@ -36,6 +36,14 @@ pub struct LegacyReport {
     pub scroll_head: Option<LegacyScrollHead>,
     pub focus_background: bool,
     pub known: Vec<String>,
+    pub late: Option<LegacyLate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LegacyLate {
+    Followed { url: String, title: String },
+    Failed { error: AppError },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,4 +69,29 @@ pub enum LegacyReadback {
     Upload(UploadOutcome),
     Scroll(ScrollOutcome),
     Focus { kept: bool },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::contract::serde_tests::round_trip;
+
+    #[test]
+    fn late_navigation_receipts_round_trip() {
+        for late in [
+            LegacyLate::Followed {
+                url: "https://example.test/next".into(),
+                title: "Next".into(),
+            },
+            LegacyLate::Failed {
+                error: AppError::internal("could not read tab"),
+            },
+        ] {
+            round_trip(late.clone());
+            round_trip(LegacyReport {
+                late: Some(late),
+                ..LegacyReport::default()
+            });
+        }
+    }
 }

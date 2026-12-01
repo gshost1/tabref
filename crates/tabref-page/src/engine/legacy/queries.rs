@@ -140,7 +140,7 @@ impl LegacyEngine<'_> {
                 },
             );
         }
-        self.capture_buffered_events();
+        self.capture_target_events(&tab);
         self.record_event(
             &tab,
             Event::Navigated {

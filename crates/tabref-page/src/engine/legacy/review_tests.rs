@@ -52,6 +52,118 @@ fn mouse_release_timeout_after_mouse_press_is_uncertain_not_a_refusal() {
 }
 
 #[test]
+fn action_target_event_processing_leaves_dialogs_buffered() {
+    let dialog = json!({
+        "method": "Page.javascriptDialogOpening", "sessionId": "S",
+        "params": {"type": "alert", "message": "notice", "late": true}
+    });
+    let popup = json!({
+        "method": "Target.targetCreated",
+        "params": {"targetInfo":{"type":"page","targetId":"new","openerId":"T"}}
+    });
+    let transport = ScriptedTransport::new()
+        .push_inbound(dialog.clone())
+        .push_inbound(popup.clone())
+        .expect("Page.handleJavaScriptDialog", json!({}))
+        .expect_with_events(
+            "Runtime.evaluate",
+            vec![dialog, popup],
+            json!({"result": {}}),
+        )
+        .expect("Page.handleJavaScriptDialog", json!({}));
+    let mut connection = CdpConnection::new(transport.boxed());
+    connection.poll_pending(deadline()).unwrap();
+    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+    engine.discard_target_events();
+    assert!(engine.capture_target_events(&"T".into()).is_none());
+    assert_eq!(
+        engine
+            .connection
+            .drain_events(|event| event.method == crate::DIALOG_OPENING)
+            .len(),
+        1
+    );
+    engine
+        .connection
+        .call("Runtime.evaluate", json!({}), Some("S"), deadline())
+        .unwrap();
+    assert_eq!(
+        engine.capture_target_events(&"T".into()).as_deref(),
+        Some("new")
+    );
+    let dialog = engine
+        .connection
+        .drain_events(|event| event.method == crate::DIALOG_OPENING);
+    assert_eq!(dialog[0].params["late"], true);
+    assert_eq!(dialog[0].params["answer"]["accept"], true);
+}
+
+#[test]
+fn hidden_drift_waits_for_visibility_before_rechecking_identity() {
+    let ax = |name, ignored| {
+        json!({ "nodes": [{
+        "nodeId":"1", "backendDOMNodeId":9, "ignored":ignored,
+        "role":{"type":"role","value":"button"},
+        "name":{"type":"computedString","value": name}
+    }] })
+    };
+    let transport = proven(ScriptedTransport::new())
+        .expect("Accessibility.getPartialAXTree", ax("Hidden", true));
+    let transport = crate::act::act_fixture::resolved(transport)
+        .expect(
+            "Runtime.callFunctionOn",
+            json!({"result":{"value":{"ready":true}}}),
+        )
+        .expect("Runtime.releaseObject", json!({}));
+    let transport = proven(transport).expect("Accessibility.getPartialAXTree", ax("Save", false));
+    let mut connection = CdpConnection::new(transport.boxed());
+    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+    let tab = session().target_id;
+    let id = NodeId(9);
+    engine.sessions.insert(tab.clone(), session());
+    engine
+        .tokens
+        .entry(tab.clone())
+        .or_default()
+        .insert(id, token(9));
+    engine
+        .identities
+        .entry(tab.clone())
+        .or_default()
+        .insert(id, ("button".into(), Some("Save".into())));
+    assert_eq!(
+        engine
+            .element(&tab, id, LocateIntent::Click, deadline())
+            .unwrap(),
+        token(9)
+    );
+}
+
+#[test]
+fn the_initial_until_probe_refuses_before_any_scroll() {
+    let transport =
+        ScriptedTransport::new().expect_error("Runtime.evaluate", -32000, "probe failed");
+    let mut connection = CdpConnection::new(transport.boxed());
+    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+    let tab = session().target_id;
+    engine.sessions.insert(tab.clone(), session());
+    let error = engine
+        .act(
+            &tab,
+            Target::Page,
+            Action::Scroll(ScrollTo::Until {
+                text: "marker".into(),
+                dx: 0.0,
+                dy: 1.0,
+            }),
+            ActOptions::default(),
+            deadline(),
+        )
+        .unwrap_err();
+    assert_eq!(error.code, RefusalCode::CdpProtocolError);
+}
+
+#[test]
 fn focus_prefers_a_field_and_falls_back_to_a_control_only_on_not_found() {
     let mut tree = AccessibilityNode::default();
     for (role, backend) in [("button", 1), ("textfield", 2)] {
@@ -153,7 +265,7 @@ fn actions_reject_a_relabelled_id_before_input() {
     assert_eq!(refused.code, RefusalCode::StaleRef);
     assert_eq!(
         refused.legacy.unwrap().message,
-        "{subject} changed since its snapshot"
+        "{ref} changed since its snapshot"
     );
 }
 

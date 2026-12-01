@@ -183,7 +183,8 @@ Readback = Field { value: Option<String> } | Selected { label, value }
 LegacyReport { page: Option<PageChanges>, settle: SettleOutcome, readback: Option<LegacyReadback>,
                error: Option<AppError>, url_before: String, point: Option<(f64, f64)>,
                checked: Option<LegacyChecked>, scroll_head: Option<LegacyScrollHead>,
-               focus_background: bool, known: Vec<String> }
+               focus_background: bool, known: Vec<String>, late: Option<LegacyLate> }
+LegacyLate = Followed { url: String, title: String } | Failed { error: AppError }
 LegacyChecked { state: String, already: bool }
 LegacyScrollHead { steps: u32, found: bool, capped: bool, end_confirmed: bool }
 LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcome)
@@ -207,8 +208,9 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
   `Uncertain` with the settle and changes seen so far.
 - LegacyEngine retains the original `AppError` in `Refusal.legacy` for a refusal and in
   `LegacyReport.error` for an error after delivery. MirrorEngine leaves these fields `None`.
-  For `Target::Id` the legacy messages use the literal `{subject}` where 0.2 printed the ref
-  label; the surface substitutes it. Locator subjects use 0.2's quoted text form.
+  `{subject}` = the ref label, `{ref}` = the bare ref id; the surface replaces both in Refusal.legacy and LegacyReport.error messages for Target::Id.
+  Locator subjects use 0.2's quoted text form. Late follow failures are reported in `late`, not
+  `error`, and do not change delivery verification.
   An unreadable page is `LegacyReport.page: None`, distinct from a readable page with no changes.
   `AppError` uses the existing daemon wire shape. `LegacyReport`, `LegacyReadback`, and the
   legacy readback outcome types live in `contract::legacy`; the legacy fields and types are

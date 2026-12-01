@@ -31,6 +31,25 @@ impl TabEvents {
 }
 
 impl LegacyEngine<'_> {
+    pub(super) fn discard_target_events(&mut self) {
+        self.connection.discard_events(is_target_event);
+    }
+
+    pub(super) fn capture_target_events(&mut self, opener: &TabId) -> Option<TabId> {
+        let mut opened = None;
+        for event in self.connection.drain_events(is_target_event) {
+            if let Some((owner, event)) = popup(&event) {
+                if &owner == opener
+                    && let Event::TabOpened { tab, .. } = &event
+                {
+                    opened = Some(tab.clone());
+                }
+                self.record_event(&owner, event);
+            }
+        }
+        opened
+    }
+
     pub(super) fn event_cursor(&self, tab: &TabId) -> EventCursor {
         self.events.get(tab).map_or(0, |log| log.head)
     }
@@ -43,31 +62,10 @@ impl LegacyEngine<'_> {
             log.events.pop_front();
         }
     }
+}
 
-    pub(super) fn capture_buffered_events(&mut self) {
-        for event in self.connection.drain_events(|event| {
-            matches!(
-                event.method.as_str(),
-                crate::DIALOG_OPENING | "Target.targetCreated" | "Target.targetInfoChanged"
-            ) && (event.method == crate::DIALOG_OPENING
-                || event.params.pointer("/targetInfo/openerId").is_some())
-        }) {
-            if event.method == crate::DIALOG_OPENING {
-                let dialog = crate::dialog_json(&event);
-                let tab = dialog["tab"].as_str().map(str::to_owned).or_else(|| {
-                    self.sessions
-                        .iter()
-                        .find(|(_, page)| event.session_id.as_ref() == Some(&page.session_id))
-                        .map(|(tab, _)| tab.clone())
-                });
-                if let Some(tab) = tab {
-                    self.record_event(&tab, dialog_event(&dialog));
-                }
-            } else if let Some((opener, event)) = popup(&event) {
-                self.record_event(&opener, event);
-            }
-        }
-    }
+fn is_target_event(event: &CdpEvent) -> bool {
+    event.session_id.is_none() && event.method.starts_with("Target.target")
 }
 
 fn popup(event: &CdpEvent) -> Option<(TabId, Event)> {

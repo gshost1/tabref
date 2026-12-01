@@ -5,12 +5,11 @@ use tabref_core::AppError;
 use tabref_core::contract::legacy::{LegacyReadback, LegacyReport};
 use tabref_core::contract::{
     ActOptions, Action, ActionOutcome, ChangeSet, Coverage, Deadline, Delivery, Event, Readback,
-    Refusal, Settle, SettleEnd, Since, TabId, Target, redact_url,
+    Refusal, Settle, SettleEnd, Since, TabId, Target,
 };
 
 use super::LegacyEngine;
 use super::action_dispatch::{checked_report, standalone_outcome};
-use super::events::dialog_event;
 use super::queries::millis;
 use super::refusals::{
     after_delivery, delivery_after_input, id_error, input_result, refusal, target_kind,
@@ -18,9 +17,8 @@ use super::refusals::{
 use super::resolve::{Resolved, field_then_control};
 use crate::press_key;
 use crate::{
-    ActionNeed, FocusTarget, FocusWatch, LocateIntent, PageInfo, WatchedAction, focus, focus_kept,
-    focus_target, follow_late_navigation, note_downloads, read_element, release_focus_watch,
-    wait_actionable, watch_focus,
+    ActionNeed, FocusTarget, FocusWatch, LocateIntent, WatchedAction, focus, focus_kept,
+    focus_target, read_element, release_focus_watch, wait_actionable, watch_focus,
 };
 
 impl LegacyEngine<'_> {
@@ -101,8 +99,11 @@ impl LegacyEngine<'_> {
 
         let page = self.attach(tab, deadline).map_err(refusal)?;
         self.enable_action_downloads(deadline).map_err(refusal)?;
-        let focus_background = if let (Some(_), Some(target)) = (&chosen, &target) {
-            !crate::page_focused(self.connection, &target.page, deadline).map_err(refusal)?
+        let focus_background = if !self.launched_by_tabref
+            && let (Some(_), Some(target)) = (&chosen, &target)
+        {
+            crate::page_focused(self.connection, &target.page, deadline)
+                .is_ok_and(|focused| !focused)
         } else {
             false
         };
@@ -123,7 +124,7 @@ impl LegacyEngine<'_> {
                 deadline,
             )
             .map_err(refusal)?;
-        self.capture_buffered_events();
+        self.discard_target_events();
         let cursor = self.event_cursor(tab);
         let started = Instant::now();
         let from = self.version;
@@ -175,69 +176,30 @@ impl LegacyEngine<'_> {
                 release_focus_watch(self.connection, &target.page, deadline);
             }
         }
+        let mut navigated = false;
         match settled {
             Ok((settle, page)) => {
                 report.settle = settle;
                 report.page = page;
+                if let Some(LegacyReadback::Select(result)) = &legacy_readback {
+                    verified &= target.as_ref().is_some_and(|target| {
+                        read_element(self.connection, &target.page, &target.token, deadline)
+                            .is_ok_and(|reading| {
+                                reading.value.as_deref() == Some(result.value.as_str())
+                            })
+                    });
+                }
+                match self.action_effects(&watched, &mut report, follow_late, deadline) {
+                    Ok(moved) => navigated = moved,
+                    Err(failure) => {
+                        error.get_or_insert_with(|| after_delivery(failure));
+                    }
+                }
             }
             Err(failure) => {
                 error.get_or_insert_with(|| after_delivery(failure));
             }
         }
-        if let Some(LegacyReadback::Select(result)) = &legacy_readback {
-            verified &= target.as_ref().is_some_and(|target| {
-                read_element(self.connection, &target.page, &target.token, deadline)
-                    .is_ok_and(|reading| reading.value.as_deref() == Some(result.value.as_str()))
-            });
-        }
-        for dialog in &report.settle.dialogs {
-            let owner = dialog["tab"]
-                .as_str()
-                .map_or_else(|| tab.clone(), str::to_owned);
-            self.record_event(&owner, dialog_event(dialog));
-        }
-        self.capture_buffered_events();
-        let mut events = self.action_events(tab, cursor);
-        let opened = events
-            .iter()
-            .any(|event| matches!(event, Event::TabOpened { .. }));
-        let mut navigated = report.settle.navigated;
-        if follow_late && !navigated && !opened && !watched.main_frame.is_empty() {
-            match follow_late_navigation(
-                self.connection,
-                &page,
-                &watched.main_frame,
-                Duration::from_millis(60),
-                deadline,
-            ) {
-                Ok(moved) => navigated = moved,
-                Err(failure) => {
-                    error.get_or_insert_with(|| after_delivery(failure));
-                }
-            }
-        }
-        if navigated || report.settle.same_document {
-            let url = PageInfo::read(self.connection, tab, deadline).map_or_else(
-                |_| {
-                    report
-                        .page
-                        .as_ref()
-                        .map_or(String::new(), |page| page.url.clone())
-                },
-                |info| info.url,
-            );
-            self.record_event(
-                tab,
-                Event::Navigated {
-                    url: redact_url(&url),
-                },
-            );
-        }
-        let before = self.downloads.clone();
-        let _ = note_downloads(self.connection, &mut self.downloads, deadline);
-        self.record_download_changes(tab, &before);
-        events = self.action_events(tab, cursor);
-
         let readback = match &mut legacy_readback {
             Some(LegacyReadback::Fill(result)) => {
                 verified &= result.verified;
@@ -298,14 +260,14 @@ impl LegacyEngine<'_> {
                 churn: Vec::new(),
                 records: Vec::new(),
             }),
-            events,
+            events: self.action_events(tab, cursor),
             readback,
             legacy: Some(report),
         })
     }
 
     #[allow(clippy::result_large_err)]
-    fn prepare(
+    pub(super) fn prepare(
         &mut self,
         target: Option<&Resolved>,
         action: &Action,
@@ -315,10 +277,11 @@ impl LegacyEngine<'_> {
         let Some(target) = target else {
             return Ok(None);
         };
+        let prepare_error = |error| refusal(if by_id { id_error(error) } else { error });
         match wait_actionable(self.connection, &target.page, &target.token, need, deadline) {
             Ok(Some(blocked)) => return Err(refusal(blocked.error(&target.subject))),
             Ok(None) => {}
-            Err(error) => return Err(refusal(if by_id { id_error(error) } else { error })),
+            Err(error) => return Err(prepare_error(error)),
         }
         if matches!(action, Action::Press { .. }) {
             focus(
@@ -330,11 +293,11 @@ impl LegacyEngine<'_> {
                 },
                 deadline,
             )
-            .map_err(refusal)?;
+            .map_err(prepare_error)?;
         }
         if matches!(action, Action::Focus) {
             let chosen = focus_target(self.connection, &target.page, &target.token, deadline)
-                .map_err(refusal)?;
+                .map_err(prepare_error)?;
             if chosen.token != target.token
                 && let Some(blocked) = wait_actionable(
                     self.connection,
@@ -343,7 +306,7 @@ impl LegacyEngine<'_> {
                     ActionNeed::Press,
                     deadline,
                 )
-                .map_err(refusal)?
+                .map_err(prepare_error)?
             {
                 return Err(refusal(blocked.error(&target.subject)));
             }

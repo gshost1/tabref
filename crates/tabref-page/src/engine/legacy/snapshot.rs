@@ -115,14 +115,19 @@ impl LegacyEngine<'_> {
                     let tracked = outline_with_origins(&capture.input, Some(&loaders));
                     capture.convert(tracked, &doc);
                 }
-                let token = capture.tokens.get(&id).ok_or_else(super::stale_ref)?;
+                let token = capture
+                    .tokens
+                    .get(&id)
+                    .ok_or_else(|| super::missing_node(id))?;
                 outline_at_with_origins(
                     &capture.input,
                     &token.target_id,
                     token.backend_node_id,
                     Some(&loaders),
                 )
-                .ok_or_else(super::stale_ref)?
+                .ok_or_else(|| {
+                    crate::act::element_errors::stale(token, "the node is absent from the outline")
+                })?
             }
             None => outline_with_origins(&capture.input, Some(&loaders)),
         };

@@ -23,7 +23,7 @@ impl LegacyEngine<'_> {
         let (id, token, subject, known) = match target {
             Target::Id(id) => (
                 id,
-                self.element(tab, id, deadline)?,
+                self.element(tab, id, intent, deadline)?,
                 "{subject}".to_owned(),
                 self.known_tokens(tab),
             ),

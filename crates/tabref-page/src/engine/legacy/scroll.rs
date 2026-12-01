@@ -88,11 +88,17 @@ impl LegacyEngine<'_> {
             ScrollTo::End { dx, dy } => ((*dx, *dy), Some(None)),
             ScrollTo::Into(_) => unreachable!(),
         };
+        let loop_deadline = deadline.capped(MAX_TIME);
+        let found = match step_loop.flatten() {
+            Some(text) => visible_text(self.connection, &page, site, text, loop_deadline)
+                .map_err(|error| refusal(if by_id { id_error(error) } else { error }))?,
+            None => false,
+        };
         let result = match step_loop {
             None => settle_step(self.connection, &page, site, (delta, false), deadline)
                 .map(|(result, moved)| (result, moved, None)),
             Some(until) => self
-                .scroll_loop(&page, site, (delta, until), deadline.capped(MAX_TIME))
+                .scroll_loop(&page, site, (delta, until, found), loop_deadline)
                 .map(|(result, moved, head)| (result, moved, Some(head))),
         };
         let (result, moved, head) = match result {
@@ -128,19 +134,13 @@ impl LegacyEngine<'_> {
         &mut self,
         page: &PageSession,
         site: ScrollSite<'_>,
-        (delta, until): ((f64, f64), Option<&str>),
+        (delta, until, found): ((f64, f64), Option<&str>, bool),
         deadline: Deadline,
     ) -> Result<(ScrollOutcome, f64, LegacyScrollHead), AppError> {
-        let probe = |engine: &mut Self| match until.map_or(Ok(false), |text| {
-            site.contains_visible_text(engine.connection, page, text, deadline)
-        }) {
-            Err(error) if deadline.is_expired() && is_timeout(&error) => Ok(false),
-            result => result,
-        };
         let mut total = ScrollOutcome::default();
         let mut moved = 0.0;
         let mut head = LegacyScrollHead {
-            found: probe(self)?,
+            found,
             ..LegacyScrollHead::default()
         };
         while !head.found {
@@ -174,8 +174,10 @@ impl LegacyEngine<'_> {
                 moved: total.moved || next.moved,
                 ..next
             };
-            if !deadline.is_expired() {
-                match probe(self) {
+            if let Some(text) = until
+                && !deadline.is_expired()
+            {
+                match visible_text(self.connection, page, site, text, deadline) {
                     Ok(found) => head.found = found,
                     Err(error) => return Err(scroll_error(error, true)),
                 }
@@ -239,6 +241,19 @@ impl LegacyEngine<'_> {
                 Err(result)
             }
         }
+    }
+}
+
+fn visible_text(
+    connection: &mut crate::CdpConnection,
+    page: &PageSession,
+    site: ScrollSite<'_>,
+    text: &str,
+    deadline: Deadline,
+) -> Result<bool, AppError> {
+    match site.contains_visible_text(connection, page, text, deadline) {
+        Err(error) if deadline.is_expired() && is_timeout(&error) => Ok(false),
+        result => result,
     }
 }
 
