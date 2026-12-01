@@ -44,13 +44,22 @@ class GoNoGoTest(unittest.TestCase):
         baseline = gonogo.Arm({}, 10)
         timings = {"a_changed": {"ratio": 5}, "a_unchanged": {"ratio": 1}}
         result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings)
-        self.assertEqual(result["verdict"], {"a_changed": "pass", "b": "pass", "b_look_after_every_action": "pass",
-                                             "c1": "pass", "c2": "not measured", "engine": "pass"})
+        self.assertEqual(result["verdict"], {"a_changed": "pass", "a_changed_after_open": "not measured", "b": "pass",
+                                             "b_look_after_every_action": "pass", "c1": "pass", "c2": "not measured",
+                                             "engine": "pass"})
+        opened = {"a_changed": {"ratio": 4.99}, "a_unchanged": {"ratio": 1}}
+        result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings, open_timings=opened)
+        self.assertEqual((result["verdict"]["a_changed"], result["verdict"]["a_changed_after_open"]), ("pass", "fail"))
+        self.assertEqual(result["after_open"], opened)
+        opened["a_changed"]["ratio"] = 5
+        result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings, open_timings=opened)
+        self.assertEqual(result["verdict"]["a_changed_after_open"], "pass")
         timings["a_changed"]["ratio"] = 4.99
         mirror.tokens = 10.25
         result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings)
-        self.assertEqual(result["verdict"], {"a_changed": "fail", "b": "fail", "b_look_after_every_action": "fail",
-                                             "c1": "pass", "c2": "not measured", "engine": "pass"})
+        self.assertEqual(result["verdict"], {"a_changed": "fail", "a_changed_after_open": "not measured", "b": "fail",
+                                             "b_look_after_every_action": "fail", "c1": "pass", "c2": "not measured",
+                                             "engine": "pass"})
         mirror.designed_tokens = 7
         result = gonogo.row("desk", legacy, mirror, baseline, None, False, timings)
         self.assertEqual((result["verdict"]["b"], result["verdict"]["b_look_after_every_action"]), ("pass", "fail"))
@@ -83,6 +92,10 @@ class GoNoGoTest(unittest.TestCase):
             timings, misses = gonogo.measure_views("bin", "legacy", "mirror")
         self.assertEqual(len(timings["a_changed"]["legacy"]["samples_ms"]), gonogo.SAMPLES)
         self.assertEqual([miss["step"] for miss in misses], ["a_changed sample 2"])
+        mutations.update(legacy=0, mirror=0)
+        with patch.object(gonogo, "command", side_effect=command):
+            _, opened = gonogo.measure_views("bin", "legacy", "mirror", "after_open")
+        self.assertEqual([miss["step"] for miss in opened], ["after_open a_changed sample 2"])
         arm = gonogo.Arm({"initial snap": "Same"}, 10)
         row = gonogo.row("desk", arm, arm, arm, None, False, timings, misses)
         self.assertEqual(row["verdict"]["c1"], "fail")
@@ -239,8 +252,8 @@ class GoNoGoTest(unittest.TestCase):
         for key in ("tokens", "as_designed_skipped_views", "as_designed_mirror_run"):
             del old[key]
         with tempfile.TemporaryDirectory() as directory:
-            for row, cells in ((rows[0], "| 10.00 / 9.00 / 5.00 (mirror inferred) | 10.00 / 12.00 / 11.00 (fail) | 0 | not measured | pass |"),
-                               (old, "| — | 10.00 / 12.00 / 11.00 (fail) | 0 | not measured | — (old run) |")):
+            for row, cells in ((rows[0], "| — | — | 10.00 / 9.00 / 5.00 (mirror inferred) | 10.00 / 12.00 / 11.00 (fail) | 0 | not measured / after open not measured | pass |"),
+                               (old, "| — | — | — | 10.00 / 12.00 / 11.00 (fail) | 0 | not measured | — (old run) |")):
                 result_path = Path(directory) / "result.json"
                 result_path.write_text(json.dumps({"rows": [row], "spawn_floor_ms": None}), encoding="utf-8")
                 report = subprocess.check_output(
@@ -466,6 +479,25 @@ class GoNoGoTest(unittest.TestCase):
             expect = {"P": "Page 2", "+": "Saved."}.get(reply[0], "0 shipments")
             self.assertFalse(gonogo.needs_look(do, reply, expect, (), 0), reply)
 
+    def test_a_run_without_its_script_stops_at_the_initial_look(self):
+        calls = []
+
+        def command(_binary, args, env=None, check=True):
+            calls.append(verb_args(args)[0])
+            return "ok", "", 1, 0
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(gonogo.HTTP, "open"),
+            patch.object(gonogo, "browser", return_value=nullcontext({})),
+            patch.object(gonogo, "daemon_status", return_value=("mirror", 9)),
+            patch.object(gonogo, "command", side_effect=command),
+            gonogo.run_arm("bin", Path(directory), "http://o", "desk", "mirror-open", "mirror", script=False)
+            as (arm, _),
+        ):
+            self.assertEqual(list(arm.views), ["open", "initial snap"])
+        self.assertEqual(calls, ["open", "do", "see"])
+
     def test_an_as_designed_run_skips_only_the_looks_it_does_not_need(self):
         steps = (
             gonogo.action('click "Carried"', "Carried"),
@@ -511,6 +543,11 @@ class GoNoGoTest(unittest.TestCase):
         self.assertEqual((result["verdict"]["engine"], result["engine_check"]), ("fail", ["t"]))
         self.assertEqual(result["arms"]["mirror_timed"], {"engine": "mirror", "format": "0.3"})
         self.assertEqual(gonogo.row("cms", mirror, mirror, mirror, None, False)["verdict"]["engine"], "pass")
+        opened = (gonogo.Arm({}, 1, "legacy"), gonogo.Arm({}, 1, "mirror", engine_problems=["o"]))
+        result = gonogo.row("cms", mirror, mirror, mirror, None, False, open_arms=opened)
+        self.assertEqual((result["verdict"]["engine"], result["engine_check"]), ("fail", ["o"]))
+        self.assertEqual((result["arms"]["legacy_open"]["engine"], result["arms"]["mirror_open"]["engine"]),
+                         ("legacy", "mirror"))
 
 
 if __name__ == "__main__":

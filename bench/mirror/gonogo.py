@@ -482,10 +482,11 @@ def check_daemon(binary, env, requested, name, arm, *, baseline=False):
 
 @contextlib.contextmanager
 def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=False, count_nodes=False,
-            verify=None, as_designed=False):
+            verify=None, as_designed=False, script=True):
     """Runs the page's script on one arm. Every step is followed by a look, except in an `as_designed` run, which
-    skips the looks the format makes unnecessary (see needs_look)."""
+    skips the looks the format makes unnecessary (see needs_look). Without `script` it stops at the initial look."""
     route, steps = PAGES[page]
+    steps = steps if script else ()
     temp = root / f"{page.replace('/', '-')}-{name}"
     record = temp / "record" if records is not None else None
     tokens = settle_tokens = designed_tokens = 0
@@ -585,7 +586,7 @@ def runtime_directory(root):
     runtime.mkdir(mode=0o700)
 
 
-def measure_views(binary, legacy_env, mirror_env):
+def measure_views(binary, legacy_env, mirror_env, point="after_script"):
     timings = {}
     arms = (("legacy", legacy_env), ("mirror", mirror_env))
     changed_views = {name: {} for name, _ in arms}
@@ -600,6 +601,7 @@ def measure_views(binary, legacy_env, mirror_env):
                     samples[name].append(elapsed)
                     if mode == "a_changed":
                         label = f"a_changed sample {index - WARMUPS + 1}"
+                        label = label if point == "after_script" else f"{point} {label}"
                         changed_views[name][label] = normalize(out)
         stats = {name: sample_stats(values) for name, values in samples.items()}
         stats["ratio"] = stats["legacy"]["median_ms"] / stats["mirror"]["median_ms"]
@@ -623,10 +625,16 @@ def nodes_line(nodes):
     return f"{nodes['nodes']} nodes, {nodes['elements']} elements, {nodes['frames']} same-origin frames"
 
 
-def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_misses=(), timed=None):
+def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_misses=(), timed=None,
+        open_arms=(), open_timings=None):
+    """`timings` are taken after the script, `open_timings` on the page as opened (open_arms: legacy, mirror)."""
     diagnostic = page == "ticker"
     misses = view_misses(legacy.views, mirror.views)
     misses.extend(timed_misses)
+    open_timings = open_timings or {}
+    open_changed = open_timings.get("a_changed")
+    open_ratio = open_changed["ratio"] if open_changed else None
+    checked_arms = (legacy, mirror, timed, *open_arms)
     timings = timings or {}
     changed = timings.get("a_changed")
     ratio = changed["ratio"] if changed else None
@@ -649,11 +657,13 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_mis
             "legacy": arm_report(legacy),
             "legacy_repeat" if smoke else "mirror": arm_report(mirror),
             **({"mirror_timed": arm_report(timed)} if timed else {}),
+            **({"legacy_open": arm_report(open_arms[0]), "mirror_open": arm_report(open_arms[1])} if open_arms else {}),
             **({"v0.2.1": arm_report(baseline)} if baseline else {}),
         },
         "nodes": legacy.nodes,
-        "engine_check": [problem for arm in (legacy, mirror, timed) if arm for problem in arm.engine_problems],
+        "engine_check": [problem for arm in checked_arms if arm for problem in arm.engine_problems],
         "a_changed": changed, "a_unchanged": timings.get("a_unchanged"),
+        "after_open": {"a_changed": open_changed, "a_unchanged": open_timings.get("a_unchanged")},
         "tokens": {
             "as_designed": {name: arm.tokens_as_designed for name, arm in designed_arms.items()},
             "look_after_every_action": {name: arm.tokens for name, arm in token_arms.items()},
@@ -668,11 +678,12 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_mis
         "misses": misses, "verify": verifier,
         "verdict": {
             "a_changed": "not measured" if ratio is None else ("pass" if ratio >= 5 else "fail"),
+            "a_changed_after_open": "not measured" if open_ratio is None else ("pass" if open_ratio >= 5 else "fail"),
             "b": tokens_verdict(designed_arms, lambda arm: arm.tokens_as_designed),
             "b_look_after_every_action": tokens_verdict(token_arms, lambda arm: arm.tokens),
             "c1": "fail" if misses else "pass",
             "c2": c2,
-            "engine": "fail" if any(arm.engine_problems for arm in (legacy, mirror, timed) if arm) else "pass",
+            "engine": "fail" if any(arm.engine_problems for arm in checked_arms if arm) else "pass",
         },
     }
 
@@ -717,6 +728,26 @@ def main():
         origin = run_stack.enter_context(web_server())
         for page in pages:
             measure = not args.smoke and page != "ticker"
+            open_arms, open_timings, open_misses = (), None, []
+            if measure:
+                # `see` after a change on the page as opened (the scripted end state can be much smaller), timed
+                # before the scripted arms so that only two browsers run while timing.
+                with contextlib.ExitStack() as open_stack:
+                    open_arms = tuple(open_stack.enter_context(run_arm(
+                        binary, root, origin, page, name, engine, script=False, verify=verify,
+                    )) for name, engine, verify in (("legacy-open", "legacy", True),
+                                                    ("mirror-open", args.mirror_engine, False)))
+                    (legacy_open, legacy_open_env), (mirror_open, mirror_open_env) = open_arms
+                    open_timings, open_misses = measure_views(binary, legacy_open_env, mirror_open_env, "after_open")
+                    legacy_open.engine_problems += [] if legacy_open.engine_problems else engine_problems(
+                        f"{page} legacy-open (timed)", "legacy", Path(legacy_open_env["TABREF_MIRROR_VERIFY"]),
+                    )
+                    check_daemon(binary, legacy_open_env, "legacy", f"{page} legacy-open", legacy_open)
+                    check_daemon(binary, mirror_open_env, args.mirror_engine, f"{page} mirror-open", mirror_open)
+                open_arms = (legacy_open, mirror_open)
+                median = open_timings["a_changed"]["legacy"]["median_ms"]
+                print(f"{page}: after open, legacy changed snap median {median:.3f} ms; "
+                      f"5x requires <= {median / 5:.3f} ms", flush=True)
             with contextlib.ExitStack() as stack:
                 def arm(name, engine, **kwargs):
                     return stack.enter_context(run_arm(
@@ -725,8 +756,9 @@ def main():
 
                 legacy, legacy_env = arm("legacy", "legacy", count_nodes=True)
                 legacy.nodes["after_script"] = page_nodes(binary, legacy_env, legacy.format)
-                print(f"{page}: page size (legacy arm) after open {nodes_line(legacy.nodes['after_open'])}; "
-                      f"after the script (the timed page) {nodes_line(legacy.nodes['after_script'])}", flush=True)
+                print(f"{page}: page size at the timing points (legacy arm): after open "
+                      f"{nodes_line(legacy.nodes['after_open'])}; after the script "
+                      f"{nodes_line(legacy.nodes['after_script'])}", flush=True)
                 if args.smoke:
                     repeat, _ = arm("legacy-repeat", "legacy")
                     result = row(page, legacy, repeat, None, None, True)
@@ -748,6 +780,7 @@ def main():
                             as_designed=True,
                         ))
                         timed.engine_problems += timed_arm_problems(f"{page} mirror-timed", timed, mirror)
+                        open_arms[1].engine_problems += timed_arm_problems(f"{page} mirror-open", open_arms[1], mirror)
                         timings, timed_misses = measure_views(binary, legacy_env, timed_env)
                         if not legacy.engine_problems:
                             legacy.engine_problems += engine_problems(
@@ -759,11 +792,12 @@ def main():
                         median = timings["a_changed"]["legacy"]["median_ms"]
                         target = median / 5
                         note = "below" if target < floor else "at or above"
-                        print(f"{page}: legacy changed snap median {median:.3f} ms; "
+                        print(f"{page}: after the script, legacy changed snap median {median:.3f} ms; "
                               f"5x requires <= {target:.3f} ms ({note} spawn floor)", flush=True)
                     with run_arm(baseline, root, origin, page, "v0.2.1", "legacy", baseline=True) as (old, _):
                         pass
-                    result = row(page, legacy, mirror, old, verifier, False, timings, timed_misses, timed)
+                    result = row(page, legacy, mirror, old, verifier, False, timings, [*open_misses, *timed_misses],
+                                 timed, open_arms, open_timings)
             rows.append(result)
             print(f"{page}: arms {arms_line(result)}", flush=True)
             readings = result["tokens"]

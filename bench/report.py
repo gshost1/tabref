@@ -385,8 +385,8 @@ def mirror(path):
     )
     lines = ["## Mirror go/no-go", "", provenance, f"Process spawn floor: {fmt(data['spawn_floor_ms'], 3)} ms", ""]
     header = [
-        "| Page | a_changed legacy / mirror ms | Ratio | a_unchanged legacy / mirror ms | Ratio | Tokens as designed v0.2.1 / legacy / mirror | Tokens look after every action v0.2.1 / legacy / mirror (diagnostic) | Misses | a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra (of missed) | Verify shadow gaps | Verify unchecked | Nodes after open / timed page | Engine check |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|---:|---:|---|",
+        "| Page | a_changed legacy / mirror ms | Ratio | a_unchanged legacy / mirror ms | Ratio | After open: a_changed legacy / mirror ms | Ratio | Tokens as designed v0.2.1 / legacy / mirror | Tokens look after every action v0.2.1 / legacy / mirror (diagnostic) | Misses | a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra (of missed) | Verify shadow gaps | Verify unchecked | Nodes after open / timed page | Engine check |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for diagnostic in (False, True):
         rows = [row for row in data["rows"] if row["diagnostic"] == diagnostic]
@@ -412,6 +412,9 @@ def mirror(path):
                 "look_after_every_action": {"v0.2.1": row.get("tokens_v0_2_1"), "legacy": row.get("tokens_legacy"),
                                             "mirror": row.get("tokens_mirror")},
             }
+            opened = (row.get("after_open") or {}).get("a_changed")
+            cells += ["—", "—"] if opened is None else [
+                " / ".join(fmt(opened[name]["median_ms"], 3) for name in ("legacy", "mirror")), fmt(opened["ratio"], 3)]
             old_run = "tokens" not in row
             for reading in ("as_designed", "look_after_every_action"):
                 values = readings.get(reading)
@@ -426,7 +429,10 @@ def mirror(path):
                     cell += " (mirror inferred)"
                 cells.append(cell)
             cells.append(str(len(row["misses"])))
-            cells.append(row["verdict"].get("a_changed", "not measured"))
+            a_verdict = row["verdict"].get("a_changed", "not measured")
+            if "a_changed_after_open" in row["verdict"]:
+                a_verdict += f" / after open {row['verdict']['a_changed_after_open']}"
+            cells.append(a_verdict)
             cells += ["— (old run)" if old_run else row["verdict"]["b"], row["verdict"]["c1"]]
             c2 = row["verdict"]["c2"]
             verify = row.get("verify")
