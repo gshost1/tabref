@@ -351,6 +351,7 @@
     checkControls();
     clearTimeout(timer);
     timer = undefined;
+    if (queue.length || overflow || fresh.size) visibilityRemaining = null;
     if (send(sweep ? sweepFacts() : [])) last = performance.now();
     fresh.clear();
     if (late.size || controls.size) timer = setTimeout(drain, interval);

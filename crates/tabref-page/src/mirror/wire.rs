@@ -17,7 +17,6 @@ pub enum MirrorEventKind {
     Batch(Batch),
     Resync(Resync),
     ShadowCoverage(Resync),
-    SeedCoverage,
     FrameGone,
 }
 

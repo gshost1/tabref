@@ -14,6 +14,7 @@ use super::{
     MirrorModelStore,
     ax::AxCache,
     live::{Frame, Tab, count, graft, read_facts},
+    processing::MAX_SEED_ATTEMPTS,
     project::{Input, Projection, RefEntry, empty_block},
     replay::{FrameDom, Impact},
 };
@@ -235,10 +236,10 @@ impl Tab {
             &mut fragments,
             &mut model.frames.stats.shown,
         );
-        model.frames.stats.unread = fragments.len();
+        model.frames.stats.unread = unread_frames(tab, fragments.len(), &self.seed_failures);
         self.project_rows(&mut model);
         let coverage = Coverage {
-            unread_frames: count(fragments.len()),
+            unread_frames: count(model.frames.stats.unread),
             unchecked_elements: self.frames.values().fold(
                 uncovered.saturating_add(count(cuts.len())),
                 |gaps, frame| {
@@ -261,6 +262,19 @@ impl Tab {
 
 type FrameRefs = HashMap<String, Vec<RefEntry>>;
 
+fn unread_frames(
+    tab: &TabId,
+    unmounted: usize,
+    failures: &HashMap<String, (FrameWorld, u8)>,
+) -> usize {
+    unmounted.saturating_add(
+        failures
+            .iter()
+            .filter(|(frame, (_, attempts))| *frame != tab && *attempts == MAX_SEED_ATTEMPTS)
+            .count(),
+    )
+}
+
 fn holds_frame_input(items: &[Item]) -> bool {
     items.iter().any(|item| match item {
         Item::Control(control) => FORM_ROLES.contains(&control.role.as_str()),
@@ -280,5 +294,37 @@ fn graft_refs(
         if let Some(child) = mounts.get(&(frame.to_owned(), dom)) {
             graft_refs(child, mounts, refs, out);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropped_subframes_stay_unread_until_the_failure_is_cleared() {
+        let tab = "top".to_owned();
+        let entry = |frame: &str, attempts| {
+            (
+                frame.to_owned(),
+                (
+                    FrameWorld {
+                        frame_id: frame.to_owned(),
+                        session_id: "session".into(),
+                        context_id: 1,
+                    },
+                    attempts,
+                ),
+            )
+        };
+        let mut failures = HashMap::from([
+            entry("top", MAX_SEED_ATTEMPTS),
+            entry("dropped", MAX_SEED_ATTEMPTS),
+            entry("retrying", MAX_SEED_ATTEMPTS - 1),
+        ]);
+        assert_eq!(unread_frames(&tab, 0, &failures), 1);
+        assert_eq!(unread_frames(&tab, 2, &failures), 3);
+        failures.remove("dropped");
+        assert_eq!(unread_frames(&tab, 0, &failures), 0);
     }
 }

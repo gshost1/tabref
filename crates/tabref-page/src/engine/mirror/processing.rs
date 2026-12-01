@@ -9,7 +9,7 @@ use crate::mirror::{
     missing_context,
 };
 
-const MAX_SEED_ATTEMPTS: u8 = 3;
+pub(super) const MAX_SEED_ATTEMPTS: u8 = 3;
 
 use super::{
     MirrorEngine, MirrorModelStore,
@@ -171,12 +171,8 @@ impl Tab {
                 if key == page.target_id {
                     self.roots = None;
                 }
-                self.events.push_back(MirrorEvent {
-                    session_id: world.session_id.clone(),
-                    frame_id: key.clone(),
-                    kind: MirrorEventKind::SeedCoverage,
-                });
                 self.seed_failures.insert(key, (world, attempts));
+                self.mark_dirty(0);
             }
         }
         Ok(())
@@ -254,7 +250,6 @@ impl Tab {
                     self.mark_dirty(0);
                 }
             }
-            MirrorEventKind::SeedCoverage => self.mark_dirty(1),
             _ => {}
         }
         self.events.pop_front();

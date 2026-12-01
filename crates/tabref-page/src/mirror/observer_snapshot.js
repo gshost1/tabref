@@ -79,6 +79,23 @@
   let trackFacts = false;
   let visibilityCursor = 0;
   let uncheckedVisibility = 0;
+  let visibilityRemaining = null;
+  let visibilityStyle = '';
+
+  function visibilityStyleState() {
+    const sheets = [];
+    for (const id of roots) {
+      const root = node(id);
+      if (!root || (root !== document && !root.host.isConnected)) continue;
+      const owned = root.styleSheets ?? Array.from(root.querySelectorAll('style,link'), el => el.sheet).filter(Boolean);
+      for (const sheet of [...owned, ...root.adoptedStyleSheets]) {
+        let rules;
+        try { rules = Array.from(sheet.cssRules, rule => rule.cssText); } catch (_) {}
+        sheets.push([sheet.disabled, sheet.media.mediaText, rules]);
+      }
+    }
+    return JSON.stringify([environment().layout, location.href, sheets]);
+  }
 
   function visibilityFacts(element) {
     const style = getComputedStyle(element);
@@ -89,6 +106,11 @@
     const changed = [];
     uncheckedVisibility = 0;
     if (!trackFacts) return changed;
+    const style = visibilityStyleState();
+    if (style !== visibilityStyle) {
+      visibilityRemaining = null;
+      visibilityStyle = style;
+    }
     const lists = [];
     let total = 0;
     for (const id of roots) {
@@ -119,7 +141,8 @@
     check(start, Math.min(total, start + checked));
     check(0, Math.max(0, start + checked - total));
     visibilityCursor = start + checked;
-    uncheckedVisibility = total - checked;
+    visibilityRemaining = Math.max(0, (visibilityRemaining ?? total) - checked);
+    uncheckedVisibility = visibilityRemaining;
     return changed;
   }
 

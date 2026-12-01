@@ -137,9 +137,9 @@ impl MirrorEngine {
                 Ok::<_, AppError>(pending.drain(..).collect::<Vec<_>>())
             })
             .ok_or_else(|| AppError::stale_ref(tab))??;
-        if state.visibility_unchecked != 0 {
-            state.mark_dirty(state.visibility_unchecked);
-        }
+        state
+            .history
+            .set_unchecked_visibility(state.visibility_unchecked);
         let result = self.process(tab, events, deadline);
         self.collect_observations(tab);
         result

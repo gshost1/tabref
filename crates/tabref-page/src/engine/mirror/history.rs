@@ -11,6 +11,7 @@ pub struct ModelHistory {
     versions: VecDeque<Version>,
     recent: VecDeque<(u64, HashSet<NodeId>)>,
     current: Option<PageModel>,
+    unchecked_visibility: u32,
 }
 
 struct Version {
@@ -19,6 +20,7 @@ struct Version {
     checkpoint: Option<PageModel>,
     delta: Option<ChangeSet>,
     coverage: Coverage,
+    unchecked_visibility: u32,
 }
 
 impl ModelHistory {
@@ -28,11 +30,16 @@ impl ModelHistory {
             versions: VecDeque::new(),
             recent: VecDeque::new(),
             current: None,
+            unchecked_visibility: 0,
         }
     }
 
     pub fn current(&self) -> Option<&PageModel> {
         self.current.as_ref()
+    }
+
+    pub(super) fn set_unchecked_visibility(&mut self, unchecked: u32) {
+        self.unchecked_visibility = unchecked;
     }
 
     pub fn publish(
@@ -81,7 +88,12 @@ impl ModelHistory {
             records,
         };
         self.push(document, model, step.coverage.clone(), Some(&step));
-        Some(step)
+        let mut published = step;
+        published.coverage.unchecked_elements = published
+            .coverage
+            .unchecked_elements
+            .saturating_add(self.unchecked_visibility);
+        Some(published)
     }
 
     pub fn changes_since(&self, from: u64) -> Since {
@@ -104,8 +116,15 @@ impl ModelHistory {
                 .and_then(|start| diff(&start, current, self.config.record_cap))
         };
         let mut coverage = last.coverage.clone();
+        coverage.unchecked_elements = coverage
+            .unchecked_elements
+            .saturating_add(self.unchecked_visibility);
         for version in self.versions.iter().skip(index + 1) {
-            merge_coverage(&mut coverage, &version.coverage);
+            let mut historic = version.coverage.clone();
+            historic.unchecked_elements = historic
+                .unchecked_elements
+                .saturating_add(version.unchecked_visibility);
+            merge_coverage(&mut coverage, &historic);
         }
         Since::Changes(ChangeSet {
             from,
@@ -144,6 +163,7 @@ impl ModelHistory {
             checkpoint: checkpoint.then(|| model.clone()),
             delta: if checkpoint { None } else { step.cloned() },
             coverage,
+            unchecked_visibility: self.unchecked_visibility,
         });
         self.current = Some(model);
         while self.versions.len() > self.config.history_versions.saturating_add(1) {

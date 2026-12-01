@@ -105,3 +105,49 @@ fn css_change_outside_rotation_reports_unchecked_coverage() {
     assert_eq!(line["shadow_gaps"], 0);
     engine.shutdown(limit());
 }
+
+#[test]
+fn quiet_visibility_rotation_converges_without_new_versions() {
+    use tabref_core::contract::Since;
+    if !live() {
+        return;
+    }
+    let html = format!("<style></style>{}", "<div></div>".repeat(19_996));
+    let port = serve(&[("/", &html)]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    let mut engine = MirrorEngine::new(
+        connect_to(&chrome),
+        EngineConfig {
+            node_budget_per_frame: 20_010,
+            ..EngineConfig::default()
+        },
+    );
+    let tab = &page.target_id;
+    let limit = || tabref_core::Deadline::after(60_000).unwrap();
+    let version = engine.look(tab, None, None, limit()).unwrap().model.version;
+    let mut counts = Vec::new();
+    for _ in 0..4 {
+        let look = engine.look(tab, None, Some(version), limit()).unwrap();
+        assert_eq!(look.model.version, version);
+        let Some(Since::Changes(changes)) = look.since else {
+            panic!("expected changes");
+        };
+        counts.push(changes.coverage.unchecked_elements);
+    }
+    assert_eq!(counts, [14_000, 8_000, 2_000, 0]);
+    eval(
+        &mut command,
+        &page.session_id,
+        "document.styleSheets[0].insertRule('div {color:red}')",
+    );
+    let look = engine.look(tab, None, Some(version), limit()).unwrap();
+    assert_eq!(look.model.version, version);
+    let Some(Since::Changes(changes)) = look.since else {
+        panic!("expected changes");
+    };
+    assert_eq!(changes.coverage.unchecked_elements, 14_000);
+    eprintln!("quiet 20k rotation: {counts:?}, version bumps: 0; CSSOM reset: 14000");
+    engine.shutdown(limit());
+}

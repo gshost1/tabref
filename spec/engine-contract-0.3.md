@@ -367,7 +367,7 @@ outside your area: ask the orchestrator; do not make it.
    and compares it with its model and with `apply`, appending one JSON line per step to `<file>`
    (`{tab, version, missed: [...], extra: [...], shadow_gaps: n, unchecked: n}`); the harness sums
    `missed` and reports `shadow_gaps` and `unchecked` (elements a bounded visibility pass skipped this
-   settle; also in `ChangeSet.coverage.unchecked_blocks`) separately, never as passes. `missed` lists every difference between the mirror model and the
+   settle; also in `ChangeSet.coverage.unchecked_elements`) separately, never as passes. `missed` lists every difference between the mirror model and the
    fresh legacy outline in either direction (structure, text, states, href; a stale leftover is a
    missed removal); `extra` is only the stale-leftover part of `missed`, never added to it. A line is
    written after every settle that ends a `look`, `act` or `wait` on a mirror tab, and flushed before
