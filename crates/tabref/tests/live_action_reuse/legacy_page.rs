@@ -298,11 +298,35 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
         assert!(hidden.stdout.is_empty());
         let short = field.rsplit_once(':').unwrap().1;
         assert_eq!(
-            String::from_utf8(hidden.stderr).unwrap(),
+            String::from_utf8_lossy(&hidden.stderr)
+                .lines()
+                .last()
+                .unwrap(),
             format!(
-                "error ACTION_FAILED (element_hidden): {short} textfield \"Field\" is hidden (not rendered); open the section, tab or menu that holds it first\n"
+                "error ACTION_FAILED (element_hidden): {short} textfield \"Field\" is hidden (not rendered); open the section, tab or menu that holds it first"
             )
         );
+        if name == "direct" {
+            control.push((
+                hidden.stdout,
+                hidden.stderr,
+                hidden.status,
+                Vec::new(),
+                Vec::new(),
+            ));
+        } else if direct.is_some() {
+            assert_eq!(
+                (
+                    hidden.stdout,
+                    hidden.stderr,
+                    hidden.status,
+                    Vec::new(),
+                    Vec::new()
+                ),
+                control[workloads.len()],
+                "hidden screenshot"
+            );
+        }
         js("delete document.querySelector('input').checkVisibility; true");
         js(HIDE_THEN_REMOVE);
         let (gone, trace) = measure(binary, store.base_dir(), &proxy, (workloads[3].0, ""), warm);
@@ -318,7 +342,7 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
         if name == "direct" {
             control.push(sample);
         } else if direct.is_some() {
-            assert_eq!(sample, control[workloads.len()], "hidden then detached");
+            assert_eq!(sample, control[workloads.len() + 1], "hidden then detached");
         }
         js(RESTORE_UPLOAD);
         if warm != 0 {
