@@ -20,6 +20,9 @@ fn v03_line_ranges_are_usage_errors() {
 
 #[path = "live_v03_commands/assertions.rs"]
 mod assertions;
+#[cfg(target_os = "linux")]
+#[path = "live_v03_commands/callers.rs"]
+mod callers;
 mod common;
 #[path = "live_v03_commands/queries.rs"]
 mod queries;
