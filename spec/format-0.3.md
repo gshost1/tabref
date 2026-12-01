@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 17 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 19 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -371,7 +371,7 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 | `locate_nth_out_of_range` | `error locate_nth_out_of_range: "Edit" nth 5 asks past the 3 matches` |
 | `target_kind` | `error target_kind: click takes a control, not a block` (`<verb> takes a control, not <a block / the page / a selector>`); when the refusal names what the verb expects: `error target_kind: select takes a select, not a button` (`<verb> takes <expected>, not <target kind>`: select on a non-select, check on a non-checkbox, upload on a non-file input). A refusal while resolving `{see} T` names the verb `see`. |
 | `locate_scope_not_found` | `error locate_scope_not_found: no text "Order 4411" to look near` |
-| `stale_ref` | `error stale_ref: e12 is gone (was [e12 button Save])` + `hint: fresh: [e40 button Save]` when one control has the same stable key, else the delta or view |
+| `stale_ref` | `error stale_ref: e12 is gone (was [e12 button Save])` (the `(was …)` token is the identity last printed for that ref: role and name, no states or value) + `hint: fresh: [e40 button Save]` when one control has the same stable key, else the delta or view |
 | `ref_other_tab` | `error ref_other_tab: e12 belongs to tab 2, not the current tab` + `hint: {tool} tabs 2` (deskref: app) |
 | `ref_malformed` (surface) | `error ref_malformed: "e1x" is not a ref; refs look like e12` |
 | `element_disabled` | `error element_disabled: [e5 button Save (disabled)] is disabled` |
@@ -483,7 +483,10 @@ the scrollable block labelled exactly `Rows` first, else the control.
 page "gleam | Word Book" http://127.0.0.1:PORT/definitions
 ```
 
-`page "<title>" <url>`; secret query values redacted [C§8], fragment dropped. An empty title prints `page (untitled)`.
+`page "<title>" <url>`; secret query values redacted [C§8], fragment dropped. A title that is empty, or equals the
+page URL (raw or percent-decoded: browsers show the URL when a page has none), is untitled and prints
+`(untitled)` unquoted wherever a title prints: `page (untitled) <url>`, `-> /path (untitled)`,
+`-> new tab 3 (untitled), now the current tab`, and in `tabref tabs` `[3] (untitled) <url> id=…`.
 
 ## B3. Links
 
@@ -558,7 +561,7 @@ beyond command names. In the 0.3 format three engine codes print as the core's t
 | Code | Line |
 |---|---|
 | `cdp_click_intercepted` | `error cdp_click_intercepted: another element covers [e5 button Save]: [e88 button Accept all]` + `hint: close it first: tabref do click e88` |
-| `cdp_node_gone` | an element that left the page between resolve and input: `error cdp_node_gone: [e5 button Save] left the page before input was sent` + the delta / a ref whose element the engine already saw removed (MirrorEngine; LegacyEngine says `stale_ref` here): the §A11 `stale_ref` line and rules with this code, `error cdp_node_gone: e12 is gone (was [e12 button Save])` |
+| `cdp_node_gone` | for a ref target (`e12`): the §A11 `stale_ref` line and rules with this code, `error cdp_node_gone: e12 is gone (was [e12 button Save])` (MirrorEngine uses this code for a ref whose element it saw removed; LegacyEngine mostly says `stale_ref`, which keeps its own code); for a locator target: `error cdp_node_gone: [e5 button Save] left the page before input was sent` + the delta |
 | `tab_busy` | `error tab_busy: another command is acting in this tab` + `hint: retry after it ends` |
 
 ## B9. Root views

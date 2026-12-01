@@ -26,6 +26,7 @@ mod waiting;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::time::Duration;
 use tabref_cdp::attach_to_target;
 use tabref_core::AppError;
 use tabref_core::contract::{
@@ -48,6 +49,7 @@ pub struct LegacyEngine<'a> {
     config: EngineConfig,
     version: u64,
     sessions: HashMap<TabId, PageSession>,
+    pending_popup_loads: HashSet<TabId>,
     adopted_sessions: HashMap<TabId, PageSession>,
     bound_refs: HashMap<TabId, BoundRefs>,
     tokens: HashMap<TabId, HashMap<NodeId, ElementToken>>,
@@ -72,6 +74,7 @@ impl<'a> LegacyEngine<'a> {
             config,
             version: 0,
             sessions: HashMap::new(),
+            pending_popup_loads: HashSet::new(),
             adopted_sessions: HashMap::new(),
             bound_refs: HashMap::new(),
             tokens: HashMap::new(),
@@ -140,16 +143,24 @@ impl<'a> LegacyEngine<'a> {
     }
 
     fn attach(&mut self, target: &str, deadline: Deadline) -> Result<PageSession, AppError> {
-        if let Some(page) = self.adopted_sessions.get(target) {
-            return Ok(page.clone());
+        let page = if let Some(page) = self.adopted_sessions.get(target).or_else(|| {
+            self.sessions
+                .get(target)
+                .filter(|page| !self.connection.is_session_detached(&page.session_id))
+        }) {
+            page.clone()
+        } else {
+            let page = attach_to_target(self.connection, target, deadline)?;
+            self.sessions.insert(target.to_owned(), page.clone());
+            page
+        };
+        if self.pending_popup_loads.remove(target) {
+            let _ = tabref_cdp::wait_for_load(
+                self.connection,
+                &page,
+                deadline.capped(Duration::from_secs(3)),
+            );
         }
-        if let Some(page) = self.sessions.get(target)
-            && !self.connection.is_session_detached(&page.session_id)
-        {
-            return Ok(page.clone());
-        }
-        let page = attach_to_target(self.connection, target, deadline)?;
-        self.sessions.insert(target.to_owned(), page.clone());
         Ok(page)
     }
 }
@@ -309,6 +320,7 @@ impl Engine for LegacyEngine<'_> {
 
     fn close(&mut self, tab: &TabId) -> Result<(), AppError> {
         tabref_cdp::close_target(self.connection, tab, default_deadline()?)?;
+        self.pending_popup_loads.remove(tab);
         self.tokens.remove(tab);
         self.identities.remove(tab);
         self.non_elements.remove(tab);

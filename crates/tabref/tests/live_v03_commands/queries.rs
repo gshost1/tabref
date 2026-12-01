@@ -1,4 +1,4 @@
-use super::{assert_delta_or_view, assert_retired_ref, harness, live, serve};
+use super::{assert_delta_or_view, harness, live, serve};
 
 #[test]
 fn engine_locator_refusals_render_a11_tokens_and_keep_all_candidates() {
@@ -346,7 +346,7 @@ fn ref_errors_show_the_current_view_and_press_keeps_its_key() {
         "{closed}"
     );
     let stale = run(&["see", &reference]).json();
-    assert_retired_ref(&stale);
+    super::assert_retired_ref(&stale);
     assert_eq!(
         stale["error"]["message"],
         format!("{reference} is gone (was [{reference} button Save])")

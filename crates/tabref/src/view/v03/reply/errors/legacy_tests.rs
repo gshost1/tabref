@@ -44,7 +44,7 @@ fn render(refusal: &Refusal, target_name: &str) -> (String, Value) {
     })
 }
 
-fn with_context<T>(
+pub(super) fn with_context<T>(
     target_name: &str,
     number: u32,
     render: impl FnOnce(&mut RefusalContext<'_>) -> T,

@@ -36,18 +36,23 @@ impl LegacyEngine<'_> {
     }
 
     pub(super) fn capture_target_events(&mut self, opener: &TabId) -> Option<TabId> {
-        let mut opened = None;
+        let mut opened = Vec::new();
         for event in self.connection.drain_events(is_target_event) {
+            if event.method == "Target.targetDestroyed"
+                && let Some(destroyed) = event.params["targetId"].as_str()
+            {
+                opened.retain(|tab| tab != destroyed);
+            }
             if let Some((owner, event)) = popup(&event) {
                 if &owner == opener
                     && let Event::TabOpened { tab, .. } = &event
                 {
-                    opened = Some(tab.clone());
+                    opened.push(tab.clone());
                 }
                 self.record_event(&owner, event);
             }
         }
-        opened
+        opened.pop()
     }
 
     pub(super) fn event_cursor(&self, tab: &TabId) -> EventCursor {
