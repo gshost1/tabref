@@ -10,6 +10,9 @@ use tabref_core::contract::NodeId;
 use tabref_core::{RefStore, create_private_dir};
 use tabref_page::Word;
 
+#[path = "cursor_age_tests.rs"]
+mod cursor_age_tests;
+
 #[test]
 fn explicit_caller_takes_precedence_over_the_controlling_terminal() {
     let queried = std::cell::Cell::new(false);
