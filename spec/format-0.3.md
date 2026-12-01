@@ -126,8 +126,9 @@ Examples:
 - Counts agree in number everywhere: `1 item`, `1 row`, `1 line`, `1 match`, `1 more change`, `2 items`.
 - Modal blocks (Part B: dialogs; desktop: sheets, alerts, menus) print before the body, because they take input
   first: `<kind> "<label>":` then their items indented two spaces.
-- A text item whose text equals the name of the control right before or right after it in the same block does not
-  print (the token already carries it): `Status [e8 select Status …]` prints `[e8 select Status …]`, and
+- A text item whose text equals the name of the control immediately before or after it, in print order and within
+  the same block, does not print (the token already carries it); the same text next to a control in another block
+  still prints: `Status [e8 select Status …]` prints `[e8 select Status …]`, and
   `[e35 radio Public reply] Public reply` prints `[e35 radio Public reply]`.
 - Short items share a line: consecutive controls and text items of at most 40 characters in one block print on one
   line up to 110 printed characters (indent and escapes included), controls separated by one space and a text item
