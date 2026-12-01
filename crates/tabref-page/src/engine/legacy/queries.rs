@@ -80,6 +80,14 @@ impl LegacyEngine<'_> {
     }
 
     pub(super) fn list_tabs(&mut self, deadline: Deadline) -> Result<Vec<TabInfo>, AppError> {
+        while let Some(tab) = self.pending_popup_loads.iter().next().cloned() {
+            if let Err(error) = self.attach(&tab, deadline) {
+                self.pending_popup_loads.remove(&tab);
+                if !tabref_cdp::is_target_gone(&error) && !tabref_cdp::is_protocol_error(&error) {
+                    return Err(error);
+                }
+            }
+        }
         Ok(list_page_targets(self.connection, deadline)?
             .into_iter()
             .enumerate()

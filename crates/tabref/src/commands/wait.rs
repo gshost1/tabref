@@ -3,14 +3,14 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tabref_cdp::{PageSession, is_timeout};
-use tabref_core::contract::{Engine, WaitFor, WaitOutcome};
+use tabref_core::contract::{Engine, Target, WaitFor, WaitOutcome};
 use tabref_core::{AppError, Deadline, DeliverySemantics, ErrorCode};
 use tabref_page::{ElementState, ElementToken, LocateIntent, wait_for_state, wait_for_text};
 
 use super::act_target::resolve_target;
 use super::download_lines::{download_json, download_line};
 use super::download_wait::wait_download;
-use super::legacy_engine_call::on_current_page;
+use super::legacy_engine_call::{BoundRef, on_current_page};
 use super::target_spec::TargetSpec;
 use super::wait_condition::Condition;
 use crate::output::outcome::Outcome;
@@ -87,7 +87,41 @@ pub(crate) fn wait_for(
             wait_idle(session, &page, condition, deadline)?;
             Ok((String::new(), Value::Null))
         }
-        Condition::Element { target, state, .. } => {
+        Condition::Element {
+            target,
+            label,
+            state,
+        } => {
+            if deadline == session.deadline()
+                && !state.absent()
+                && let Some(bound) = BoundRef::lookup(session, target, |_| true)?
+                && bound.target().token.target_id == bound.target().tab_id
+            {
+                let waited = bound.call(session, |engine, tab, id| {
+                    engine
+                        .wait(
+                            tab,
+                            WaitFor::Element {
+                                target: Target::Id(id),
+                                state: state.clone(),
+                            },
+                            deadline,
+                        )
+                        .map_err(|mut error| {
+                            if error.kind() == Some("wait_timeout")
+                                && let Some((prefix, suffix)) =
+                                    error.message.split_once(" ms for {ref} to be ")
+                            {
+                                error.message = format!("{prefix} ms for {label} to be {suffix}");
+                            }
+                            error
+                        })
+                })?;
+                let WaitOutcome::Element(waited) = waited else {
+                    return Err(AppError::internal("Legacy element wait returned no state"));
+                };
+                return Ok((String::new(), json!({ "now": waited.now })));
+            }
             let Some((page, token)) = element_target(session, target, state, deadline)? else {
                 return Ok((String::new(), json!({ "now": "gone" })));
             };

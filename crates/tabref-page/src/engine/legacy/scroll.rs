@@ -13,6 +13,7 @@ use super::super::shared::scroll::{is_scrollable, movement, scroll_loop, visible
 use super::LegacyEngine;
 use super::refusal_details::{BlockDetails, set_block_candidates};
 use super::resolve::ResolvedTarget;
+use crate::act::scroll::NOT_RENDERED;
 use crate::settle::scroll_settle::settle_step;
 use crate::{ElementToken, PageSession, ScrollSite, scroll_into_view};
 
@@ -50,6 +51,7 @@ impl LegacyEngine<'_> {
                         None,
                     ),
                 )),
+                Err(error) if error.kind() == Some(NOT_RENDERED) => Err(refusal(error)),
                 Err(error) => standalone_error(
                     id,
                     self.version,

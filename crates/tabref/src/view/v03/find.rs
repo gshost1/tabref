@@ -64,7 +64,7 @@ pub(crate) fn render_find(text: &str, hits: &[Hit], page_url: &str, refs: &mut R
     }
     numbers.finish();
     for control in printed {
-        refs.remember_control(control, refs.tab(), page_url, false);
+        refs.remember_control(control, refs.tab());
     }
     out
 }

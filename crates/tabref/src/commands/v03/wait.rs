@@ -122,12 +122,21 @@ pub(super) fn run(
         let outcome = match engine.wait(&tab, request, wait_deadline) {
             Ok(outcome) => Some(outcome),
             Err(error) if error.kind() == Some("wait_timeout") => None,
-            Err(error) if error.code == ErrorCode::StaleRef && target_id.is_some() => {
+            Err(error)
+                if target_id.is_some()
+                    && (error.code == ErrorCode::StaleRef
+                        || error.kind() == Some("cdp_node_gone")) =>
+            {
+                let (code, name) = if error.code == ErrorCode::StaleRef {
+                    (RefusalCode::StaleRef, "stale_ref")
+                } else {
+                    (RefusalCode::CdpNodeGone, "cdp_node_gone")
+                };
                 if let (Some(before), Ok(after)) =
                     (before, engine.look(&tab, None, since, deadline))
                 {
                     let refusal = Refusal {
-                        code: RefusalCode::StaleRef,
+                        code,
                         details: error.details.clone().unwrap_or_default(),
                         candidates: Vec::new(),
                         legacy: Some(error),
@@ -139,7 +148,7 @@ pub(super) fn run(
                 let reference = target_id
                     .and_then(|id| refs.number(&tab, id))
                     .map_or_else(|| "the target".to_owned(), |number| format!("e{number}"));
-                let display = super::see::stale_display(&reference, &refs);
+                let display = super::see::stale_display(name, &reference, &refs);
                 let reply = render_error(&display, &caller.notes, None, &mut refs);
                 let envelope = error_json(&command, &reply, &display, None, None);
                 return Err(carry_error(error, &display, &reply.text, &envelope));

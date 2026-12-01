@@ -96,6 +96,11 @@ pub(in crate::engine) fn scroll_loop(
                 Err(error) => return Err(scroll_error(error, true)),
             }
         }
+        if !stopped && !head.found && deadline.is_expired() {
+            head.capped = true;
+            head.end_confirmed = false;
+            break;
+        }
         if stopped {
             break;
         }

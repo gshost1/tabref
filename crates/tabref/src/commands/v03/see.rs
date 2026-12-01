@@ -12,7 +12,7 @@ use crate::output::outcome::Outcome;
 use crate::session::Session;
 use crate::view::row_window::RowWindow as LegacyWindow;
 use crate::view::v03::reply::{
-    Delta, ErrorInput, ErrorText, error_json, finish_view, render_error,
+    Delta, ErrorInput, ErrorText, error_json, finish_view, render_error, stale_message,
 };
 use crate::view::v03::{
     RefBook, RefError, RowWindow, ViewOptions, find_json, heading_root, named_section, render_main,
@@ -65,13 +65,19 @@ pub(super) fn view(
     };
     let (mut look, resolved) = with_engine(session, |engine| {
         let mut look = engine.look(&tab, None, since, deadline)?;
-        let resolved = label
-            .and_then(|label| named_section(&mut look.model, label))
-            .or_else(|| {
-                target
-                    .as_ref()
-                    .map(|target| engine.resolve(&tab, target, None, deadline))
-            });
+        let section = label.and_then(|label| {
+            match engine.resolve(&tab, &Target::Block(label.to_owned()), None, deadline) {
+                Err(refusal) if refusal.code == RefusalCode::LocateNotFound => {
+                    heading_root(&mut look.model, label).map(Ok)
+                }
+                result => Some(result),
+            }
+        });
+        let resolved = section.or_else(|| {
+            target
+                .as_ref()
+                .map(|target| engine.resolve(&tab, target, None, deadline))
+        });
         Ok((look, resolved))
     })?;
     let resolved = resolved.transpose().map_err(|refusal| {
@@ -97,19 +103,21 @@ pub(super) fn view(
         Scope::Root(_) | Scope::Text(_) => (resolved, matches!(scope, Scope::Text(_))),
         Scope::Section(label) => {
             let label = unquote(label);
-            let root = match section_root(model, label) {
-                Ok(id) => id,
-                Err(err) if err.kind() == Some("locate_not_found") => {
-                    heading_root(model, label).ok_or(err)?
+            let root = match named_section(model, label) {
+                Some(Ok(id)) => id,
+                Some(Err(refusal)) => {
+                    return Err(refusal.legacy.unwrap_or_else(|| {
+                        AppError::new(ErrorCode::AmbiguousTarget, "Section label is ambiguous")
+                    }));
                 }
-                Err(err) => return Err(err),
+                None => section_root(model, label)?,
             };
             (Some(root), true)
         }
     };
     let render = if main { render_main } else { render_view };
     let rendered = render(model, root, options, &mut refs);
-    refs.remember_printed(model, &rendered.printed, options.full);
+    refs.remember_printed(model, &rendered.printed);
     let update = finish_view(model, options, &cursor.notes, rendered);
     if let Some(error) = refs.take_error() {
         return Err(error);
@@ -255,7 +263,8 @@ pub(super) fn ref_failure(
             display.show_update = true;
             display
         }
-        "stale_ref" | "ref_other_tab" => stale_display(reference, &refs),
+        "stale_ref" | "cdp_node_gone" => stale_display(kind, reference, &refs),
+        "ref_other_tab" => stale_display("stale_ref", reference, &refs),
         _ => return None,
     };
     let look = if display.show_update {
@@ -279,17 +288,15 @@ pub(super) fn ref_failure(
 }
 
 pub(super) fn stale_display(
+    code: &str,
     reference: &str,
     refs: &RefBook,
 ) -> crate::view::v03::reply::ErrorDisplay {
-    let mut message = format!("{reference} is gone");
-    if let Some(token) = refs.printed_token(reference) {
-        message.push_str(&format!(" (was {token})"));
-    }
+    let old = refs.retired_token(reference);
     let mut display = ErrorInput::Code(
-        "stale_ref",
+        code,
         ErrorText {
-            message,
+            message: stale_message(reference, old.as_deref()),
             hint: None,
         },
     )
@@ -331,7 +338,7 @@ mod tests {
     use tabref_core::contract::{Item, PageModel};
 
     #[test]
-    fn stale_ref_uses_the_last_printed_token_from_the_ref_book() {
+    fn stale_ref_uses_only_the_last_printed_control_identity() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../../../tests/golden/0.3/reply/a11-stale-fresh.json"
         ))
@@ -341,26 +348,35 @@ mod tests {
             std::env::temp_dir().join(format!("tabref-stale-display-{}", std::process::id()));
         let store = RefStore::new(&path);
         let mut refs = RefBook::open(store.clone(), &model.tab);
-        let first = render_view(&model, None, &ViewOptions::default(), &mut refs);
-        refs.remember_printed(&model, &first.printed, false);
         let Item::Control(control) = &mut model.body.items[0] else {
             unreachable!()
         };
-        let reference = format!("e{}", refs.number(&model.tab, control.id).unwrap());
+        control.states = vec!["focused".to_owned(), "checked".to_owned()];
+        control.value = Some("a value".to_owned());
+        let id = control.id;
+        let first = render_view(&model, None, &ViewOptions::default(), &mut refs);
+        refs.remember_printed(&model, &first.printed);
+        let reference = format!("e{}", refs.number(&model.tab, id).unwrap());
         assert_eq!(
-            stale_display(&reference, &refs).text.message,
+            stale_display("stale_ref", &reference, &refs).text.message,
             format!("{reference} is gone (was [{reference} button Save])")
         );
-        control.name = "Save again".to_owned();
+        let Item::Control(control) = &mut model.body.items[0] else {
+            unreachable!()
+        };
+        control.name = "Save again (checked)".to_owned();
         let latest = render_view(&model, None, &ViewOptions::default(), &mut refs);
-        refs.remember_printed(&model, &latest.printed, false);
+        refs.remember_printed(&model, &latest.printed);
         let reloaded = RefBook::open(store, &model.tab);
-        let display = stale_display(&reference, &reloaded);
-        assert_eq!(
-            display.text.message,
-            format!("{reference} is gone (was [{reference} button Save again])")
-        );
-        assert!(display.show_update);
+        for code in ["stale_ref", "cdp_node_gone"] {
+            let display = stale_display(code, &reference, &reloaded);
+            assert_eq!(display.code, code);
+            assert_eq!(
+                display.text.message,
+                format!("{reference} is gone (was [{reference} button Save again (checked)])")
+            );
+            assert!(display.show_update);
+        }
         std::fs::remove_dir_all(path).unwrap();
     }
 }

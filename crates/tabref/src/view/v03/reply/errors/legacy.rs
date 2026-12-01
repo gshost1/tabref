@@ -8,6 +8,10 @@ use super::{ErrorText, RefusalContext, control_token, escape_brackets};
 #[path = "legacy_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "not_rendered_tests.rs"]
+mod not_rendered_tests;
+
 pub(crate) fn refusal_text(
     refusal: &Refusal,
     context: &RefusalContext<'_>,

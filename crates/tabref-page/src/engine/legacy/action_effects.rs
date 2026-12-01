@@ -24,22 +24,9 @@ impl LegacyEngine<'_> {
                 .map_or_else(|| tab.clone(), str::to_owned);
             self.record_event(&owner, dialog_event(dialog));
         }
-        let opened = self.capture_target_events(tab);
-        if let Some(opened) = opened {
-            match self.attach(&opened, deadline) {
-                Ok(opened) => {
-                    let _ = tabref_cdp::wait_for_load(
-                        self.connection,
-                        &opened,
-                        deadline.capped(Duration::from_secs(3)),
-                    );
-                    report.new_tab = Some(opened.target_id);
-                }
-                Err(error)
-                    if tabref_cdp::is_target_gone(&error)
-                        || tabref_cdp::is_protocol_error(&error) => {}
-                Err(error) => return Err(error),
-            }
+        report.new_tab = self.capture_target_events(tab);
+        if let Some(opened) = &report.new_tab {
+            self.pending_popup_loads.insert(opened.clone());
         }
         let mut navigated = report.settle.navigated;
         if follow_late && !navigated && report.new_tab.is_none() && !watched.main_frame.is_empty() {
@@ -115,19 +102,14 @@ mod tests {
     }
 
     #[test]
-    fn attached_popup_is_reported_without_switching_tabs_or_draining_downloads() {
+    fn popup_is_reported_without_attaching_switching_tabs_or_draining_downloads() {
         let transport = ScriptedTransport::new()
             .push_inbound(json!({"method":"Target.targetCreated", "params":{"targetInfo":{
                 "targetId":"new","type":"page","openerId":"T"
             }}}))
             .push_inbound(json!({"method":"Browser.downloadWillBegin","params":{
                 "guid":"download","frameId":"F","url":"https://example.test/file","suggestedFilename":"file"
-            }}))
-            .expect("Target.attachToTarget", json!({"sessionId":"new-session"}))
-            .expect("Runtime.runIfWaitingForDebugger", json!({}))
-            .expect("Page.enable", json!({}))
-            .expect("Page.setLifecycleEventsEnabled", json!({}))
-            .expect("Runtime.evaluate", json!({"result":{"value":"complete"}}));
+            }}));
         let mut connection = CdpConnection::new(transport.boxed());
         connection.poll_pending(deadline()).unwrap();
         let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
@@ -147,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unattachable_popup_does_not_skip_late_follow() {
+    fn a_destroyed_popup_does_not_skip_late_follow() {
         let transport = ScriptedTransport::new()
             .push_inbound(
                 json!({"method":"Target.targetCreated", "params":{"targetInfo":{
@@ -164,11 +146,7 @@ mod tests {
                 json!({"method":"Page.domContentEventFired", "sessionId":"S",
                 "params":{"timestamp":1}}),
             )
-            .expect_error(
-                "Target.attachToTarget",
-                -32000,
-                "No target with given id found",
-            )
+            .push_inbound(json!({"method":"Target.targetDestroyed","params":{"targetId":"new"}}))
             .expect(
                 "Target.getTargetInfo",
                 json!({"targetInfo":{"url":"https://example.test/next","title":"Next"}}),
