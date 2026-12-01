@@ -1,11 +1,43 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 
-use super::{Cli, command::Command};
+use super::{
+    Cli, DEFAULT_FORMAT, OutputFormat, ParsedCli, command::Command, command_with_format_help,
+};
 
 fn parse(args: &[&str]) -> Cli {
     Cli::try_parse_from(std::iter::once("tabref").chain(args.iter().copied())).unwrap()
+}
+
+#[test]
+fn format_help_is_visible_only_for_the_03_default() {
+    for args in [&["tabref", "--help"][..], &["tabref", "open", "--help"]] {
+        let help = |default| {
+            command_with_format_help(ParsedCli::command(), default)
+                .try_get_matches_from(args)
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(!help(OutputFormat::V02).contains("--format"));
+        let shown = help(OutputFormat::V03);
+        assert!(
+            shown
+                .split_once("--format <0.2|0.3>")
+                .is_some_and(|(_, description)| description
+                    .trim_start()
+                    .starts_with("Output format")),
+            "{shown}"
+        );
+    }
+}
+
+#[test]
+fn parsing_uses_the_default_format_and_accepts_an_override() {
+    assert_eq!(parse(&["skill"]).format, DEFAULT_FORMAT);
+    assert_eq!(OutputFormat::default(), DEFAULT_FORMAT);
+    assert_eq!(parse(&["skill", "--format=0.2"]).format, OutputFormat::V02);
+    assert_eq!(parse(&["--format=0.3", "skill"]).format, OutputFormat::V03);
 }
 
 #[test]

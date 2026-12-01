@@ -2,11 +2,17 @@
 
 use clap::{CommandFactory, Parser};
 
-use super::run;
-use crate::cli::Cli;
+use super::run_for;
+use crate::cli::five::note_step;
+use crate::cli::{Cli, DEFAULT_FORMAT, OutputFormat};
 use crate::commands::do_expand::expand;
 use crate::commands::step_words::{split_steps, split_words};
 use crate::commands::wait_condition::Condition;
+use crate::output::outcome::Outcome;
+
+fn run(topic: Option<&str>) -> Outcome {
+    run_for(OutputFormat::V02, topic)
+}
 
 fn shell_words(line: &str) -> Vec<String> {
     let mut words = Vec::new();
@@ -124,6 +130,10 @@ fn check_steps(text: &str) -> Result<(), String> {
         return Err(format!("no steps in {text}"));
     }
     for step in &steps {
+        if let Some(note) = note_step(&step.words) {
+            note.map_err(|error| error.to_string())?;
+            continue;
+        }
         let words: Vec<String> = if keeps_quotes(&step.source) {
             step.source.split_whitespace().map(str::to_owned).collect()
         } else {
@@ -173,6 +183,45 @@ fn every_command_example_in_the_guides_parses() {
                 panic!("{error}");
             }
         }
+    }
+}
+
+#[test]
+fn skill_selects_the_default_guide_without_changing_02_bytes() {
+    let legacy = include_str!("../skill/SKILL.md");
+    assert_eq!(run(None).text, legacy.trim_end());
+    assert_eq!(run(None).data["skill"], legacy);
+    assert_eq!(super::run(None).text, run_for(DEFAULT_FORMAT, None).text);
+}
+
+#[test]
+fn the_03_guide_covers_the_five_commands_and_reply_lines() {
+    let guide = run_for(OutputFormat::V03, None).text;
+    assert!(guide.len() <= run(None).text.len());
+    for phrase in [
+        "tabref open URL",
+        "tabref see",
+        "tabref do STEP",
+        "tabref js",
+        "tabref tabs",
+        "within a session",
+        "no visible page change",
+        "page changed: full view",
+        "first look: full view",
+        "notes line",
+        "error <code>: <message>",
+        "hint: <one suggestion>",
+        "--format 0.2",
+    ] {
+        assert!(guide.contains(phrase), "{phrase}");
+    }
+    for span in spans(&guide) {
+        if span != "tabref do STEP" {
+            check_span(&span).unwrap_or_else(|error| panic!("{error}"));
+        }
+    }
+    for batch in heredoc_batches(&guide) {
+        check_steps(&batch).unwrap_or_else(|error| panic!("{error}"));
     }
 }
 
