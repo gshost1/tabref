@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use tabref_core::ErrorCode;
 use tabref_core::contract::{Deadline, ElementState, Event, WaitFor, WaitOutcome};
 
@@ -72,12 +74,13 @@ fn c23_each_wait_resolves_and_times_out() {
                     "{condition:?}: expected timeout near {TIMEOUT_MS} ms, got {timed_out:?} after {elapsed_ms} ms"
                 ));
             }
+            let started = Instant::now();
             page.eval(&format!(
                 "setTimeout(() => {{ {trigger}; }}, {TRIGGER_MS}); true"
             ));
             let limit = Deadline::after(2_000).unwrap();
             let success = page.engine.wait(&page.tab, condition.clone(), limit);
-            let elapsed_ms = limit.elapsed().as_millis();
+            let elapsed_ms = started.elapsed().as_millis();
             if !success.as_ref().is_ok_and(|outcome| held(outcome.clone()))
                 || !(u128::from(TRIGGER_MS - 10)..1_000).contains(&elapsed_ms)
             {

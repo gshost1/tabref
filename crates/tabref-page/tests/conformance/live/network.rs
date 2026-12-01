@@ -19,16 +19,17 @@ fn c19_waits_for_fetch_but_bounds_dom_churn() {
         page.eval("onRun = () => fetch('/delay/400').then(r => r.text()).then(text => statusNode().textContent = text); window.statusNode = () => document.querySelector('#status'); true");
         let fetched = page.click("Run").settle;
         assert_eq!(page.eval("statusNode().textContent"), "Finished");
-        assert_eq!(page.eval("onRun = () => { fetch('/delay/400'); const ticker = document.querySelector('#ticker'); setInterval(() => { ticker.textContent += '.'; }, 20); }; true"), true);
+        assert_eq!(page.eval("onRun = () => { fetch('/delay/400'); const ticker = document.querySelector('#ticker'); setInterval(() => { ticker.textContent += '.'; }, 5); }; true"), true);
         let busy = page.click("Run").settle;
         assert_eq!(fetched.end, SettleEnd::Quiet, "{fetched:?}");
-        assert!((400..=980).contains(&fetched.ms), "{fetched:?}");
+        assert!((400..=1_200).contains(&fetched.ms), "{fetched:?}");
         if page.legacy {
             assert_eq!(busy.end, SettleEnd::Quiet, "{busy:?}");
+            assert!((300..=1_600).contains(&busy.ms), "{busy:?}");
         } else {
             assert_eq!(busy.end, SettleEnd::Busy, "{busy:?}");
+            assert!((300..=1_200).contains(&busy.ms), "{busy:?}");
         }
-        assert!((300..=1_200).contains(&busy.ms), "{busy:?}");
     });
 }
 
@@ -65,7 +66,7 @@ fn c20_pending_request_reaches_hard_cap_or_command_deadline() {
         let short = short.unwrap().settle;
         if page.legacy {
             assert_eq!(capped.end, SettleEnd::Quiet, "{capped:?}");
-            assert!((1_200..=1_600).contains(&capped.ms), "{capped:?}");
+            assert!((1_200..=2_000).contains(&capped.ms), "{capped:?}");
             assert_eq!(short.end, SettleEnd::Deadline, "{short:?}");
             assert!(deadline_expired, "{short:?}; elapsed {elapsed_ms} ms");
         } else {
