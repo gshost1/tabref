@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
 use tabref_core::contract::{
     Change, ChangeSet, Coverage, EngineConfig, Item, NodeId, PageModel, Since, apply,
@@ -10,7 +11,7 @@ pub struct ModelHistory {
     config: EngineConfig,
     versions: VecDeque<Version>,
     recent: VecDeque<(u64, HashSet<NodeId>)>,
-    current: Option<PageModel>,
+    current: Option<Arc<PageModel>>,
     unchecked_visibility: u32,
 }
 
@@ -35,11 +36,11 @@ impl ModelHistory {
     }
 
     pub fn current(&self) -> Option<&PageModel> {
-        self.current.as_ref()
+        self.current.as_deref()
     }
 
-    pub(super) fn set_unchecked_visibility(&mut self, unchecked: u32) {
-        self.unchecked_visibility = unchecked;
+    pub(super) fn cached_model(&self) -> Option<Arc<PageModel>> {
+        self.current.clone()
     }
 
     pub fn publish(
@@ -48,7 +49,8 @@ impl ModelHistory {
         mut model: PageModel,
         coverage: Coverage,
     ) -> Option<ChangeSet> {
-        let (Some(previous), Some(current)) = (self.versions.back(), self.current.as_ref()) else {
+        let (Some(previous), Some(current)) = (self.versions.back(), self.current.as_deref())
+        else {
             self.push(document, model, coverage, None);
             return None;
         };
@@ -94,6 +96,10 @@ impl ModelHistory {
             .unchecked_elements
             .saturating_add(self.unchecked_visibility);
         Some(published)
+    }
+
+    pub(super) fn set_unchecked_visibility(&mut self, unchecked: u32) {
+        self.unchecked_visibility = unchecked;
     }
 
     pub fn changes_since(&self, from: u64) -> Since {
@@ -165,7 +171,7 @@ impl ModelHistory {
             coverage,
             unchecked_visibility: self.unchecked_visibility,
         });
-        self.current = Some(model);
+        self.current = Some(model.into());
         while self.versions.len() > self.config.history_versions.saturating_add(1) {
             if self.versions[1].checkpoint.is_none() {
                 self.versions[1].checkpoint = self.materialize(1);

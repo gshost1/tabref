@@ -38,7 +38,7 @@ pub use check_order::check_order;
 pub use codes::{RefusalCode, UncertainCode};
 pub use element_reading::ElementReading;
 pub use element_state::ElementState;
-pub use engine::{Engine, Hit, Json, Look, OpenOutcome, Screenshot, TabInfo};
+pub use engine::{Engine, Hit, Json, Look, OpenOutcome, Screenshot, SharedLook, TabInfo};
 pub use event::{Event, EventCursor, EventSlice};
 pub use frame_skip_reason::FrameSkipReason;
 pub use frame_stats::FrameStats;

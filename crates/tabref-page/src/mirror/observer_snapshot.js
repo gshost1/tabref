@@ -91,9 +91,65 @@
   let checkedEnvironment;
   let checkedSeq;
   let checkedAnimations = 0;
-  const visibilityEvents = ['scroll', 'pointerover', 'pointerout', 'pointerdown', 'pointerup',
+  let hasInvalidation = false;
+  const mediaQueries = new Map();
+  const visibilityEvents = ['scroll', 'input', 'change', 'pointerover', 'pointerout', 'pointerdown', 'pointerup',
     'focusin', 'focusout', 'animationstart', 'animationend', 'animationcancel',
-    'transitionrun', 'transitionend', 'transitioncancel', 'fullscreenchange', 'toggle'];
+    'transitionrun', 'transitionend', 'transitioncancel', 'fullscreenchange', 'toggle',
+    'popstate', 'hashchange'];
+
+  function invalidated() {
+    hasInvalidation = true;
+    layoutChanged();
+  }
+
+  function sheetLoaded(event) {
+    if (event.target?.localName === 'link' || event.target?.localName === 'img') layoutChanged();
+  }
+
+  function watchPage(start) {
+    const method = start ? 'addEventListener' : 'removeEventListener';
+    globalThis[method]('resize', layoutChanged);
+    for (const type of visibilityEvents) globalThis[method](type, layoutChanged, true);
+    document[method]('load', sheetLoaded, true);
+    document.fonts?.[method]('loadingdone', layoutChanged);
+    document[method](invalidation, invalidated, true);
+    document.dispatchEvent(new Event(invalidation + (start ? ':ready' : ':stop')));
+    if (!start) {
+      for (const query of mediaQueries.values()) query.removeEventListener('change', layoutChanged);
+    }
+  }
+
+  function mediaMatches() {
+    const current = new Set();
+    const matches = [];
+    const read = text => {
+      current.add(text);
+      let query = mediaQueries.get(text);
+      if (!query) {
+        query = matchMedia(text);
+        query.addEventListener('change', layoutChanged);
+        mediaQueries.set(text, query);
+      }
+      matches.push(query.matches);
+    };
+    const readRules = rules => {
+      for (const rule of rules) {
+        if (rule instanceof CSSMediaRule) read(rule.conditionText);
+        if (rule.cssRules) readRules(rule.cssRules);
+      }
+    };
+    for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
+      if (sheet.media.length) read(sheet.media.mediaText);
+      try { readRules(sheet.cssRules); } catch (_) {}
+    }
+    for (const [text, query] of mediaQueries) {
+      if (current.has(text)) continue;
+      query.removeEventListener('change', layoutChanged);
+      mediaQueries.delete(text);
+    }
+    return matches;
+  }
 
   function visibilityStyleState(layout) {
     const sheets = [];
@@ -110,16 +166,17 @@
     return JSON.stringify([layout, location.href, sheets]);
   }
 
+  function signature() {
+    return JSON.stringify([layout, location.href, innerWidth, innerHeight, document.styleSheets.length,
+      document.adoptedStyleSheets.length, idOf(document.activeElement)]);
+  }
+
   function lookCoverage() {
-    collect(observer.takeRecords());
-    checkLate();
-    checkControls();
-    const current = environment();
-    const animations = document.getAnimations().length;
-    if (queue.length || overflow || fresh.size || checkedSeq !== seq ||
-        animations || animations !== checkedAnimations ||
-        uncheckedVisibility || JSON.stringify(current) !== checkedEnvironment ||
-        visibilityStyleState(current.layout) !== visibilityStyle) {
+    const records = observer.takeRecords();
+    if (records.length) collect(records);
+    if (!hasInvalidation ||
+        queue.length || overflow || fresh.size || checkedSeq !== seq ||
+        checkedAnimations || uncheckedVisibility || signature() !== checkedEnvironment) {
       const [nextSeq, skipped] = flushCoverage();
       return [nextSeq, skipped, true];
     }
@@ -176,6 +233,7 @@
   }
 
   function facts(ids) {
+    if (!trackFacts) checkedEnvironment = undefined;
     trackFacts = true;
     return ids.flatMap(id => {
       const element = node(id);

@@ -77,6 +77,49 @@ fn custom_element_definition_without_a_shadow_reveals_content() {
 }
 
 #[test]
+fn cached_look_invalidates_for_scripted_value_focus_checked_and_history() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[(
+        "/",
+        "<style>main:has(input:checked) p{display:none}</style><main><input aria-label=Message id=message><input type=checkbox id=box><p>Visibility probe</p></main>",
+    )]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    let mut engine = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let mut read = |script| {
+        eval(&mut command, &page.session_id, script);
+        engine
+            .look_shared(&page.target_id, None, None, deadline())
+            .unwrap()
+            .model
+    };
+    let first = read("true");
+    assert!(std::sync::Arc::ptr_eq(&first, &read("true")));
+    let changed = read("message.value = 'updated'");
+    assert_eq!(
+        control(&changed.body).unwrap().value.as_deref(),
+        Some("updated")
+    );
+    let focused = read("message.focus()");
+    assert!(
+        control(&focused.body)
+            .unwrap()
+            .states
+            .iter()
+            .any(|state| state == "focused")
+    );
+    let checked = read("box.checked = true");
+    assert!(!text(&checked.body).contains("Visibility probe"));
+    let navigated = read("history.pushState(null, '', '/history-probe')");
+    assert!(navigated.url.ends_with("/history-probe"));
+    assert!(std::sync::Arc::ptr_eq(&navigated, &read("true")));
+    engine.shutdown(deadline());
+}
+
+#[test]
 fn scripted_scroll_inside_shadow_root_refreshes_rows_below() {
     fn rows(block: &Block) -> Option<u32> {
         block.rows_below.or_else(|| {

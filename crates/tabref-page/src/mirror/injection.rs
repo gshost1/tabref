@@ -15,7 +15,8 @@ pub(super) struct Injection {
     pub(super) binding: String,
     pub(super) world: String,
     source: String,
-    pub(super) scripts: HashMap<String, String>,
+    invalidation: String,
+    pub(super) scripts: HashMap<String, Vec<String>>,
 }
 
 impl Injection {
@@ -26,6 +27,7 @@ impl Injection {
             RandomState::new().hash_one(1)
         );
         let binding = format!("__tabref_{token}");
+        let invalidation = json!(format!("{binding}:changed")).to_string();
         Self {
             source: crate::secret_value::with_secret_observer(
                 &OBSERVER_SOURCE
@@ -33,9 +35,12 @@ impl Injection {
                         "__TABREF_OBSERVER_SNAPSHOT__",
                         include_str!("observer_snapshot.js"),
                     )
+                    .replace("__TABREF_INVALIDATION__", &invalidation)
                     .replace("__TABREF_BINDING_NAME__", &json!(binding).to_string())
                     .replace("__TABREF_HIDDEN_VALUE__", &json!(HIDDEN_VALUE).to_string()),
             ),
+            invalidation: include_str!("observer_invalidation.js")
+                .replace("__TABREF_INVALIDATION__", &invalidation),
             world: format!("tabref-mirror-{token}"),
             binding,
             scripts: HashMap::new(),
@@ -70,7 +75,20 @@ impl Injection {
             .as_str()
             .ok_or_else(|| AppError::internal("Mirror document script has no identifier"))?;
         self.scripts
-            .insert(session.to_owned(), identifier.to_owned());
+            .insert(session.to_owned(), vec![identifier.to_owned()]);
+        let script = conn.call(
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({ "source": self.invalidation, "runImmediately": true }),
+            Some(session),
+            deadline,
+        )?;
+        let identifier = script["identifier"]
+            .as_str()
+            .ok_or_else(|| AppError::internal("Mirror invalidation script has no identifier"))?;
+        self.scripts
+            .entry(session.to_owned())
+            .or_default()
+            .push(identifier.to_owned());
         conn.call(
             AUTO_ATTACH,
             json!({

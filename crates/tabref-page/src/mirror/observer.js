@@ -2,6 +2,7 @@
   const key = Symbol.for('tabref.mirror.v1');
   if (globalThis[key]) return;
   const binding = globalThis[__TABREF_BINDING_NAME__];
+  const invalidation = __TABREF_INVALIDATION__;
   const hiddenValue = __TABREF_HIDDEN_VALUE__;
   const secretFacts = __SECRET_FACTS__;
   const secretInputTypes = __SECRET_INPUT_TYPES__;
@@ -32,25 +33,11 @@
   let lastUrl = location.href;
 
   function layoutChanged() { layout++; }
-  function sheetLoaded(event) {
-    if (event.target?.localName === 'link') layoutChanged();
-  }
 
   function environment() {
-    const media = [];
-    const read = rules => {
-      for (const rule of rules) {
-        if (rule instanceof CSSMediaRule) media.push(matchMedia(rule.conditionText).matches);
-        if (rule.cssRules) read(rule.cssRules);
-      }
-    };
-    for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
-      if (sheet.media.length) media.push(matchMedia(sheet.media.mediaText).matches);
-      try { read(sheet.cssRules); } catch (_) {}
-    }
     let active = document.activeElement;
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-    return {layout: JSON.stringify([layout, innerWidth, innerHeight, media]), active: active ? idOf(active) : null,
+    return {layout: JSON.stringify([layout, innerWidth, innerHeight, mediaMatches()]), active: active ? idOf(active) : null,
       modal: document.querySelector(':modal') !== null || active?.matches(':modal') === true,
       viewport: [document.documentElement?.clientWidth ?? innerWidth, document.documentElement?.clientHeight ?? innerHeight]};
   }
@@ -103,6 +90,9 @@
     if (root !== document) fresh.add(root);
     roots.add(identify(root));
     observer.observe(root, {subtree: true, childList: true, attributes: true, characterData: true});
+    if (root !== document) {
+      for (const type of visibilityEvents) root.addEventListener(type, layoutChanged, true);
+    }
     for (const type of ['input', 'change', 'toggle', 'slotchange']) root.addEventListener(type, onProp, true);
   }
 
@@ -347,7 +337,7 @@
 
   function flushCoverage() {
     const seq = flush();
-    checkedEnvironment = JSON.stringify(environment());
+    checkedEnvironment = signature();
     checkedSeq = seq;
     checkedAnimations = document.getAnimations().length;
     return [seq, uncheckedVisibility];
@@ -372,20 +362,19 @@
   function stop() {
     clearTimeout(timer);
     observer.disconnect();
-    removeEventListener('resize', layoutChanged);
-    for (const type of visibilityEvents) removeEventListener(type, layoutChanged, true);
-    document.removeEventListener('load', sheetLoaded, true);
+    watchPage(false);
     for (const id of roots) {
       const root = node(id);
+      if (root !== document) {
+        for (const type of visibilityEvents) root?.removeEventListener(type, layoutChanged, true);
+      }
       for (const type of ['input', 'change', 'toggle', 'slotchange']) root?.removeEventListener(type, onProp, true);
     }
     delete globalThis[key];
   }
 
   globalThis[key] = {dump, facts, flush, flushCoverage, lookCoverage, node, idOf, doc, stop, environment};
-  addEventListener('resize', layoutChanged);
-  for (const type of visibilityEvents) addEventListener(type, layoutChanged, true);
-  document.addEventListener('load', sheetLoaded, true);
+  watchPage(true);
   observe(document);
   sweepShadows(document);
   fresh.clear();

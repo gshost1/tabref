@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use tabref_cdp::CdpConnection;
 use tabref_core::{
     AppError, Deadline,
-    contract::{EngineConfig, Item, Look, NodeId, TabId},
+    contract::{EngineConfig, Item, NodeId, SharedLook, TabId},
 };
 
 use crate::mirror::{Facts, FrameWorld, Mirror, MirrorEvent, NodeId as DomId, missing_context};
@@ -237,17 +238,16 @@ impl MirrorEngine {
         tab: &TabId,
         root: Option<NodeId>,
         since: Option<u64>,
-    ) -> Result<Look, AppError> {
+    ) -> Result<SharedLook, AppError> {
         let state = self.tabs.get(tab).ok_or_else(|| AppError::stale_ref(tab))?;
         let mut model = state
             .history
-            .current()
-            .cloned()
+            .cached_model()
             .ok_or_else(|| AppError::internal("Mirror has no readable document"))?;
         if let Some(root) = root {
-            super::scope::scope(&mut model, root)?;
+            super::scope::scope(Arc::make_mut(&mut model), root)?;
         }
-        Ok(Look {
+        Ok(SharedLook {
             model,
             since: since.map(|from| state.history.changes_since(from)),
         })
