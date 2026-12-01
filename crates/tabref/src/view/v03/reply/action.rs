@@ -117,6 +117,14 @@ fn render_action_with_effect(
     lines.extend(notes_line(input.notes));
     if let Some(effect) = missing_view {
         lines.push(effect.to_owned());
+        if let Some((update, tab)) = popup_effect(input, refs) {
+            lines.extend(update.lines);
+            return Reply::text(
+                lines,
+                format!("{receipt}; {effect}"),
+                Some((tab, update.cursor)),
+            );
+        }
         return Reply::text(lines, format!("{receipt}; {effect}"), None);
     }
     let (update, tab) = effects(input, shown, refs);
@@ -146,12 +154,14 @@ fn inputs_view(model: &PageModel, tab: &str) -> bool {
     model.tab == tab
 }
 
-fn effects(
-    input: &ActionReply<'_>,
-    receipt_target: Option<NodeId>,
-    refs: &mut RefBook,
-) -> (RenderedUpdate, String) {
-    let model = &input.look.model;
+pub(crate) fn new_tab_line(index: usize, title: &str) -> String {
+    format!(
+        "-> new tab {index} {}, now the current tab",
+        quote_label(title).text
+    )
+}
+
+fn popup_effect(input: &ActionReply<'_>, refs: &mut RefBook) -> Option<(RenderedUpdate, String)> {
     if let Some(new_tab) = &input.new_tab
         && input
             .outcome
@@ -160,15 +170,21 @@ fn effects(
             .any(|event| matches!(event, Event::TabOpened { tab, .. } if *tab == new_tab.tab.id))
     {
         let mut full = full_view(&new_tab.look.model, Some(FullReason::FirstLook), refs);
-        full.lines.insert(
-            0,
-            format!(
-                "-> new tab {} {}, now the current tab",
-                new_tab.tab.index,
-                quote_label(&new_tab.tab.title).text
-            ),
-        );
-        return (full, new_tab.tab.id.clone());
+        full.lines
+            .insert(0, new_tab_line(new_tab.tab.index, &new_tab.tab.title));
+        return Some((full, new_tab.tab.id.clone()));
+    }
+    None
+}
+
+fn effects(
+    input: &ActionReply<'_>,
+    receipt_target: Option<NodeId>,
+    refs: &mut RefBook,
+) -> (RenderedUpdate, String) {
+    let model = &input.look.model;
+    if let Some(popup) = popup_effect(input, refs) {
+        return popup;
     }
     let navigated = matches!(&input.outcome.changes, Since::Changes(changes) if changes.navigated)
         || input

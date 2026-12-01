@@ -99,7 +99,6 @@ pub(crate) fn action_json<'a>(
             }
             _ => {}
         }
-        outcome.legacy = None;
     }
     mask_changes(&mut outcome.changes, mask_node);
     let mut changes = input.changes().clone();
@@ -114,6 +113,9 @@ pub(crate) fn action_json<'a>(
         Value::Null
     };
     let mut outcome = json!(outcome);
+    if let Some(fields) = outcome.as_object_mut() {
+        fields.remove("legacy");
+    }
     let mut changes = if reply.cursor.is_some() {
         json!(changes)
     } else {

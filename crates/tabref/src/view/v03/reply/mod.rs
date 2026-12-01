@@ -1,8 +1,8 @@
 mod action;
 mod cursor;
 pub(crate) use action::{
-    ActionReply, DownloadDisplay, NewTab, Reply, render_action, render_action_without_view,
-    render_error, render_wait_satisfied,
+    ActionReply, DownloadDisplay, NewTab, Reply, new_tab_line, render_action,
+    render_action_without_view, render_error, render_wait_satisfied,
 };
 mod delta;
 mod errors;

@@ -35,7 +35,9 @@ pub(super) fn run(
         choose_cap(session, megabytes)?;
     }
     let url = normalize_url(url);
-    if !request.new_tab {
+    if request.new_tab {
+        session.tabs()?;
+    } else {
         session.tab_id()?;
     }
     let url = if is_relative(&url) {
@@ -46,21 +48,37 @@ pub(super) fn run(
     } else {
         url
     };
-    let (opened, look) = with_engine(session, |engine| {
-        let opened = engine.open(&url, request.new_tab, deadline)?;
-        let look = engine.look(&opened.tab, None, None, deadline)?;
-        Ok((opened, look))
+    let opened = with_engine(session, |engine| {
+        engine.open(&url, request.new_tab, deadline)
+    });
+    let order = if request.new_tab {
+        Some(session.tabs())
+    } else {
+        None
+    };
+    let opened = opened.map_err(|error| redact_open_error(error, &url))?;
+    let index = order
+        .transpose()?
+        .and_then(|tabs| tabs.iter().position(|tab| tab.target_id == opened.tab));
+    let look = with_engine(session, |engine| {
+        engine.look(&opened.tab, None, None, deadline)
     })
     .map_err(|error| redact_open_error(error, &url))?;
     session.use_tab(&opened.tab)?;
     let before = state.read(&opened.tab)?;
     let mut refs = state.refs(&opened.tab);
-    let update = render_view_reply(
+    let mut update = render_view_reply(
         &look.model,
         &ViewOptions::default(),
         &before.notes,
         &mut refs,
     );
+    if let Some(index) = index {
+        update.lines.insert(
+            0,
+            crate::view::v03::reply::new_tab_line(index, &opened.title),
+        );
+    }
     refs.remember_printed(&look.model, &update.cursor.shown.ids, false);
     if let Some(error) = refs.take_error() {
         return Err(error);

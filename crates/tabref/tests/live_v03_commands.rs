@@ -21,6 +21,8 @@ fn v03_line_ranges_are_usage_errors() {
 mod common;
 #[path = "live_v03_commands/queries.rs"]
 mod queries;
+#[path = "live_v03_commands/saved_order.rs"]
+mod saved_order;
 
 #[cfg(unix)]
 use common::slow_serve::run_env;
@@ -147,6 +149,64 @@ fn click_that_closes_its_tab_keeps_the_receipt() {
 
 #[cfg(unix)]
 #[test]
+fn popup_survives_when_its_opener_closes_itself() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[
+        (
+            "/p9.html",
+            "<title>P9</title><a href='/p10.html' target='_blank'>Open popup</a>",
+        ),
+        (
+            "/p10.html",
+            "<title>P10</title><button onclick=\"window.open('/p1.html');window.close()\">Swap</button>",
+        ),
+        ("/p1.html", "<title>P1</title><button>Destination</button>"),
+    ]);
+    let harness = harness("v03-popup-swap");
+    let run = |args: &[&str]| harness.run(&[&["--format", "0.3", "--json"][..], args].concat());
+    assert!(run(&["open", &format!("http://127.0.0.1:{port}/p9.html")]).ok);
+    assert!(run(&["do", r#"click "Open popup""#]).ok);
+    let swapped = run(&["do", r#"click "Swap""#]);
+    assert!(swapped.ok, "{}{}", swapped.stdout, swapped.stderr);
+    let json = swapped.json();
+    let text = json["text"].as_str().unwrap();
+    let mut lines = text.lines();
+    let receipt = lines.next().unwrap();
+    assert!(
+        (receipt.starts_with("ok click ") || receipt.starts_with("sent click "))
+            && receipt.contains("Swap"),
+        "{text}"
+    );
+    let effect = lines
+        .find(|line| line.starts_with("page changed:"))
+        .unwrap();
+    assert!(
+        matches!(
+            effect,
+            "page changed: tab closed" | "page changed: view unavailable"
+        ),
+        "{text}"
+    );
+    assert_eq!(
+        lines.next(),
+        Some("-> new tab 1 \"P1\", now the current tab"),
+        "{text}"
+    );
+    assert_eq!(lines.next(), Some("first look: full view"), "{text}");
+    assert!(lines.any(|line| line.contains("Destination")), "{text}");
+    assert_eq!(json["data"]["view"]["title"], "P1");
+    let next = run(&["see", r#""Quux""#]).json();
+    let next = next["text"].as_str().unwrap();
+    assert!(
+        next.contains("page changed: full view") && next.contains("Destination"),
+        "{next}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn ordered_replies_preserve_batch_receipts_notes_and_js_details() {
     if !live() {
         return;
@@ -185,6 +245,8 @@ fn ordered_replies_preserve_batch_receipts_notes_and_js_details() {
     assert!(text.ends_with("\n1 step after it did not run"), "{text}");
     assert_eq!(json["error"]["details"]["failed_step"], 2);
     assert!(json["error"]["details"]["steps_done"][0]["view"].is_object());
+    let outcome = &json["error"]["details"]["steps_done"][0]["outcome"];
+    assert!(outcome.is_object() && outcome.get("legacy").is_none());
     assert_eq!(
         json["error"]["details"]["steps_done"]
             .as_array()

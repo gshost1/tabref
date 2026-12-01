@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use tabref_core::contract::{
-    ActOptions, Action, Block, Control, Event, Item, Look, NodeId, Refusal, Target,
+    ActOptions, Action, Block, Control, Event, Item, Look, NodeId, Refusal, Since, TabInfo, Target,
 };
 use tabref_core::{AppError, ErrorCode};
 
@@ -42,6 +42,7 @@ pub(super) fn run(
         options,
     } = call;
     let tab = session.tab_id()?;
+    let order_before = session.tabs()?;
     let mut refs = state.refs(&tab);
     let caller = state.read(&tab)?;
     let cursor = caller.cursors.get(&tab);
@@ -54,29 +55,47 @@ pub(super) fn run(
     };
     let (before, after, result, popup) = with_engine(session, |engine| {
         let before = engine.look(&tab, None, None, deadline)?;
-        let result = engine.act(&tab, target, action.clone(), options, deadline);
+        let cursor_before = engine.events_since(&tab, 0).map_or(0, |slice| slice.cursor);
+        let mut result = engine.act(&tab, target, action.clone(), options, deadline);
         let since = cursor.map(|cursor| cursor.version);
         let after = engine.look(&tab, None, since, deadline);
+        if let Ok(outcome) = &mut result
+            && !outcome
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::TabOpened { .. }))
+            && let Ok(slice) = engine.events_since(&tab, cursor_before)
+        {
+            outcome.events.extend(
+                slice
+                    .events
+                    .into_iter()
+                    .filter(|event| matches!(event, Event::TabOpened { .. })),
+            );
+        }
         let last_popup = result.as_ref().ok().and_then(|outcome| {
             outcome.events.iter().rev().find_map(|event| match event {
                 Event::TabOpened { tab, .. } => Some(tab),
                 _ => None,
             })
         });
-        let popup = if let Some(id) = last_popup {
-            engine
+        let popup = last_popup.and_then(|id| {
+            let info = engine
                 .tabs()
                 .ok()
-                .and_then(|tabs| tabs.into_iter().find(|tab| &tab.id == id))
-                .and_then(|info| {
-                    let look = engine.look(id, None, None, deadline).ok()?;
-                    Some((info, look))
-                })
-        } else {
-            None
-        };
+                .and_then(|tabs| tabs.into_iter().find(|tab| &tab.id == id));
+            let look = engine.look(id, None, None, deadline).ok()?;
+            let info = info.unwrap_or_else(|| TabInfo {
+                id: id.clone(),
+                index: order_before.len(),
+                title: look.model.title.clone(),
+                url: look.model.url.clone(),
+            });
+            Some((info, look))
+        });
         Ok((before, after, result, popup))
     })?;
+    let order = session.tabs();
     let outcome = match result {
         Ok(outcome) => outcome,
         Err(refusal) => {
@@ -98,9 +117,8 @@ pub(super) fn run(
     if closed {
         session.forget_tab();
     }
-    let popup = popup.filter(|_| after.is_ok()).and_then(|(info, look)| {
-        let ordered = super::tabs::tabs(session).ok()?;
-        let info = ordered.into_iter().find(|entry| entry.id == info.id)?;
+    let popup = popup.and_then(|(info, look)| {
+        let info = super::tabs::number_popup(info, order);
         session.use_tab(&info.id).ok()?;
         Some((info, look))
     });
@@ -232,11 +250,12 @@ pub(super) fn refused(
             }
             .with_engine_details(refusal_details(refusal, &context, target_is_ref))
         });
+    let cursor = caller.cursors.get(&after.model.tab);
     let delta = Delta {
         look: after,
-        since: after.since.as_ref(),
+        since: after.since.as_ref().or(cursor.map(|_| &Since::Gone)),
         before: Some(&before.model),
-        cursor: caller.cursors.get(&after.model.tab),
+        cursor,
         receipt_target: None,
     };
     let reply = render_error(&display, &caller.notes, Some(delta), refs);

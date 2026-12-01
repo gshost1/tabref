@@ -152,7 +152,10 @@ fn run_step(
                 .source
                 .split_once(char::is_whitespace)
                 .map_or("", |(_, expr)| expr.trim());
-            js(session, expression)
+            session.tabs()?;
+            let result = js(session, expression);
+            let _ = session.tabs();
+            result
         }
         _ => {
             let (target, action) = action_step(session, state, step, &verb)?;

@@ -1,5 +1,5 @@
 use serde_json::json;
-use tabref_cdp::activate_target;
+use tabref_cdp::{PageTarget, activate_target};
 use tabref_core::contract::{TabInfo, redact_url};
 use tabref_core::{AppError, ErrorCode};
 
@@ -81,14 +81,27 @@ pub(super) fn close(
 pub(super) fn tabs(session: &mut Session) -> Result<Vec<TabInfo>, AppError> {
     let order = session.tabs()?;
     let mut tabs = with_engine(session, |engine| engine.tabs())?;
+    order_tabs(&order, &mut tabs);
+    Ok(tabs)
+}
+
+fn order_tabs(order: &[PageTarget], tabs: &mut [TabInfo]) {
     tabs.sort_by_key(|tab| {
         order
             .iter()
             .position(|entry| entry.target_id == tab.id)
             .unwrap_or(usize::MAX)
     });
-    number(&mut tabs);
-    Ok(tabs)
+    number(tabs);
+}
+
+pub(super) fn number_popup(mut tab: TabInfo, order: Result<Vec<PageTarget>, AppError>) -> TabInfo {
+    if let Ok(order) = order
+        && let Some(index) = order.iter().position(|entry| entry.target_id == tab.id)
+    {
+        tab.index = index;
+    }
+    tab
 }
 
 fn number(tabs: &mut [TabInfo]) {
@@ -146,5 +159,62 @@ fn select<'a>(tabs: &'a [TabInfo], hint: &str) -> Result<&'a TabInfo, AppError> 
             ErrorCode::AmbiguousTarget,
             format!("More than one tab matches {hint}"),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::tab_order::{order_text, stable_order};
+
+    #[test]
+    fn popup_uses_engine_info_when_saved_order_unavailable() {
+        let tab = TabInfo {
+            id: "new".into(),
+            index: 3,
+            title: "Popup".into(),
+            url: "https://example.test/".into(),
+        };
+        let info = number_popup(tab.clone(), Err(AppError::invalid_args("no tab listing")));
+        assert_eq!(info, tab);
+    }
+
+    #[test]
+    fn saved_order_precedes_new_tabs_in_opening_order() {
+        let page = |id: &str| PageTarget {
+            target_id: id.into(),
+            url: String::new(),
+            title: String::new(),
+            attached: false,
+            browser_context_id: None,
+        };
+        let mut saved = String::from("p7");
+        for listing in [
+            vec!["p1", "p7"],
+            vec!["p4", "p7", "p1"],
+            vec!["p6", "p1", "p4", "p7"],
+        ] {
+            saved = order_text(&stable_order(
+                listing.into_iter().map(page).collect(),
+                &saved,
+            ));
+        }
+        let order: Vec<_> = saved.lines().map(page).collect();
+        let mut tabs: Vec<_> = ["p4", "p7", "p6", "p1"]
+            .into_iter()
+            .map(|id| TabInfo {
+                id: id.into(),
+                index: usize::MAX,
+                url: String::new(),
+                title: String::new(),
+            })
+            .collect();
+        order_tabs(&order, &mut tabs);
+        assert_eq!(
+            tabs.iter()
+                .map(|tab| (tab.id.as_str(), tab.index))
+                .collect::<Vec<_>>(),
+            [("p7", 0), ("p1", 1), ("p4", 2), ("p6", 3)]
+        );
     }
 }
