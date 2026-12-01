@@ -106,3 +106,19 @@ fn a_hidden_target_error_keeps_its_code_and_names_no_word() {
         "{text}"
     );
 }
+
+#[test]
+fn an_open_step_echoes_its_address_with_secret_values_redacted() {
+    assert_eq!(
+        hidden("open https://a.test/cb?code=abc&state=1#access_token=xyz"),
+        "open https://a.test/cb?code=REDACTED&state=1"
+    );
+    assert_eq!(
+        hidden(r#"OPEN "https://a.test/?Token=abc" --new-tab"#),
+        r#"OPEN "https://a.test/?Token=REDACTED" --new-tab"#
+    );
+    assert_eq!(
+        hidden("open https://a.test/?q=rust#top"),
+        "open https://a.test/?q=rust#top"
+    );
+}
