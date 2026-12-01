@@ -25,7 +25,11 @@ pub(super) fn prepare(
     let result = collect(connection, page, deadline);
     let cleanup = Deadline::after(100).unwrap_or(deadline);
     let css_off = cdp(connection, page, "CSS.disable", json!({}), cleanup);
-    let dom_off = cdp(connection, page, "DOM.disable", json!({}), cleanup);
+    let dom_off = if connection.has_binding_session(&page.session_id) {
+        Ok(())
+    } else {
+        cdp(connection, page, "DOM.disable", json!({}), cleanup).map(|_| ())
+    };
     let late = connection.drain_events(|event| {
         event.session_id.as_deref() == session && event.method.starts_with("CSS.")
     });

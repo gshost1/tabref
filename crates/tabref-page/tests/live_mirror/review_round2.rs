@@ -1,3 +1,8 @@
+use std::io::{Read, Write};
+use std::net::TcpListener;
+
+use tabref_page::{arm_capture_watch, check_capture_watch};
+
 use super::*;
 
 fn fixture(html: &str) -> (common::Chrome, CdpConnection, PageSession, Mirror) {
@@ -197,4 +202,54 @@ fn uninstall_stops_the_observer_after_an_unpumped_navigation() {
     assert_eq!(inspect(&mut conn), "object");
     mirror.uninstall(&mut conn, deadline()).unwrap();
     assert_eq!(inspect(&mut conn), "undefined");
+}
+
+#[test]
+fn opaque_capture_watch_preserves_plain_shadow_tracking() {
+    if !live() {
+        return;
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let stylesheet = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0; 8192];
+        assert_ne!(stream.read(&mut request).unwrap(), 0);
+        let body = "#host { visibility: visible }";
+        write!(stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/css\r\nTiming-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        ).unwrap();
+    });
+    let (_chrome, mut conn, page, mut mirror) = fixture(&format!(
+        "<!doctype html><link rel=stylesheet href='http://127.0.0.1:{port}/style.css'><div id=host></div>"
+    ));
+    stylesheet.join().unwrap();
+    assert_eq!(
+        eval(
+            &mut conn,
+            &page.session_id,
+            "(() => { try { void document.styleSheets[0].cssRules; } catch (error) { return error.name; } })()"
+        ),
+        "SecurityError"
+    );
+    let watch = arm_capture_watch(&mut conn, &page, "opaque-mirror", deadline()).unwrap();
+    assert!(
+        !watch.blind,
+        "opaque stylesheet preparation did not succeed"
+    );
+    assert_eq!(
+        check_capture_watch(&mut conn, &page, &watch, deadline()),
+        "same"
+    );
+    eval(
+        &mut conn,
+        &page.session_id,
+        "document.querySelector('#host').attachShadow({mode:'open'}).textContent='after capture watch';",
+    );
+    pump_until(&mut mirror, &mut conn, |events| {
+        events
+            .iter()
+            .any(|event| added_text(event, "after capture watch"))
+    });
 }
