@@ -164,9 +164,7 @@ fn opaque_capture_watch_preserves_plain_shadow_tracking() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let stylesheet = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut request = [0; 8192];
-        assert_ne!(stream.read(&mut request).unwrap(), 0);
+        let mut stream = first_request(&listener);
         let body = "#host { visibility: visible }";
         write!(stream,
             "HTTP/1.1 200 OK\r\nContent-Type: text/css\r\nTiming-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -207,4 +205,16 @@ fn opaque_capture_watch_preserves_plain_shadow_tracking() {
             .iter()
             .any(|event| added_text(event, "after capture watch"))
     });
+}
+
+/// Chrome may open a spare connection before the one carrying the request
+/// and close it unused; serve the first connection that sends bytes.
+fn first_request(listener: &TcpListener) -> std::net::TcpStream {
+    loop {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0; 8192];
+        if stream.read(&mut request).unwrap_or(0) > 0 {
+            return stream;
+        }
+    }
 }
