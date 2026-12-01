@@ -26,6 +26,7 @@ fn subtree_text_joins_inline_runs_and_spaces_boxes() {
     dom.text(paragraph, ") marks", true);
     let tag = dom.element(paragraph, "span", &[], Some("inline-block"));
     dom.text(tag, "approving", true);
+    crate::engine::assert_fixture_round_trip(&dom);
     assert_eq!(
         subtree_text(&dom.tree, paragraph),
         "(of skin) marks approving"

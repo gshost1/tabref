@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used)]
 
 mod common;
+#[path = "legacy_engine/contract_parity.rs"]
+mod contract_parity;
 
 use tabref_cdp::{CdpConnection, PageSession, navigate};
 use tabref_core::contract::legacy::{LegacyReadback, LegacyReport};

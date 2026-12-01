@@ -22,6 +22,8 @@ use tabref_core::contract::{
 use crate::{CdpConnection, ElementToken, PageSession};
 
 pub use model::outline_of;
+#[cfg(test)]
+pub(crate) use model::{assert_fixture_round_trip, assert_outline_round_trip};
 
 pub struct LegacyEngine<'a> {
     connection: &'a mut CdpConnection,

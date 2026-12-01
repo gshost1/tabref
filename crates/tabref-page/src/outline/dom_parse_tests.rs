@@ -51,6 +51,10 @@ fn a_capture_reads_into_a_tree_with_attributes_layout_and_form_state() {
     assert_eq!(tree.nodes[5].form.input_value.as_deref(), Some("One"));
     assert_eq!(tree.body(), 2);
     assert_eq!(tree.find_backend(8), Some(7));
+    crate::engine::assert_outline_round_trip(&crate::OutlineInput {
+        trees,
+        ..crate::OutlineInput::default()
+    });
 }
 
 #[test]

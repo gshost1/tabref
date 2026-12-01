@@ -175,6 +175,61 @@ fn outline_block(block: &Block, label: &impl Fn(NodeId) -> Option<String>) -> cr
 }
 
 #[cfg(test)]
+#[track_caller]
+pub(crate) fn assert_fixture_round_trip(dom: &crate::outline::test_dom::TestDom) {
+    assert_outline_round_trip(&OutlineInput {
+        trees: vec![dom.tree.clone()],
+        ..OutlineInput::default()
+    });
+}
+
+#[cfg(test)]
+#[track_caller]
+pub(crate) fn assert_outline_round_trip(input: &OutlineInput) {
+    use tabref_core::contract::{Frames, PageModel};
+
+    let loaders = input
+        .trees
+        .iter()
+        .chain(input.frames.values().flatten())
+        .map(|tree| {
+            (
+                (tree.target_id.clone(), tree.frame_id.clone()),
+                "fixture-loader".to_owned(),
+            )
+        })
+        .collect();
+    let tracked = crate::outline::build::outline_with_origins(input, Some(&loaders));
+    let mut tokens = HashMap::new();
+    let mut builder = ModelBuilder {
+        input,
+        tokens: &mut tokens,
+    };
+    let model = PageModel {
+        tab: String::new(),
+        version: 1,
+        url: String::new(),
+        title: String::new(),
+        body: builder.block(tracked.outline.body, NodeId(1), tracked.body),
+        dialogs: builder.dialogs(tracked.outline.dialogs, NodeId(2), tracked.dialogs),
+        ref_order: Vec::new(),
+        frames: Frames {
+            stats: tracked.outline.frames,
+            skipped: Vec::new(),
+        },
+        truncated: None,
+    };
+    let restored = outline_of(&model, |id| {
+        let token = tokens.get(&id)?;
+        input
+            .refs
+            .get(&(token.target_id.clone(), token.backend_node_id))
+            .map(|label| label.ref_text.clone())
+    });
+    assert_eq!(restored, crate::build_outline(input));
+}
+
+#[cfg(test)]
 mod tests {
     use tabref_core::contract::{Frames, Item, NodeId, PageModel};
 
