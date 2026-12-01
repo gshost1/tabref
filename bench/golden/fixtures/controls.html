@@ -18,6 +18,7 @@
   <label><input type="radio" name="shipping" checked> Standard</label>
   <label><input type="radio" name="shipping"> Express</label>
   <label>Attachment <input type="file" onchange="statusLine.textContent = this.files[0].name"></label>
+  <input id="locked-file" type="file" disabled hidden>
   <label>Level <input type="range" value="30"></label>
   <label>Theme <input type="color" value="#112233"></label>
   <div contenteditable="true" role="textbox" aria-label="Comment">A note</div>

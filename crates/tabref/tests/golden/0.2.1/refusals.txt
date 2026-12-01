@@ -90,9 +90,15 @@ stderr:
 error ACTION_NOT_SUPPORTED (cdp_whole_value_input): type adds text to a text field; use fill for a number/date input (this is a number input)
 exit: 1
 
-$ tabref --json type Quantity 2
+$ tabref upload 'css=#locked-file' TMP/fixtures/report.csv
 stdout:
-{"version":"1.0","ok":false,"command":"type","error":{"code":"ACTION_NOT_SUPPORTED","message":"type adds text to a text field; use fill for a number/date input (this is a number input)","details":{"backend_node_id":5,"input_type":"number","kind":"cdp_whole_value_input"},"disposition":{"delivery":"not_delivered","retry":"safe"}}}
+stderr:
+error ACTION_NOT_SUPPORTED (cdp_not_file_input): input#locked-file is disabled and takes no files
+exit: 1
+
+$ tabref --json upload 'css=#locked-file' TMP/fixtures/report.csv
+stdout:
+{"version":"1.0","ok":false,"command":"upload","error":{"code":"ACTION_NOT_SUPPORTED","message":"input#locked-file is disabled and takes no files","details":{"kind":"cdp_not_file_input","reason":"disabled"},"disposition":{"delivery":"not_delivered","retry":"safe"}}}
 stderr:
 exit: 1
 

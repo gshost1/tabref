@@ -59,7 +59,8 @@ click Locked
 js 'throw "Fixture refusal"'
 --json js 'throw "Fixture refusal"'
 type Quantity 2
---json type Quantity 2
+upload css=#locked-file FIXTURES/report.csv
+--json upload css=#locked-file FIXTURES/report.csv
 snap --rows invalid
 --json snap --rows invalid
 click @s0000000:e1
@@ -238,3 +239,8 @@ open --launch URL/dialogs.html
 #! excluded: JSON error.details.waited_ms
 open --launch URL/controls.html
 --json click Locked
+
+# unsupported-type-json
+#! excluded: JSON error.details.backend_node_id
+open --launch URL/controls.html
+--json type Quantity 2
