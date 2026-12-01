@@ -1,0 +1,2 @@
+ok click [e5 button Save]
+no visible page change

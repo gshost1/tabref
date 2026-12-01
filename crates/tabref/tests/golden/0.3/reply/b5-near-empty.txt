@@ -1,0 +1,3 @@
+ok click [e5 button Save]
+note: the page was still rendering; tabref do wait --text <words you expect>, then tabref see
+no visible page change

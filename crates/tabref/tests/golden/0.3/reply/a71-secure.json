@@ -1,0 +1,130 @@
+{
+  "command": "tabref do fill e3 <redacted>",
+  "session": {
+    "tab": "tab-a",
+    "next": 300,
+    "refs": {
+      "tab-a": {
+        "1495254255": 3
+      }
+    },
+    "notes": [],
+    "cursor": {
+      "version": 1,
+      "shown": {
+        "ids": [
+          1495254255
+        ],
+        "cuts": []
+      }
+    }
+  },
+  "kind": "action",
+  "action": {
+    "fill": {
+      "text": "example-requested-secret"
+    }
+  },
+  "outcome": {
+    "target": 1495254255,
+    "delivery": {
+      "delivered": {
+        "verified": true
+      }
+    },
+    "settle": {
+      "ms": 12,
+      "end": "quiet",
+      "near_empty": false
+    },
+    "changes": {
+      "changes": {
+        "from": 1,
+        "to": 2,
+        "navigated": false,
+        "overflow": false,
+        "coverage": {
+          "unread_frames": 0,
+          "unchecked_blocks": 0
+        },
+        "churn": [],
+        "records": []
+      }
+    },
+    "events": [],
+    "readback": {
+      "field": {
+        "value": "example-readback-secret"
+      }
+    },
+    "legacy": null
+  },
+  "look": {
+    "model": {
+      "tab": "tab-a",
+      "version": 2,
+      "url": "https://fixture.test/cart",
+      "title": "Cart",
+      "body": {
+        "id": 2316239926,
+        "kind": "generic",
+        "items": [
+          {
+            "control": {
+              "id": 1495254255,
+              "name": "Password",
+              "role": "textfield",
+              "stable": {
+                "key": "anchor-591fc4ef",
+                "ambiguous": false
+              },
+              "href": null,
+              "value": "example-readback-secret",
+              "states": [
+                "type=password"
+              ],
+              "options": [],
+              "clickable": true,
+              "addressable": true
+            }
+          }
+        ],
+        "label": null,
+        "key": null,
+        "stable": null,
+        "rows_below": null
+      },
+      "dialogs": {
+        "id": 1926545838,
+        "kind": "dialogs",
+        "items": [],
+        "label": null,
+        "key": null,
+        "stable": null,
+        "rows_below": null
+      },
+      "ref_order": [
+        {
+          "id": 1495254255,
+          "role": "textfield",
+          "name": "Price"
+        }
+      ],
+      "frames": {
+        "stats": {
+          "shown": 0,
+          "tiny": 0,
+          "cross_origin": 0,
+          "empty": 0,
+          "unread": 0
+        },
+        "skipped": []
+      },
+      "truncated": null
+    },
+    "since": null
+  },
+  "before": null,
+  "new_tab": null,
+  "downloads": {}
+}

@@ -1,0 +1,195 @@
+{
+  "command": "tabref do click e5",
+  "session": {
+    "tab": "tab-a",
+    "next": 300,
+    "refs": {
+      "tab-a": {
+        "1495254255": 5
+      }
+    },
+    "notes": [],
+    "cursor": {
+      "version": 1,
+      "shown": {
+        "ids": [
+          1495254255
+        ],
+        "cuts": []
+      }
+    }
+  },
+  "kind": "action",
+  "action": {
+    "click": {
+      "count": 1
+    }
+  },
+  "outcome": {
+    "target": 1495254255,
+    "delivery": {
+      "delivered": {
+        "verified": true
+      }
+    },
+    "settle": {
+      "ms": 12,
+      "end": "quiet",
+      "near_empty": false
+    },
+    "changes": {
+      "changes": {
+        "from": 1,
+        "to": 2,
+        "navigated": false,
+        "overflow": false,
+        "coverage": {
+          "unread_frames": 0,
+          "unchecked_blocks": 0
+        },
+        "churn": [],
+        "records": []
+      }
+    },
+    "events": [
+      {
+        "exception": {
+          "text": "TypeError: [x] is undefined",
+          "source": "app.js:12"
+        }
+      },
+      {
+        "console": {
+          "text": "Failed to load [resource]",
+          "level": "error"
+        }
+      },
+      {
+        "exception": {
+          "text": "Oops",
+          "source": null
+        }
+      },
+      {
+        "exception": {
+          "text": "four",
+          "source": null
+        }
+      },
+      {
+        "console": {
+          "text": "five",
+          "level": "error"
+        }
+      },
+      {
+        "console": {
+          "text": "information",
+          "level": "info"
+        }
+      },
+      {
+        "request": {
+          "id": "r-4ff",
+          "method": "GET",
+          "url": "https://fixture.test/cart",
+          "status": 200,
+          "bytes": 1,
+          "ms": 20
+        }
+      },
+      {
+        "exception": {
+          "text": "extra",
+          "source": null
+        }
+      },
+      {
+        "console": {
+          "text": "six",
+          "level": "error"
+        }
+      },
+      {
+        "console": {
+          "text": "seven",
+          "level": "error"
+        }
+      },
+      {
+        "console": {
+          "text": "eight",
+          "level": "error"
+        }
+      }
+    ],
+    "readback": null,
+    "legacy": null
+  },
+  "look": {
+    "model": {
+      "tab": "tab-a",
+      "version": 2,
+      "url": "https://fixture.test/cart",
+      "title": "Cart",
+      "body": {
+        "id": 2316239926,
+        "kind": "generic",
+        "items": [
+          {
+            "control": {
+              "id": 1495254255,
+              "name": "Save",
+              "role": "button",
+              "stable": {
+                "key": "anchor-591fc4ef",
+                "ambiguous": false
+              },
+              "href": null,
+              "value": null,
+              "states": [],
+              "options": [],
+              "clickable": true,
+              "addressable": true
+            }
+          }
+        ],
+        "label": null,
+        "key": null,
+        "stable": null,
+        "rows_below": null
+      },
+      "dialogs": {
+        "id": 1926545838,
+        "kind": "dialogs",
+        "items": [],
+        "label": null,
+        "key": null,
+        "stable": null,
+        "rows_below": null
+      },
+      "ref_order": [
+        {
+          "id": 1495254255,
+          "role": "button",
+          "name": "Save"
+        }
+      ],
+      "frames": {
+        "stats": {
+          "shown": 0,
+          "tiny": 0,
+          "cross_origin": 0,
+          "empty": 0,
+          "unread": 0
+        },
+        "skipped": []
+      },
+      "truncated": null
+    },
+    "since": null
+  },
+  "before": null,
+  "new_tab": null,
+  "downloads": {}
+}
