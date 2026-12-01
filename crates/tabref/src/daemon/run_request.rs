@@ -67,8 +67,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn daemon_keeps_client_caller_or_uses_local_for_missing_caller() {
-        assert_eq!(request_caller(None), CallerId("local".into()));
+    fn daemon_keeps_client_caller_or_uses_default_for_missing_caller() {
+        assert_eq!(request_caller(None), CallerId("default".into()));
         assert_eq!(
             request_caller(Some(CallerId("client".into()))),
             CallerId("client".into())
