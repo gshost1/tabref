@@ -179,7 +179,7 @@ def cleanup(binary, extra, env, endpoints):
         raise ValueError("\n".join(failures))
 
 
-def run_section(binary, extra, commands, port):
+def run_section(binary, extra, commands, port, chrome_temp):
     if not commands:
         raise ValueError("empty section")
     previous = []
@@ -190,7 +190,7 @@ def run_section(binary, extra, commands, port):
         env = os.environ.copy()
         for name in ("TABREF_CDP", "TABREF_NO_DAEMON", "TABREF_REFS"):
             env.pop(name, None)
-        env.update(TABREF_HOME=str(root / "state"), HOME=str(root))
+        env.update(TABREF_HOME=str(root / "state"), HOME=str(root), TMPDIR=chrome_temp)
         paths = {"URL": f"http://127.0.0.1:{port.decode()}", "TMP": str(root)}
         paths["FIXTURES"] = str(root / "fixtures")
         (root / "fixtures").symlink_to(HERE / "fixtures", target_is_directory=True)
@@ -229,22 +229,17 @@ def terminate(_signal_number, _frame):
     raise SystemExit(143)
 
 
-def check_chrome_socket_path():
+def check_chrome_socket_path(temp):
     limit = {"linux": 107, "darwin": 103}.get(sys.platform)
     if limit is None:
         return
-    temp = os.environ.get("TMPDIR") or "/tmp"
     socket = os.path.join(temp, "com.google.Chrome.XXXXXX", "SingletonSocket")
     if len(os.fsencode(socket)) > limit:
         raise ValueError(f"TMPDIR {temp!r} is too long for Chrome's Unix socket "
                          f"({limit} bytes maximum); use a shorter TMPDIR")
 
 
-def main():
-    signal.signal(signal.SIGTERM, terminate)
-    binary, output = map(lambda arg: Path(arg).resolve(), sys.argv[1:])
-    extra = shlex.split(os.environ.get("GOLDEN_EXTRA_ARGS", ""))
-    check_chrome_socket_path()
+def capture(binary, output, extra, chrome_temp):
     output.mkdir(parents=True, exist_ok=True)
     with subprocess.Popen([sys.executable, "-I", HERE / "serve.py"], stdout=subprocess.PIPE) as server:
         try:
@@ -254,7 +249,7 @@ def main():
             if len(port) != 5 or not 10000 <= int(port) <= 65535:
                 raise ValueError(f"fixture server reported port {port.decode()}; expected five digits (10000–65535)")
             for name, commands in sections():
-                transcript = run_section(binary, extra, commands, port)
+                transcript = run_section(binary, extra, commands, port, chrome_temp)
                 (output / f"{name}.txt").write_bytes(transcript)
         finally:
             if server.poll() is None:
@@ -263,6 +258,16 @@ def main():
                 server.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 server.kill()
+
+
+def main():
+    signal.signal(signal.SIGTERM, terminate)
+    binary, output = map(lambda arg: Path(arg).resolve(), sys.argv[1:])
+    extra = shlex.split(os.environ.get("GOLDEN_EXTRA_ARGS", ""))
+    with tempfile.TemporaryDirectory(prefix="c", dir=os.environ.get("TMPDIR") or None) as temp:
+        chrome_temp = os.path.abspath(temp)
+        check_chrome_socket_path(chrome_temp)
+        capture(binary, output, extra, chrome_temp)
 
 
 if __name__ == "__main__":
