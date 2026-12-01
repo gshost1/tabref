@@ -129,15 +129,16 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
   `apply(model(from), set) == model(to)` [G-F1].
 - **Net change:** `changes_since` returns the net change over the range: at most one
   Text/Value/States/Replaced per id (first old, last new); a node added and removed inside the range
-  is left out. `overflow` counts net records (`record_cap`, default 2,000) [B7].
+  is left out. `overflow: true` (records empty) when the net set for the range exceeds `record_cap`
+  (default 2,000) [B7].
   A `Removed` block takes its whole subtree; a set never also removes a node inside it (`NestedRemoval`),
   unless that node, or a node between it and the block, leaves the block by a `Moved` in the same set.
 - **Versions** only grow for the life of the engine instance, across navigations. `version` bumps once
   per applied batch; a no-op batch (same text written back) bumps nothing [G-C7, N7].
 - **Gone vs navigated:** a version from an earlier document of the tab → `Changes { navigated: true,
   records: [] }`. `Gone` only for a version this instance never issued (salt mismatch, restart) or one
-  older than history (`history_versions`, default 64, or `record_cap` records, whichever is less)
-  [G-F2, E-F13].
+  older than history (`history_versions`, default 64; history is bounded by versions only, so a range
+  inside history with too many net records is `overflow`, not `Gone`) [G-F2, E-F13].
 - **Order is fixed** so recordings replay byte for byte: dependencies first (a `Moved` out of a block
   precedes its `Removed`; a parent's `Added` precedes anything placed in it; a record placed `after` an
   anchor that is itself removed precedes that `Removed`; an anchor that survives creates no tie to it). Independent records sort
@@ -350,7 +351,9 @@ outside your area: ask the orchestrator; do not make it.
    keeps its id (token hash, §2); an unresolvable id is `stale_ref` as in 0.2, never `cdp_node_gone`
    (§5); Select fires 0.2's synthetic input/change events (§5); settle keeps 0.2.1's constants, ignores
    `EngineConfig.settle`, and reports only what 0.2 knew (`Quiet`, or `Capped` at 0.2's cap; never
-   `Busy`) (§7); console and request events are empty (§8); no per-frame node budget (§3).
+   `Busy`) (§7); console and request events are empty (§8); no per-frame node budget (§3); `Scroll` uses 0.2's
+   page-script scroll, not a trusted wheel event (§5). 0.2's "still rendering" maps to
+   `near_empty: true`, never to `Busy`.
    4b. **Prototype go/no-go** (George, 2026-11-30), `bench/mirror/gonogo.py`, free, local, laptop
    [G-F13]: on 3 dev pages, (a) `see` right after a page change (legacy can't serve it from its
    capture cache): median CLI wall time ≥ 5× faster than legacy; snaps of an unchanged page are reported,
