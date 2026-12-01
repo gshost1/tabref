@@ -1,0 +1,75 @@
+{
+  "command": "see --find",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "hits": [
+    {
+      "hits": 1,
+      "section": [],
+      "line": "Needle 1",
+      "control": {
+        "id": 11529215046068850256,
+        "stable": {"key":"sk1:https://fixture.test/*:button:Needle control","ambiguous":false},
+        "role": "button",
+        "name": "Needle control",
+        "href": null,
+        "value": null,
+        "states": [],
+        "options": [],
+        "clickable": true,
+        "addressable": true
+      },
+      "hidden": true,
+      "expander": {
+        "id": 11529215046068842329,
+        "stable": {"key":"sk1:https://fixture.test/*:button:Show needle","ambiguous":false},
+        "role": "button",
+        "name": "Show needle",
+        "href": null,
+        "value": null,
+        "states": ["collapsed"],
+        "options": [],
+        "clickable": true,
+        "addressable": true
+      }
+    },
+    {"hits":1,"section":[],"line":"Needle 2","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 3","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 4","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 5","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 6","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 7","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 8","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 9","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 10","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 11","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 12","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 13","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 14","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 15","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 16","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 17","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 18","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 19","control":null,"hidden":false,"expander":null},
+    {"hits":1,"section":[],"line":"Needle 20","control":null,"hidden":false,"expander":null},
+    {
+      "hits": 1,
+      "section": [],
+      "line": "Needle 21",
+      "control": {
+        "id": 11529215046068858183,
+        "stable": {"key":"sk1:https://fixture.test/*:button:Omitted","ambiguous":false},
+        "role": "button",
+        "name": "Omitted",
+        "href": null,
+        "value": null,
+        "states": [],
+        "options": [],
+        "clickable": true,
+        "addressable": true
+      },
+      "hidden": false,
+      "expander": null
+    }
+  ],
+  "options": {"text":"Needle"}
+}

@@ -1,0 +1,3 @@
+page "Controls" https://fixture.test/page
+[e1 textbox Type \[notes\] = "a⏎b" options: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA… | Choice 2 | Choice 3 | Choice 4 | Choice 5 | Choice 6 | Choice 7 | Choice 8 | Choice 9 | Choice 10 | Choice 11 | Choice 12 | Choice 13 | Choice 14 | Choice 15 | Choice 16 | Choice 17 | Choice 18 | Choice 19 | Choice 20 | … 1 more (focused) (selected) (readonly) (required) (invalid)]
+-- 1 lines, 370 chars, all shown

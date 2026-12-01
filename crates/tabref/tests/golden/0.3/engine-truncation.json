@@ -1,0 +1,34 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Truncated",
+    "body": {
+      "id": 11529215046068660747,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 11529215046068652820,
+            "kind": "paragraph",
+            "items": [{"text":{"id":11529215046068644893,"text":"Read already."}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":11529215046068668674,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": {"frames":[{"frame":"main","nodes_left":1000},{"frame":"child","nodes_left":240}]}
+  },
+  "options": {}
+}

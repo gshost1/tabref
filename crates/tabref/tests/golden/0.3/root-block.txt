@@ -1,0 +1,5 @@
+page "Root" https://fixture.test/page
+[e5] Details:
+  A block to read.
+  [e6 button Chosen]
+-- 3 lines, 54 chars, all shown

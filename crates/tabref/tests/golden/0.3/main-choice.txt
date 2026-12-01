@@ -1,0 +1,4 @@
+page "Main" https://fixture.test/page
+## Story
+A longer report about the council decision.
+-- 2 lines, 53 chars, all shown
