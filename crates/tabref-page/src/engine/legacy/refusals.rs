@@ -43,9 +43,15 @@ pub(super) fn refusal(error: AppError) -> Refusal {
             _ => RefusalCode::CdpProtocolError,
         })
     };
+    let mut details = error.details.clone().unwrap_or_default();
+    if code == RefusalCode::CdpNodeNotRendered
+        && let Some(details) = details.as_object_mut()
+    {
+        details.remove("backend_node_id");
+    }
     Refusal {
         code,
-        details: error.details.clone().unwrap_or_default(),
+        details,
         candidates: Vec::new(),
         legacy: Some(error),
     }
