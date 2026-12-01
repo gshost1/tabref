@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tabref_cdp::{PageSession, navigate};
 use tabref_core::{AppError, Deadline};
-use tabref_page::{LoadWatch, LocateIntent, PageInfo, Word, evaluate, page_text, read_element};
+use tabref_page::{LoadWatch, LocateIntent, PageInfo, Word, page_text, read_element};
 
 use super::act_target::resolve_target;
 use super::action_report::dialog_lines;
@@ -16,6 +16,7 @@ use super::dialog_report::{error_with_dialogs, kept_page, navigation_dialogs};
 use super::download_lines::{download_json, download_line};
 use super::downloads;
 use super::find;
+use super::js;
 use super::new_tab::{in_new_tab, new_tab_address, open_tab};
 use super::open::normalize_url;
 use super::open_settle::settle_after;
@@ -289,8 +290,7 @@ pub(crate) fn js_step(
             .split_once(char::is_whitespace)
             .map_or_else(String::new, |(_, rest)| rest.trim().to_owned()),
     };
-    let page = session.page()?;
-    let value = evaluate(session.connection(), &page, &expression, deadline)?;
+    let value = js::evaluate(session, &expression, deadline)?;
     let shown = match &value {
         Value::String(text) => text.clone(),
         other => other.to_string(),

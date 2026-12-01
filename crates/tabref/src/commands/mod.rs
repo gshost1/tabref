@@ -29,6 +29,7 @@ pub(crate) mod hover;
 pub(crate) mod js;
 pub(crate) mod kept_download;
 #[allow(dead_code)]
+mod legacy_engine_call;
 mod legacy_receipt;
 pub(crate) mod new_tab;
 pub(crate) mod open;

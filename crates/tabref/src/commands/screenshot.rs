@@ -1,10 +1,12 @@
 use std::path::Path;
 
 use serde_json::json;
+use tabref_core::contract::Engine;
 use tabref_core::{AppError, resolve_state_root, write_atomic};
 use tabref_page::{ActionNeed, CapturedImage, LocateIntent, capture_screenshot, png_size};
 
 use super::act_target::resolve_target;
+use super::legacy_engine_call::on_current_page;
 use super::screenshot_path::{default_out, screenshot_path};
 use super::target_spec::TargetSpec;
 use crate::output::outcome::Outcome;
@@ -40,9 +42,14 @@ pub(crate) fn run(
             (image, Some(element.label))
         }
         None => {
-            let page = session.page()?;
-            let image = capture_screenshot(session.connection(), &page, None, deadline)
-                .map_err(|error| hidden_hint(session, error))?;
+            let shot = on_current_page(session, |engine, tab| {
+                engine.screenshot(tab, None, deadline)
+            })
+            .map_err(|error| hidden_hint(session, error))?;
+            let image = CapturedImage {
+                png: shot.png,
+                device_scale: shot.device_scale,
+            };
             (image, None)
         }
     };

@@ -3,14 +3,14 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tabref_cdp::{PageSession, is_timeout};
+use tabref_core::contract::{Engine, WaitFor, WaitOutcome};
 use tabref_core::{AppError, Deadline, DeliverySemantics, ErrorCode};
-use tabref_page::{
-    ElementState, ElementToken, LocateIntent, wait_for_state, wait_for_text, wait_for_url,
-};
+use tabref_page::{ElementState, ElementToken, LocateIntent, wait_for_state, wait_for_text};
 
 use super::act_target::resolve_target;
 use super::download_lines::{download_json, download_line};
 use super::download_wait::wait_download;
+use super::legacy_engine_call::on_current_page;
 use super::target_spec::TargetSpec;
 use super::wait_condition::Condition;
 use crate::output::outcome::Outcome;
@@ -50,13 +50,14 @@ pub(crate) fn wait_for(
     show: bool,
 ) -> Result<(String, Value), AppError> {
     match condition {
-        Condition::Text(text) | Condition::Gone(text) => {
-            let page = session.page()?;
-            let present = matches!(condition, Condition::Text(_));
-            if !wait_for_text(session.connection(), &page, text, present, deadline)? {
+        Condition::Text(text) => {
+            let outcome = on_current_page(session, |engine, tab| {
+                engine.wait(tab, WaitFor::Text(text.clone()), deadline)
+            })?;
+            if outcome != (WaitOutcome::Text { held: true }) {
                 return Err(timed_out(condition, deadline));
             }
-            if !present || !show {
+            if !show {
                 return Ok((String::new(), Value::Null));
             }
             let captured = session.capture()?;
@@ -68,10 +69,20 @@ pub(crate) fn wait_for(
                 .join("\n");
             Ok((shown, Value::Null))
         }
-        Condition::Url(part) => {
+        Condition::Gone(text) => {
             let page = session.page()?;
-            let reached = wait_for_url(session.connection(), &page, part, deadline)?
-                .ok_or_else(|| timed_out(condition, deadline))?;
+            if !wait_for_text(session.connection(), &page, text, false, deadline)? {
+                return Err(timed_out(condition, deadline));
+            }
+            Ok((String::new(), Value::Null))
+        }
+        Condition::Url(part) => {
+            let WaitOutcome::Url(Some(reached)) = on_current_page(session, |engine, tab| {
+                engine.wait(tab, WaitFor::Url(part.clone()), deadline)
+            })?
+            else {
+                return Err(timed_out(condition, deadline));
+            };
             Ok((reached, Value::Null))
         }
         Condition::Idle => {
