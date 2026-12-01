@@ -36,6 +36,13 @@
       }
     },
     {
+      "moved": {
+        "id": 40,
+        "parent": 100,
+        "after": 11
+      }
+    },
+    {
       "removed": {
         "id": 10,
         "item": {
@@ -55,13 +62,6 @@
             "stable": null
           }
         }
-      }
-    },
-    {
-      "moved": {
-        "id": 40,
-        "parent": 100,
-        "after": 11
       }
     },
     {
