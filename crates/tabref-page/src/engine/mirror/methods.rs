@@ -260,6 +260,7 @@ impl Engine for MirrorEngine {
         condition: WaitFor,
         deadline: Deadline,
     ) -> Result<WaitOutcome, AppError> {
+        let before = self.before_verify(tab);
         let binding = if let WaitFor::Element {
             target: Target::Id(id),
             state,
@@ -269,6 +270,7 @@ impl Engine for MirrorEngine {
             match self.token(tab, *id, deadline) {
                 Ok(token) => Some((*id, token)),
                 Err(error) if state.absent() && error.code == tabref_core::ErrorCode::StaleRef => {
+                    self.verify(tab, before.as_ref(), deadline)?;
                     return Ok(WaitOutcome::Element(StateWait {
                         held: true,
                         now: "gone".into(),
@@ -285,6 +287,7 @@ impl Engine for MirrorEngine {
         }
         let result = legacy.wait(tab, condition, deadline)?;
         self.sync(tab, deadline)?;
+        self.verify(tab, before.as_ref(), deadline)?;
         Ok(result)
     }
 

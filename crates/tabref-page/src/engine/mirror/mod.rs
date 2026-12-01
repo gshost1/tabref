@@ -1,4 +1,5 @@
 mod ax;
+mod block_kind;
 mod connection;
 mod diff;
 mod history;
@@ -6,6 +7,7 @@ mod live;
 mod methods;
 mod model;
 mod options;
+mod processing;
 mod project;
 mod recording;
 pub mod replay;

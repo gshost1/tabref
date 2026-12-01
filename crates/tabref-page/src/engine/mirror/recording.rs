@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::json;
 use tabref_core::{
     AppError,
-    contract::{Block, ChangeSet, Event, Item, PageModel},
+    contract::{Block, BlockKind, ChangeSet, Event, Item, PageModel, STATE_ORDER},
 };
 
 pub(super) struct Recording {
@@ -85,6 +85,10 @@ impl Recording {
             &mut missed,
             &mut extra,
         );
+        for entry in &mut extra {
+            *entry = format!("stale: {entry}");
+        }
+        missed.extend(extra.iter().cloned());
         if !replayed {
             missed.push("change replay".into());
         }
@@ -144,30 +148,47 @@ fn compare_order(
 }
 
 fn signatures(model: &PageModel) -> BTreeMap<String, usize> {
-    fn visit(block: &Block, counts: &mut BTreeMap<String, usize>) {
+    fn visit(block: &Block, ancestors: &mut Vec<BlockKind>, counts: &mut BTreeMap<String, usize>) {
+        ancestors.push(match block.kind {
+            BlockKind::AlertDialog => BlockKind::Dialog,
+            _ => block.kind.clone(),
+        });
+        let path = format!("{ancestors:?}");
+        *counts.entry(format!("{path}:block")).or_default() += 1;
         for item in &block.items {
             match item {
                 Item::Text { text, .. } => {
                     for token in text.split_whitespace() {
-                        *counts.entry(format!("text:{token}")).or_default() += 1;
+                        *counts.entry(format!("{path}:text:{token}")).or_default() += 1;
                     }
                 }
                 Item::Control(control) => {
+                    let mut states: Vec<_> = control.states.iter().map(String::as_str).collect();
+                    states.sort_by_key(|state| {
+                        (
+                            STATE_ORDER
+                                .iter()
+                                .position(|&token| token == *state)
+                                .unwrap_or(STATE_ORDER.len()),
+                            *state,
+                        )
+                    });
                     *counts
                         .entry(format!(
-                            "{}:{}:{:?}",
-                            control.role, control.name, control.value
+                            "{path}:{}:{:?}:{:?}:{states:?}:{:?}",
+                            control.role, control.name, control.value, control.href
                         ))
                         .or_default() += 1;
                 }
-                Item::Block(block) => visit(block, counts),
+                Item::Block(block) => visit(block, ancestors, counts),
                 Item::Break { .. } => {}
             }
         }
+        ancestors.pop();
     }
     let mut counts = BTreeMap::new();
-    visit(&model.body, &mut counts);
-    visit(&model.dialogs, &mut counts);
+    visit(&model.body, &mut vec![], &mut counts);
+    visit(&model.dialogs, &mut vec![], &mut counts);
     counts
 }
 
@@ -189,10 +210,8 @@ fn write_json(path: &Path, value: &impl Serialize) -> Result<(), AppError> {
 fn append(path: &Path, value: &impl Serialize) -> Result<(), AppError> {
     let mut encoded = serde_json::to_vec(value)?;
     encoded.push(b'\n');
-    OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)?
-        .write_all(&encoded)?;
+    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    file.write_all(&encoded)?;
+    file.flush()?;
     Ok(())
 }

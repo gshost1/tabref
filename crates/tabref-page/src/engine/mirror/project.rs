@@ -11,6 +11,7 @@ use crate::outline::text_runs::collapse_run;
 use super::{
     MirrorModelStore,
     ax::AxCache,
+    block_kind::block_kind,
     options::options,
     replay::{FrameDom, Impact},
 };
@@ -69,6 +70,11 @@ impl Projection {
                     break;
                 }
                 self.fragments.remove(&id);
+                if let Some(shadow) = input.dom.nodes.get(&id).and_then(|node| node.shadow) {
+                    for child in input.dom.descendants([shadow]) {
+                        self.fragments.remove(&child);
+                    }
+                }
                 at = input.dom.parents.get(&id).copied();
             }
         }
@@ -104,7 +110,7 @@ impl Projection {
             let Some(node) = input.dom.nodes.get(&id) else {
                 continue;
             };
-            stack.extend(node.kids.iter().chain(&node.shadow).rev().copied());
+            stack.extend(flat_children(node).into_iter().rev());
             if retained(id) {
                 if !known.contains(&id) {
                     let at = preceding
@@ -233,6 +239,11 @@ impl Projection {
         ) || facts.is_some_and(|f| {
             f.display == "none" || f.visibility != "visible" || f.content_visibility == "hidden"
         }) || node.attrs.contains_key("hidden") && facts.is_none()
+            || node
+                .attrs
+                .get("aria-hidden")
+                .is_some_and(|value| value == "true")
+            || node.attrs.contains_key("inert")
             || tag == "dialog" && node.properties.open != Some(true)
         {
             return Ok(Fragment::default());
@@ -251,7 +262,16 @@ impl Projection {
                 stable: stable(&input.dom.url, &ax.role, &name),
                 role: ax.role.clone(),
                 name,
-                href: node.attrs.get("href").cloned(),
+                href: node
+                    .attrs
+                    .get("href")
+                    .filter(|href| {
+                        !href
+                            .trim_start()
+                            .to_ascii_lowercase()
+                            .starts_with("javascript:")
+                    })
+                    .map(|href| crate::outline::url_resolve::resolve_href(&input.dom.url, href)),
                 value: node
                     .properties
                     .value
@@ -276,11 +296,7 @@ impl Projection {
             return Ok(single(control.clone()));
         }
         let closed_details = tag == "details" && node.properties.open != Some(true);
-        let children = if let Some(shadow) = node.shadow {
-            vec![shadow]
-        } else {
-            node.kids.clone()
-        };
+        let children = flat_children(node);
         let mut result = self.children(
             children.into_iter().filter(|id| {
                 !closed_details
@@ -296,6 +312,17 @@ impl Projection {
         )?;
         if let Some(control) = control {
             result.items.insert(0, control);
+        }
+        if let [Item::Block(only)] = result.items.as_mut_slice()
+            && only.kind == BlockKind::Generic
+            && only.label.is_none()
+            && !matches!(kind, Some(BlockKind::Frame))
+        {
+            result.items = std::mem::take(&mut only.items);
+        } else if kind == Some(BlockKind::Generic)
+            && matches!(result.items.as_slice(), [Item::Block(_)])
+        {
+            return Ok(result);
         }
         if let Some(kind) = kind {
             if result.items.is_empty()
@@ -321,6 +348,16 @@ impl Projection {
             }
         }
         Ok(result)
+    }
+}
+
+fn flat_children(node: &Node) -> Vec<DomId> {
+    if let Some(shadow) = node.shadow {
+        vec![shadow]
+    } else if let Some(assigned) = &node.properties.assigned {
+        assigned.clone()
+    } else {
+        node.kids.clone()
     }
 }
 
@@ -351,43 +388,4 @@ fn stable(url: &str, role: &str, name: &str) -> StableKey {
         ),
         ambiguous: true,
     }
-}
-
-fn block_kind(node: &Node, facts: Option<&Facts>) -> Option<BlockKind> {
-    match node.attrs.get("role").map(String::as_str) {
-        Some("dialog") => return Some(BlockKind::Dialog),
-        Some("alertdialog") => return Some(BlockKind::AlertDialog),
-        _ => {}
-    }
-    let tag = node.tag.as_deref()?;
-    Some(match tag {
-        "html" | "body" => return None,
-        "p" => BlockKind::Paragraph,
-        "h1" => BlockKind::Heading(1),
-        "h2" => BlockKind::Heading(2),
-        "h3" => BlockKind::Heading(3),
-        "h4" => BlockKind::Heading(4),
-        "h5" => BlockKind::Heading(5),
-        "h6" => BlockKind::Heading(6),
-        "ol" | "ul" | "dl" => BlockKind::List,
-        "li" => BlockKind::ListItem,
-        "table" => BlockKind::Table,
-        "tr" => BlockKind::Row,
-        "td" => BlockKind::Cell,
-        "th" => BlockKind::HeaderCell,
-        "main" | "nav" | "header" | "footer" | "aside" | "form" | "search" => {
-            BlockKind::Landmark(tag.to_owned())
-        }
-        "dialog" => BlockKind::Dialog,
-        "details" => BlockKind::Details,
-        "pre" => BlockKind::Pre,
-        "iframe" | "frame" => BlockKind::Frame,
-        "dt" => BlockKind::Term,
-        "dd" => BlockKind::Description,
-        "blockquote" => BlockKind::Quote,
-        _ if facts.is_some_and(|f| crate::outline::element_kind::is_block_display(&f.display)) => {
-            BlockKind::Generic
-        }
-        _ => return None,
-    })
 }

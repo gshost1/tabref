@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde_json::json;
 use tabref_cdp::{CdpConnection, is_node_gone};
@@ -16,19 +16,25 @@ use crate::tree::{
 
 use super::replay::{FrameDom, Impact};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct AxCache {
     pub controls: HashMap<NodeId, AxControl>,
     pub order: Vec<NodeId>,
     backends: HashMap<NodeId, i64>,
 }
 
+#[derive(Clone)]
 pub(super) struct AxControl {
     pub role: String,
     pub name: Option<String>,
     pub value: Option<String>,
     pub states: Vec<String>,
     pub clickable: bool,
+}
+
+pub(super) struct AxWork {
+    dirty: Vec<NodeId>,
+    pending: VecDeque<NodeId>,
 }
 
 impl AxCache {
@@ -80,21 +86,44 @@ impl AxCache {
         impact: &Impact,
         deadline: Deadline,
     ) -> Result<Vec<NodeId>, AppError> {
+        let mut work = self.begin_refresh(dom, impact);
+        self.resume_refresh((conn, mirror, world), &mut work, deadline)?;
+        Ok(work.dirty)
+    }
+
+    pub fn begin_refresh(&mut self, dom: &FrameDom, impact: &Impact) -> AxWork {
         let dirty = self.dirty(dom, impact);
         for id in &impact.removed {
             self.controls.remove(id);
             self.backends.remove(id);
         }
-        let mut wanted = Vec::new();
-        for &id in &dirty {
-            if let Some(backend) = self.backend((conn, mirror, world), id, deadline)? {
-                wanted.push((id, backend));
-            } else {
-                self.controls.remove(&id);
-            }
+        self.order.retain(|id| !impact.removed.contains(id));
+        AxWork {
+            pending: dirty.iter().copied().collect(),
+            dirty,
         }
-        for wave in wanted.chunks(64) {
-            let calls: Vec<_> = wave
+    }
+
+    pub fn resume_refresh(
+        &mut self,
+        (conn, mirror, world): (&mut CdpConnection, &Mirror, &FrameWorld),
+        work: &mut AxWork,
+        deadline: Deadline,
+    ) -> Result<(), AppError> {
+        while !work.pending.is_empty() {
+            if deadline.is_expired() {
+                return Err(deadline.timeout_error());
+            }
+            let wave: Vec<_> = work.pending.iter().take(8).copied().collect();
+            let mut wanted = Vec::new();
+            for &id in &wave {
+                if let Some(backend) = self.backend((conn, mirror, world), id, deadline)? {
+                    wanted.push((id, backend));
+                } else {
+                    self.controls.remove(&id);
+                }
+            }
+            let calls: Vec<_> = wanted
                 .iter()
                 .map(|(_, backend)| {
                     (
@@ -104,7 +133,8 @@ impl AxCache {
                 })
                 .collect();
             for ((id, backend), reply) in
-                wave.iter()
+                wanted
+                    .iter()
                     .zip(conn.call_all(&calls, Some(&world.session_id), deadline)?)
             {
                 let found = parse_nodes(reply)?
@@ -117,9 +147,9 @@ impl AxCache {
                     self.controls.remove(id);
                 }
             }
+            work.pending.drain(..wave.len());
         }
-        self.order.retain(|id| !impact.removed.contains(id));
-        Ok(dirty)
+        Ok(())
     }
 
     pub fn backend(
@@ -153,6 +183,12 @@ impl AxCache {
                 .is_some_and(|node| candidate(node) || self.controls.contains_key(id))
         };
         let mut dirty = HashSet::new();
+        dirty.extend(
+            dom.descendants(impact.subtree.iter().copied())
+                .into_iter()
+                .filter(candidate),
+        );
+        let mut wrapping_labels = HashSet::new();
         let mut labels = HashSet::new();
         for id in impact.touched.iter().chain(&impact.added) {
             let mut at = Some(*id);
@@ -163,12 +199,18 @@ impl AxCache {
                 if let Some(node) = dom.nodes.get(&id) {
                     labels.extend(node.attrs.get("id").map(String::as_str));
                     if node.tag.as_deref() == Some("label") {
+                        wrapping_labels.insert(id);
                         labels.extend(node.attrs.get("for").map(String::as_str));
                     }
                 }
                 at = dom.parents.get(&id).copied();
             }
         }
+        dirty.extend(
+            dom.descendants(wrapping_labels)
+                .into_iter()
+                .filter(candidate),
+        );
         if !labels.is_empty() {
             dirty.extend(
                 dom.nodes
@@ -191,6 +233,12 @@ impl AxCache {
         let mut sorted: Vec<_> = dirty.into_iter().collect();
         sorted.sort_unstable();
         sorted
+    }
+}
+
+impl AxWork {
+    pub fn dirty(&self) -> &[NodeId] {
+        &self.dirty
     }
 }
 

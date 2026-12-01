@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use tabref_cdp::{CdpConnection, PageSession, list_frames};
 use tabref_core::{
     AppError, Deadline,
-    contract::{BlockKind, Coverage, Frames, PageModel, TabId, TruncatedFrame, Truncation},
+    contract::{BlockKind, Coverage, Frames, Item, PageModel, TabId, TruncatedFrame, Truncation},
 };
 
 use crate::mirror::{FrameWorld, Mirror};
@@ -26,27 +26,19 @@ impl Tab {
     ) -> Result<(), AppError> {
         let Some(world) = world else { return Ok(()) };
         let dom = FrameDom::new(mirror.dump(conn, &world.frame_id, Some(budget), deadline)?);
-        if world.frame_id == page.target_id && dom.doc != self.document {
-            for frame in self.frames.keys() {
-                ids.forget_frame(&page.target_id, frame);
-            }
-            self.frames.clear();
-            self.document.clone_from(&dom.doc);
-            self.roots = None;
-        }
+        let navigation = world.frame_id == page.target_id && dom.doc != self.document;
         let replacement = self
             .frames
             .get(&world.frame_id)
             .is_none_or(|frame| frame.dom.doc != dom.doc);
-        ids.set_frame_document(&page.target_id, &world.frame_id, &dom.doc);
         let ax = if replacement {
             AxCache::load(conn, mirror, &world, &dom, deadline)?
         } else {
             let old = self
                 .frames
-                .get_mut(&world.frame_id)
+                .get(&world.frame_id)
                 .ok_or_else(|| AppError::internal("Missing mirror frame"))?;
-            let mut ax = std::mem::take(&mut old.ax);
+            let mut ax = old.ax.clone();
             let impact = Impact {
                 touched: dom.nodes.keys().copied().collect(),
                 removed: old
@@ -82,6 +74,15 @@ impl Tab {
             }
         }
         let facts = read_facts(conn, mirror, &world, dom.nodes.keys().copied(), deadline)?;
+        if navigation {
+            for frame in self.frames.keys() {
+                ids.forget_frame(&page.target_id, frame);
+            }
+            self.frames.clear();
+            self.document.clone_from(&dom.doc);
+            self.roots = None;
+        }
+        ids.set_frame_document(&page.target_id, &world.frame_id, &dom.doc);
         let projection =
             if let Some(old) = self.frames.remove(&world.frame_id).filter(|_| !replacement) {
                 let mut projection = old.projection;
@@ -122,6 +123,7 @@ impl Tab {
                 rows: HashMap::new(),
                 owner,
                 shadow_gap: false,
+                environment: None,
             },
         );
         Ok(())
@@ -195,6 +197,12 @@ impl Tab {
         if let Some(main) = fragments.remove(tab) {
             model.body.items = main.items;
             model.dialogs.items = main.dialogs;
+        }
+        while let [Item::Block(block)] = model.body.items.as_mut_slice() {
+            if block.kind != BlockKind::Generic || block.label.is_some() {
+                break;
+            }
+            model.body.items = std::mem::take(&mut block.items);
         }
         graft(
             &mut model.body.items,

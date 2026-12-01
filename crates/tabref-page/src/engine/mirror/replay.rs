@@ -22,6 +22,8 @@ pub struct Impact {
     pub removed: HashSet<NodeId>,
     pub added: HashSet<NodeId>,
     pub uncovered: u32,
+    pub subtree: HashSet<NodeId>,
+    pub whole_document: bool,
 }
 
 impl FrameDom {
@@ -57,19 +59,48 @@ impl FrameDom {
                     removed,
                     prev,
                 } => {
+                    impact.whole_document |= self.in_stylesheet(target)
+                        || added.iter().flat_map(|tree| &tree.nodes).any(stylesheet)
+                        || self
+                            .descendants(removed.iter().copied())
+                            .into_iter()
+                            .any(|id| self.nodes.get(&id).is_some_and(stylesheet));
                     self.edit_children(target, added, (removed, prev), &mut impact)?;
                 }
-                Record::Attr { id, name, value } => self.edit(id, &mut impact, |node| {
-                    if let Some(value) = value {
-                        node.attrs.insert(name, value);
-                    } else {
-                        node.attrs.remove(&name);
+                Record::Attr { id, name, value } => {
+                    if matches!(
+                        name.as_str(),
+                        "class"
+                            | "style"
+                            | "hidden"
+                            | "inert"
+                            | "open"
+                            | "aria-hidden"
+                            | "disabled"
+                    ) {
+                        impact.subtree.insert(id);
                     }
-                }),
+                    impact.whole_document |= self.in_stylesheet(id);
+                    self.edit(id, &mut impact, |node| {
+                        if let Some(value) = value {
+                            node.attrs.insert(name, value);
+                        } else {
+                            node.attrs.remove(&name);
+                        }
+                    });
+                }
                 Record::Text { id, text } => {
+                    impact.whole_document |= self.in_stylesheet(id);
                     self.edit(id, &mut impact, |node| node.text = Some(text));
                 }
                 Record::Prop { id, properties } => {
+                    if self
+                        .nodes
+                        .get(&id)
+                        .is_some_and(|node| node.properties.open != properties.open)
+                    {
+                        impact.subtree.insert(id);
+                    }
                     self.edit(id, &mut impact, |node| node.properties = properties);
                 }
             }
@@ -83,6 +114,30 @@ impl FrameDom {
         self.url = batch.url;
         self.title = batch.title;
         Ok(Some(impact))
+    }
+
+    pub fn descendants(&self, roots: impl IntoIterator<Item = NodeId>) -> HashSet<NodeId> {
+        let mut result = HashSet::new();
+        let mut stack: Vec<_> = roots.into_iter().collect();
+        while let Some(id) = stack.pop() {
+            if result.insert(id) {
+                if id == 0 {
+                    stack.extend(self.roots.iter().copied());
+                } else if let Some(node) = self.nodes.get(&id) {
+                    stack.extend(children(node));
+                }
+            }
+        }
+        result
+    }
+
+    fn in_stylesheet(&self, id: NodeId) -> bool {
+        self.nodes.get(&id).is_some_and(stylesheet)
+            || self
+                .parents
+                .get(&id)
+                .and_then(|id| self.nodes.get(id))
+                .is_some_and(stylesheet)
     }
 
     fn edit(&mut self, id: NodeId, impact: &mut Impact, edit: impl FnOnce(&mut Node)) {
@@ -192,6 +247,10 @@ impl FrameDom {
             }
         }
     }
+}
+
+fn stylesheet(node: &Node) -> bool {
+    matches!(node.tag.as_deref(), Some("style" | "link"))
 }
 
 fn children(node: &Node) -> impl Iterator<Item = NodeId> + '_ {

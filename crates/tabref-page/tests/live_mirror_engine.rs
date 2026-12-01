@@ -3,9 +3,13 @@
 mod common;
 #[path = "live_mirror_engine/fixtures.rs"]
 mod fixtures;
+#[path = "live_mirror_engine/review.rs"]
+mod review;
 
 use serde_json::json;
-use tabref_core::contract::{Engine, EngineConfig, Item, Since, apply};
+use tabref_core::contract::{
+    ActOptions, Action, Deadline, Engine, EngineConfig, Item, Since, Target, WaitFor, apply,
+};
 use tabref_page::engine::{MirrorConnection, MirrorEngine};
 use tabref_page::mirror::MirrorEventKind;
 
@@ -45,7 +49,70 @@ fn mirror_projects_and_applies_incremental_changes() {
     assert_eq!(apply(&first, &changes).unwrap(), after.model);
     assert_eq!(after.model.ref_order[0].name.as_deref(), Some("Done"));
     assert_eq!(after.model.ref_order[0].id, first.ref_order[0].id);
+    let lines = || {
+        let path = std::env::var_os("TABREF_MIRROR_VERIFY")?;
+        let log = std::fs::read_to_string(path).unwrap();
+        Some(
+            log.lines()
+                .filter(|entry| {
+                    let entry: serde_json::Value = serde_json::from_str(entry).unwrap();
+                    entry["tab"].as_str() == Some(tab)
+                })
+                .count(),
+        )
+    };
+    let before_wait = lines();
+    mirror
+        .wait(tab, WaitFor::Text("changed".into()), deadline())
+        .unwrap();
+    assert_eq!(lines(), before_wait.map(|count| count + 1));
     mirror.shutdown(deadline());
+}
+
+#[test]
+fn link_burst_survives_background_tick_deadline() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[("/", "<button>Keep</button><main></main>")]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    let tab = &page.target_id;
+    let mut engine = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let first = engine.look(tab, None, None, deadline()).unwrap().model;
+    let keep = first.ref_order[0].id;
+    eval(
+        &mut command,
+        &page.session_id,
+        "document.querySelector('main').innerHTML = Array.from({length: 1500}, (_, i) => '<a href=\"#' + i + '\">Link ' + i + '</a>').join('')",
+    );
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    engine.tick(Deadline::after(50).unwrap());
+    assert!(matches!(
+        engine.changes_since(tab, first.version).unwrap(),
+        Since::Changes(_)
+    ));
+    let after = engine.look(tab, None, None, deadline()).unwrap().model;
+    assert_eq!(after.body.id, first.body.id);
+    assert_eq!(after.dialogs.id, first.dialogs.id);
+    assert_eq!(after.ref_order[0].id, keep);
+    assert_eq!(after.ref_order.len(), 1501);
+    engine.read_element(tab, keep, deadline()).unwrap();
+    assert_eq!(
+        engine
+            .act(
+                tab,
+                Target::Id(keep),
+                Action::Click { count: 1 },
+                ActOptions::default(),
+                deadline()
+            )
+            .unwrap()
+            .target,
+        keep,
+    );
+    engine.shutdown(deadline());
 }
 
 #[test]

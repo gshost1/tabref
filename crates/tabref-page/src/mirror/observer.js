@@ -23,6 +23,29 @@
   let overflow = false;
   let last = -Infinity;
   let timer;
+  let layout = 0;
+
+  function layoutChanged() { layout++; }
+  function sheetLoaded(event) {
+    if (event.target?.localName === 'link') layoutChanged();
+  }
+
+  function environment() {
+    const media = [];
+    const read = rules => {
+      for (const rule of rules) {
+        if (rule instanceof CSSMediaRule) media.push(matchMedia(rule.conditionText).matches);
+        if (rule.cssRules) read(rule.cssRules);
+      }
+    };
+    for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
+      if (sheet.media.length) media.push(matchMedia(sheet.media.mediaText).matches);
+      try { read(sheet.cssRules); } catch (_) {}
+    }
+    let active = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    return {layout: JSON.stringify([layout, innerWidth, innerHeight, media]), active: active ? idOf(active) : null};
+  }
 
   function node(id) {
     return id === 0 ? document : nodes.get(id)?.deref() ?? null;
@@ -56,6 +79,9 @@
       value.selectedIndexes = Array.from(node.selectedOptions, option => option.index);
     }
     if (typeof node.open === 'boolean') value.open = node.open;
+    if (node instanceof HTMLSlotElement) {
+      value.assigned = node.assignedNodes({flatten: true}).filter(included).map(identify);
+    }
     return value;
   }
 
@@ -145,7 +171,7 @@
     if (root !== document) fresh.add(root);
     roots.add(identify(root));
     observer.observe(root, {subtree: true, childList: true, attributes: true, characterData: true});
-    for (const type of ['input', 'change', 'toggle']) root.addEventListener(type, onProp, true);
+    for (const type of ['input', 'change', 'toggle', 'slotchange']) root.addEventListener(type, onProp, true);
   }
 
   function onProp(event) {
@@ -380,14 +406,18 @@
   function stop() {
     clearTimeout(timer);
     observer.disconnect();
+    removeEventListener('resize', layoutChanged);
+    document.removeEventListener('load', sheetLoaded, true);
     for (const id of roots) {
       const root = node(id);
-      for (const type of ['input', 'change', 'toggle']) root?.removeEventListener(type, onProp, true);
+      for (const type of ['input', 'change', 'toggle', 'slotchange']) root?.removeEventListener(type, onProp, true);
     }
     delete globalThis[key];
   }
 
-  globalThis[key] = {dump, facts, flush, node, idOf, doc, stop};
+  globalThis[key] = {dump, facts, flush, node, idOf, doc, stop, environment};
+  addEventListener('resize', layoutChanged);
+  document.addEventListener('load', sheetLoaded, true);
   observe(document);
   sweepShadows(document);
   fresh.clear();

@@ -143,6 +143,8 @@ pub struct Properties {
     pub selected_indexes: Option<Vec<u32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub open: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assigned: Option<Vec<NodeId>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
