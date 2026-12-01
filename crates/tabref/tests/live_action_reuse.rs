@@ -3,8 +3,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
+#[path = "live_action_reuse/legacy_page.rs"]
+mod legacy_page;
 #[path = "live_action_reuse/proxy.rs"]
 mod proxy;
+#[path = "live_action_reuse/record.rs"]
+mod record;
 
 use std::process::Command;
 

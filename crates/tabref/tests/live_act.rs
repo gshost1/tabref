@@ -11,6 +11,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use common::{Harness, Run, harness, live, serve};
+use tabref_core::contract::HIDDEN_VALUE;
 
 const LIST: &str = r#"<!doctype html><title>Products</title><h1>Products</h1>
 <table><tr><th>Name</th><th>Price</th><th>Action</th></tr>
@@ -269,7 +270,9 @@ fn a_missing_or_ambiguous_target_fails_with_candidates_and_stops_the_batch() {
         stopped.stderr
     );
     assert!(
-        stopped.stderr.contains("step 2 `fill \"Pirce\" ••••••••`"),
+        stopped
+            .stderr
+            .contains(&format!("step 2 `fill \"Pirce\" {HIDDEN_VALUE}`")),
         "{}",
         stopped.stderr
     );

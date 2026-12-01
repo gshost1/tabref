@@ -1,7 +1,26 @@
-use tabref_core::{AppError, ErrorCode};
+use tabref_core::{AppError, DeliverySemantics, ErrorCode};
 use tabref_page::{FileInputVia, UploadOutcome};
 
-use super::{css_explained, summary};
+use super::{css_explained, summary, upload_report_error};
+
+#[test]
+fn rejected_upload_preserves_the_direct_delivery_status() {
+    let mut direct = tabref_cdp::target_gone("DOM.setFileInputFiles", "Target closed");
+    direct.message = format!("Setting files on File failed: {}", direct.message);
+    let mut rewritten = direct
+        .clone()
+        .with_disposition(DeliverySemantics::uncertain());
+    rewritten.message = format!("the action was delivered, but {}", direct.message);
+    rewritten.suggestion =
+        Some("Do not repeat it; run tabref snap or tabref tabs to see where it led".into());
+    rewritten.details.as_mut().unwrap()["report_error"] = serde_json::json!("report note");
+    let restored = upload_report_error(rewritten);
+    assert_eq!(restored.message, direct.message);
+    assert_eq!(restored.disposition, direct.disposition);
+    assert_eq!(restored.suggestion, direct.suggestion);
+    assert_eq!(restored.details, direct.details);
+    assert_eq!(restored.platform_detail, direct.platform_detail);
+}
 
 fn outcome(via: FileInputVia, hidden: bool) -> UploadOutcome {
     UploadOutcome {

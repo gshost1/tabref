@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use tabref_core::contract::{Control, Hit, NodeId, PageModel};
+use tabref_core::contract::{Control, HIDDEN_VALUE, Hit, NodeId, PageModel, redact_url};
 
 use super::find::MAX_HITS;
 use super::tokens::has_token;
@@ -17,17 +17,36 @@ pub(crate) struct Reply<'a> {
     data: Value,
 }
 
+impl Reply<'_> {
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+}
+
 pub(crate) fn view_json<'a>(
     command: &'a str,
     model: &PageModel,
     rendered: &Rendered,
     refs: &RefBook,
 ) -> Reply<'a> {
+    let view = view_data(model, &rendered.printed, refs);
+    envelope(command, rendered.text.clone(), json!({ "view": view }))
+}
+
+pub(crate) fn view_data(model: &PageModel, printed: &[NodeId], refs: &RefBook) -> Value {
     let mut view = json!(model);
-    let printed: HashSet<_> = rendered.printed.iter().copied().collect();
+    view["title"] = json!(super::redact_title(&model.title, &model.url));
+    view["url"] = json!(redact_url(&model.url));
+    let printed: HashSet<_> = printed.iter().copied().collect();
     annotate(&mut view["body"], &printed, &model.tab, refs);
     annotate(&mut view["dialogs"], &printed, &model.tab, refs);
-    envelope(command, rendered.text.clone(), json!({ "view": view }))
+    project_node_ids(&mut view, |id| {
+        printed
+            .contains(&id)
+            .then(|| refs.number(&model.tab, id))
+            .flatten()
+    });
+    view
 }
 
 pub(crate) fn find_json<'a>(
@@ -49,7 +68,50 @@ pub(crate) fn find_json<'a>(
             add_ref(&mut values[index]["expander"], expander, refs.tab(), refs);
         }
     }
+    project_node_ids(&mut values, |_| None);
     envelope(command, reply, json!({ "hits": values }))
+}
+
+pub(super) fn replace_node_ids(value: &mut Value, tab: &str, refs: &RefBook) {
+    project_node_ids(value, |id| refs.number(tab, id));
+}
+
+fn project_node_ids(value: &mut Value, number: impl Fn(NodeId) -> Option<u32> + Copy) {
+    let reference = |id| number(NodeId(id)).map(|number| format!("e{number}"));
+    match value {
+        Value::Object(fields) => {
+            for (key, replacement) in [
+                ("id", "ref"),
+                ("target", "ref"),
+                ("parent", "parent_ref"),
+                ("after", "after_ref"),
+            ] {
+                if let Some(id) = fields.get(key).and_then(Value::as_u64) {
+                    fields.remove(key);
+                    if let Some(reference) = reference(id) {
+                        fields
+                            .entry(replacement)
+                            .or_insert_with(|| json!(reference));
+                    }
+                }
+            }
+            if let Some(churn) = fields.get_mut("churn").and_then(Value::as_array_mut) {
+                *churn = churn
+                    .iter()
+                    .filter_map(|id| reference(id.as_u64()?).map(Value::String))
+                    .collect();
+            }
+            for value in fields.values_mut() {
+                project_node_ids(value, number);
+            }
+        }
+        Value::Array(values) => {
+            for value in values {
+                project_node_ids(value, number);
+            }
+        }
+        _ => {}
+    }
 }
 
 pub(super) fn annotate(block: &mut Value, printed: &HashSet<NodeId>, tab: &str, refs: &RefBook) {
@@ -59,18 +121,21 @@ pub(super) fn annotate(block: &mut Value, printed: &HashSet<NodeId>, tab: &str, 
     for item in items {
         if let Some(block) = item.get_mut("block") {
             annotate(block, printed, tab, refs);
-        } else if let Some(control) = item.get_mut("control")
-            && let Some(id) = control["id"].as_u64().map(NodeId)
-            && printed.contains(&id)
-            && control["addressable"] == true
-            && let Some(number) = refs.number(tab, id)
-        {
-            control["ref"] = json!(format!("e{number}"));
+        } else if let Some(control) = item.get_mut("control") {
+            mask_control(control);
+            if let Some(id) = control["id"].as_u64().map(NodeId)
+                && printed.contains(&id)
+                && control["addressable"] == true
+                && let Some(number) = refs.number(tab, id)
+            {
+                control["ref"] = json!(format!("e{number}"));
+            }
         }
     }
 }
 
 fn add_ref(value: &mut Value, control: &Control, tab: &str, refs: &RefBook) {
+    mask_control(value);
     if control.addressable
         && has_token(control)
         && let Some(number) = refs.number(tab, control.id)
@@ -79,7 +144,24 @@ fn add_ref(value: &mut Value, control: &Control, tab: &str, refs: &RefBook) {
     }
 }
 
-fn envelope(command: &str, text: String, data: Value) -> Reply<'_> {
+fn mask_control(control: &mut Value) {
+    if control["states"].as_array().is_some_and(|states| {
+        states.iter().any(|state| {
+            matches!(
+                state.as_str(),
+                Some("type=password" | "protected" | "secure")
+            )
+        })
+    }) && control["value"]
+        .as_str()
+        .is_some_and(|value| !value.is_empty())
+    {
+        control["value"] = json!(HIDDEN_VALUE);
+    }
+}
+
+fn envelope(command: &str, mut text: String, data: Value) -> Reply<'_> {
+    text.truncate(text.trim_end_matches('\n').len());
     Reply {
         version: "0.3",
         ok: true,
