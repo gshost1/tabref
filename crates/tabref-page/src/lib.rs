@@ -9,6 +9,7 @@ mod act;
 mod locate;
 mod outline;
 mod page;
+mod secret_memory;
 mod secret_value;
 mod settle;
 mod tree;
@@ -83,7 +84,8 @@ pub use page::evaluate::evaluate;
 pub use page::page_info::PageInfo;
 pub use page::page_text::page_text;
 pub use page::scroll_site::ScrollSite;
-pub use secret_value::{HIDDEN_VALUE, shown_value};
+pub use secret_memory::{password_fields, remember_password_fields};
+pub use secret_value::{HIDDEN_VALUE, hide_bullet_runs, shown_value};
 pub use settle::action_settle::{follow_late_navigation, settle_action, watch_navigation};
 pub use settle::dialog_json::{DIALOG_OPENING, dialog_json, drain_dialogs, mark_other_tab};
 pub use settle::download_events::{

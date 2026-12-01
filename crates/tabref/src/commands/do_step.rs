@@ -1,6 +1,6 @@
 use serde_json::json;
 use tabref_core::{AppError, Deadline};
-use tabref_page::{HIDDEN_VALUE, LocateIntent, Word, scroll_into_view};
+use tabref_page::{LocateIntent, Word, scroll_into_view};
 
 use super::act_target::{ActTarget, resolve_target};
 use super::action_report::step_report;
@@ -9,6 +9,7 @@ use super::do_read_steps::{expect_step, find_step, js_step, open_step, read_step
 use super::page_url::short_url;
 use super::page_view::{record_unread, unread_note};
 use super::step_done::StepDone;
+use super::step_echo::{hidden_target_error, names_aim_plainly};
 use super::target_spec::TargetSpec;
 use super::{check, click, fill, focus, hover, press, scroll, select, type_text};
 use crate::session::Session;
@@ -55,12 +56,12 @@ pub(crate) fn run_step(
         }
         "fill" => {
             let (aim, value) = split_value(step)?;
-            let found = target(session, aim, LocateIntent::Fill, deadline)?;
+            let found = text_target(session, step, aim, deadline)?;
             fill::act(session, found, &value, deadline)?
         }
         "type" => {
             let (aim, value) = split_value(step)?;
-            let found = target(session, aim, LocateIntent::Fill, deadline)?;
+            let found = text_target(session, step, aim, deadline)?;
             type_text::act(session, found, &value, deadline)?
         }
         "select" => {
@@ -128,6 +129,25 @@ fn target(
     resolve_target(session, &TargetSpec::from_words(words)?, intent, deadline)
 }
 
+/// The target of a `fill` or `type` step. When the step names it in a form
+/// its echo shows (see [`names_aim_plainly`]), a failure names it too;
+/// otherwise the failure repeats no word of the step, which may be the
+/// text.
+fn text_target(
+    session: &mut Session,
+    step: &BatchStep,
+    aim: &[Word],
+    deadline: Deadline,
+) -> Result<ActTarget, AppError> {
+    target(session, aim, LocateIntent::Fill, deadline).map_err(|error| {
+        if names_aim_plainly(aim) {
+            error
+        } else {
+            hidden_target_error(&step.verb(), error)
+        }
+    })
+}
+
 /// Splits a fill or select step into its target and its value. When the
 /// target ends in a quoted name or is a ref (`fill "Title" 401 bad gateway`,
 /// `fill e4 Ada Lovelace`), every word after it is the value, so the value
@@ -153,9 +173,8 @@ pub(crate) fn split_value(step: &BatchStep) -> Result<(&[Word], String), AppErro
         && SCOPES.contains(&first.text.to_ascii_lowercase().as_str())
     {
         return Err(AppError::invalid_args(format!(
-            "{} has no value after its target; quote the value if it starts with '{}'",
-            step.verb(),
-            first.text
+            "{} has no value after its target; quote the value if it starts with in, after, before or nth",
+            step.verb()
         )));
     }
     let words: Vec<&str> = value.iter().map(|word| word.text.as_str()).collect();
@@ -163,53 +182,6 @@ pub(crate) fn split_value(step: &BatchStep) -> Result<(&[Word], String), AppErro
 }
 
 const SCOPES: &[&str] = &["in", "after", "before", "nth"];
-
-/// The step with the text a `fill` or `type` step writes hidden in its
-/// source, which every result line and error of the batch echoes: `fill
-/// "Password" ••••••••`. The text is hidden whatever the field turns out to
-/// be, since the step can fail before tabref reads the field. A step whose
-/// target and text cannot be told apart keeps only its verb.
-pub(crate) fn with_hidden_text(mut step: BatchStep) -> BatchStep {
-    let verb = step.verb();
-    if !matches!(verb.as_str(), "fill" | "type") {
-        return step;
-    }
-    let aim = split_value(&step).map_or_else(|_| Vec::new(), |(aim, _)| aim.to_vec());
-    let mut shown: Vec<String> = step.words.first().map(echo_word).into_iter().collect();
-    shown.extend(aim.iter().map(echo_word));
-    shown.push(HIDDEN_VALUE.to_owned());
-    step.source = shown.join(" ");
-    step
-}
-
-/// The step's source with the value an element condition waits for
-/// hidden: `expect "Password" is value=••••••••`, for a wait refused on a
-/// secret field.
-pub(crate) fn without_wanted_value(step: &BatchStep) -> String {
-    step.words
-        .iter()
-        .map(|word| {
-            if word
-                .text
-                .get(..6)
-                .is_some_and(|name| name.eq_ignore_ascii_case("value="))
-            {
-                format!("value={HIDDEN_VALUE}")
-            } else {
-                echo_word(word)
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn echo_word(word: &Word) -> String {
-    if word.quoted {
-        quote_text(&word.text)
-    } else {
-        word.text.clone()
-    }
-}
 
 fn ends_target(aim: &[Word]) -> bool {
     let Some(last) = aim.last() else {
@@ -221,7 +193,7 @@ fn ends_target(aim: &[Word]) -> bool {
     last.quoted || after_nth || (aim.len() == 1 && is_ref(&last.text))
 }
 
-fn is_ref(text: &str) -> bool {
+pub(crate) fn is_ref(text: &str) -> bool {
     let short = text.strip_prefix('@').unwrap_or(text);
     text.starts_with("@s")
         || short

@@ -28,7 +28,7 @@ pub fn set_checked(
         token,
         deadline,
         |connection, object| {
-            let current = read_object(connection, session, object, deadline)?
+            let current = read_object(connection, session, (object, token), deadline)?
                 .checked
                 .ok_or_else(|| not_checkable(token.backend_node_id))?;
             if current == checked {
@@ -44,7 +44,7 @@ pub fn set_checked(
                 }
                 Err(error) => return Err(error),
             }
-            let after = read_object(connection, session, object, deadline)?.checked;
+            let after = read_object(connection, session, (object, token), deadline)?.checked;
             if after == Some(checked) {
                 return Ok(checked);
             }

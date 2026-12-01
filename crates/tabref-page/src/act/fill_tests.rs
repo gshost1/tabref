@@ -36,7 +36,7 @@ fn a_field_that_turns_secret_on_the_write_hides_both_values() {
     let outcome = fill(
         &mut connection,
         &session(),
-        &token(7),
+        &token(901),
         "hunter2",
         deadline(),
     )
@@ -60,7 +60,7 @@ fn a_field_shown_in_clear_after_the_write_stays_hidden() {
     let outcome = fill(
         &mut connection,
         &session(),
-        &token(7),
+        &token(902),
         "hunter2",
         deadline(),
     )

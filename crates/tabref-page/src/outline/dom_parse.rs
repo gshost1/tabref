@@ -88,7 +88,7 @@ fn parse_document(document: &Value, strings: &Strings<'_>, target_id: &str) -> D
             built[parent].children.push(index);
         }
     }
-    hide_secret_text(&mut built);
+    hide_secret_text(target_id, &mut built);
     DomTree {
         target_id: target_id.to_owned(),
         frame_id: strings.text(document.get("frameId")),
@@ -101,7 +101,7 @@ fn parse_document(document: &Value, strings: &Strings<'_>, target_id: &str) -> D
 /// Puts [`HIDDEN_VALUE`] in place of the text a secret field holds (the
 /// text of a `<textarea>` whose text is drawn masked) and of text the page
 /// draws masked itself, so no view or search of the tree reads it.
-fn hide_secret_text(nodes: &mut [DomNode]) {
+fn hide_secret_text(target_id: &str, nodes: &mut [DomNode]) {
     for index in 0..nodes.len() {
         let NodeKind::Text(text) = &nodes[index].kind else {
             continue;
@@ -112,8 +112,8 @@ fn hide_secret_text(nodes: &mut [DomNode]) {
         let in_secret = nodes[index]
             .parent
             .and_then(|parent| nodes.get(parent))
-            .is_some_and(is_secret_field);
-        if in_secret || is_secret_field(&nodes[index]) {
+            .is_some_and(|parent| is_secret_field(target_id, parent));
+        if in_secret || is_secret_field(target_id, &nodes[index]) {
             nodes[index].kind = NodeKind::Text(HIDDEN_VALUE.to_owned());
         }
     }

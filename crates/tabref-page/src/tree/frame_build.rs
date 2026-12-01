@@ -17,7 +17,7 @@ use super::web_roles::{
     is_frame_owner_role, is_line_break_role, is_text_fragment_role, map_cdp_role,
 };
 use crate::NodeOrigin;
-use crate::secret_value::{is_browser_masked, shown_value};
+use crate::secret_value::{hide_bullet_runs, shown_value};
 
 /// Builds one frame's `Accessibility.getFullAXTree` result into nodes.
 /// Ignored nodes and transparent wrappers are spliced out, keeping their
@@ -166,9 +166,8 @@ pub(crate) fn convert(node: &CdpAxNode, raw_role: &str, context: &FrameContext<'
         .is_some_and(|backend| context.dom.secret.contains(&backend));
     let identity = NodeIdentity {
         retained_object,
-        name: text(&node.text.name),
-        value: text(&node.text.value)
-            .map(|value| shown_value(secret || is_browser_masked(&value), &value)),
+        name: text(&node.text.name).map(|name| hide_bullet_runs(&name)),
+        value: text(&node.text.value).map(|value| hide_bullet_runs(&shown_value(secret, &value))),
         description: text(&node.text.description),
         dom_id,
     };
@@ -183,6 +182,7 @@ pub(crate) fn convert(node: &CdpAxNode, raw_role: &str, context: &FrameContext<'
                 .name
                 .as_ref()
                 .and_then(AxValue::as_untrimmed_text)
+                .map(|name| hide_bullet_runs(&name))
                 .unwrap_or_default(),
         )
     });

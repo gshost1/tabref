@@ -97,7 +97,7 @@ fn an_element_state_is_named_by_flags_or_by_is_in_a_step() {
         ..WaitFlags::default()
     })
     .unwrap();
-    assert_eq!(flagged.describe(), "e4 to be value \"62.00\"");
+    assert_eq!(flagged.describe(), "e4 to be value \"••••••••\"");
     let half = Condition::from_flags(&WaitFlags {
         target: Some("e4"),
         ..WaitFlags::default()
@@ -183,7 +183,7 @@ fn only_a_ref_or_one_quoted_name_is_an_element() {
         ("value=62 00", true),
     ]))
     .unwrap();
-    assert_eq!(quoted.describe(), "\"Total\" to be value \"62 00\"");
+    assert_eq!(quoted.describe(), "\"Total\" to be value \"••••••••\"");
 }
 
 #[test]

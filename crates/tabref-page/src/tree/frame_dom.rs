@@ -27,13 +27,13 @@ impl FrameDom {
         json!({ "computedStyles": CAPTURED_STYLES })
     }
 
-    pub(crate) fn from_capture(capture: Value) -> Self {
+    pub(crate) fn from_capture(capture: Value, target_id: &str) -> Self {
         Self {
             facts: DomFacts {
                 ids: collect_dom_ids(&capture),
                 clickable: collect_clickable(&capture),
                 inline: collect_inline(&capture),
-                secret: collect_secret_fields(&capture),
+                secret: collect_secret_fields(&capture, target_id),
             },
             boxes: collect_owner_boxes(&capture),
             capture,

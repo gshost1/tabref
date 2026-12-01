@@ -1,0 +1,97 @@
+use serde_json::{Value, json};
+use tabref_core::AppError;
+use tabref_page::{HIDDEN_VALUE, Word};
+
+use super::batch_step::BatchStep;
+use super::do_step::{is_ref, split_value};
+use crate::view::node_line::quote_text;
+
+/// The step as every result line and error of a batch echoes it, written
+/// over its source before any step runs. A `fill` or `type` step never
+/// shows its text: `fill "Password" ••••••••`, and only `fill ••••••••`
+/// unless its target is one ref, one quoted name, or a role and one quoted
+/// name, since a bare target may hold words of the text. A `wait` or
+/// `expect` step shows `value=••••••••` for the value it waits for and
+/// nothing after it, since the field may be a password field. The step
+/// still runs with its own words.
+pub(crate) fn with_hidden_text(mut step: BatchStep) -> BatchStep {
+    let verb_word = step.words.first().map(echo_word).unwrap_or_default();
+    let shown = match step.verb().as_str() {
+        "fill" | "type" => {
+            let mut shown = vec![verb_word];
+            if let Ok((aim, _)) = split_value(&step)
+                && names_aim_plainly(aim)
+            {
+                shown.extend(aim.iter().map(echo_word));
+            }
+            shown.push(HIDDEN_VALUE.to_owned());
+            shown
+        }
+        "wait" | "expect" => match step.words.iter().position(is_value) {
+            Some(at) => {
+                let mut shown: Vec<String> = step.words[..at].iter().map(echo_word).collect();
+                shown.push(format!("value={HIDDEN_VALUE}"));
+                shown
+            }
+            None => return step,
+        },
+        _ => return step,
+    };
+    step.source = shown.join(" ");
+    step
+}
+
+/// Whether a `fill` or `type` target is written in a form that cannot hold
+/// words of the text: one ref, one quoted name, or a role and one quoted
+/// name.
+pub(crate) fn names_aim_plainly(aim: &[Word]) -> bool {
+    match aim {
+        [only] => only.quoted || is_ref(&only.text),
+        [role, name] => !role.quoted && name.quoted,
+        _ => false,
+    }
+}
+
+/// The failure to find the target of a `fill` or `type` step written in a
+/// form that may hold words of the text: the same code and delivery, with
+/// a message that repeats no word of the step.
+pub(crate) fn hidden_target_error(verb: &str, error: AppError) -> AppError {
+    let kind = error
+        .details
+        .as_ref()
+        .and_then(|details| details.get("kind"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let mut hidden = AppError::new(
+        error.code,
+        format!(
+            "the {verb} step's target was not found or could not be read; the step's words are not repeated, since they may hold the text"
+        ),
+    )
+    .with_suggestion(format!(
+        "quote the target's name, or give its ref, as in: {verb} \"Password\" two words"
+    ))
+    .with_disposition(error.disposition);
+    if let Some(kind) = kind {
+        hidden = hidden.with_details(json!({ "kind": kind }));
+    }
+    hidden
+}
+
+fn is_value(word: &Word) -> bool {
+    word.text
+        .get(..6)
+        .is_some_and(|name| name.eq_ignore_ascii_case("value="))
+}
+
+fn echo_word(word: &Word) -> String {
+    if word.quoted {
+        quote_text(&word.text)
+    } else {
+        word.text.clone()
+    }
+}
+
+#[cfg(test)]
+#[path = "step_echo_tests.rs"]
+mod tests;

@@ -115,7 +115,7 @@ pub fn append_text(
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned();
-            let secret = reported_secret(&prepared) || reported_secret(&read_back);
+            let secret = reported_secret(&prepared, token) || reported_secret(&read_back, token);
             Ok(AppendOutcome {
                 verified: appended(&previous, text, &observed),
                 previous: shown_value(secret, &previous),

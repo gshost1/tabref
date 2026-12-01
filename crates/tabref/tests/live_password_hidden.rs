@@ -115,7 +115,7 @@ fn a_failing_batch_after_a_fill_hides_the_password_in_its_page_view() {
     let done = &error["details"]["steps_done"][0];
     assert_eq!(done["data"]["observed"], HIDDEN, "{error}");
     assert_eq!(done["data"]["previous"], HIDDEN, "{error}");
-    assert_eq!(done["step"], format!("fill Password {HIDDEN}"), "{error}");
+    assert_eq!(done["step"], format!("fill {HIDDEN}"), "{error}");
     let own = batch(&tabref, false, "fill \"Nowhere\" hunter9\n");
     assert!(!own.ok, "{}", printed(&own));
     assert_hidden("failing fill step", &own);

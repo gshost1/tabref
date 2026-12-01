@@ -145,7 +145,7 @@ impl FrameReader {
         outcome: Outcome,
     ) -> Result<(), AppError> {
         let dom = match outcome {
-            Ok(capture) => FrameDom::from_capture(capture),
+            Ok(capture) => FrameDom::from_capture(capture, &self.targets[target].session.target_id),
             Err(error) if is_protocol_error(&error) => FrameDom::default(),
             Err(error) if target == 0 || !loses_only_the_frame(&error) => return Err(error),
             Err(_) => {

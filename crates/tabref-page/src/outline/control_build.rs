@@ -122,7 +122,7 @@ pub(crate) fn control_of(
     };
     let value = field_value(node, &options)
         .or_else(|| label.and_then(|label| label.value.clone()))
-        .map(|value| shown_value(is_secret_field(node), &value));
+        .map(|value| shown_value(is_secret_field(&tree.target_id, node), &value));
     Some(Control {
         ref_text: label.map(|label| label.ref_text.clone()),
         role,

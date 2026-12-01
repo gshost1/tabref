@@ -7,8 +7,11 @@ const SEARCHED_ATTRIBUTES: &[&str] = &["aria-label", "title", "alt", "placeholde
 /// The attribute texts a search reads on an element, squashed: its label,
 /// title, alt text, placeholder and `value`. The `value` of a password
 /// input is left out, so a search can neither print nor confirm it.
-pub(crate) fn attribute_text(node: &DomNode) -> impl Iterator<Item = String> + '_ {
-    let secret = is_secret_field(node);
+pub(crate) fn attribute_text<'a>(
+    target_id: &str,
+    node: &'a DomNode,
+) -> impl Iterator<Item = String> + 'a {
+    let secret = is_secret_field(target_id, node);
     SEARCHED_ATTRIBUTES
         .iter()
         .filter(move |name| !(secret && **name == "value"))

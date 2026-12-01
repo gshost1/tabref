@@ -6,9 +6,10 @@ use tabref_core::{AppError, DeliverySemantics};
 
 use super::app_guard::refuse_in_app;
 use super::do_expand::expand;
-use super::do_step::{run_step, with_hidden_text, without_wanted_value};
+use super::do_step::run_step;
 use super::downloads;
 use super::page_view::current_page_view;
+use super::step_echo::with_hidden_text;
 use super::step_words::split_steps;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
@@ -68,12 +69,13 @@ pub(crate) fn run(
                     lines: &lines,
                     data: done,
                 };
-                let source = if refused_secret_wait(&error) {
-                    without_wanted_value(step)
-                } else {
-                    step.source.clone()
-                };
-                return Err(failed(session, error, (index, steps.len()), &source, ran));
+                return Err(failed(
+                    session,
+                    error,
+                    (index, steps.len()),
+                    &step.source,
+                    ran,
+                ));
             }
         }
     }
@@ -81,15 +83,6 @@ pub(crate) fn run(
         lines.join("\n"),
         json!({ "steps": done, "count": steps.len() }),
     ))
-}
-
-fn refused_secret_wait(error: &AppError) -> bool {
-    error
-        .details
-        .as_ref()
-        .and_then(|details| details.get("kind"))
-        .and_then(Value::as_str)
-        == Some("secret_value_wait")
 }
 
 struct Ran<'a> {

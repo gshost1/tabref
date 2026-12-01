@@ -22,11 +22,14 @@ fn password_inputs_of_every_document_are_secret() {
         ],
     });
 
-    assert_eq!(collect_secret_fields(&capture), HashSet::from([2, 10]));
+    assert_eq!(
+        collect_secret_fields(&capture, "fields-tab-1"),
+        HashSet::from([2, 10])
+    );
 }
 
 #[test]
-fn a_password_autocomplete_counts_on_an_input_only() {
+fn a_password_autocomplete_alone_is_not_secret() {
     let capture = json!({
         "strings": ["INPUT", "type", "text", "autocomplete", "username current-password", "email", "TEXTAREA", "new-password"],
         "documents": [{ "nodes": {
@@ -36,7 +39,7 @@ fn a_password_autocomplete_counts_on_an_input_only() {
         } }],
     });
 
-    assert_eq!(collect_secret_fields(&capture), HashSet::from([1]));
+    assert!(collect_secret_fields(&capture, "autocomplete-tab").is_empty());
 }
 
 #[test]
@@ -56,7 +59,10 @@ fn a_masked_text_style_is_secret_on_any_element() {
         }],
     });
 
-    assert_eq!(collect_secret_fields(&capture), HashSet::from([1, 2]));
+    assert_eq!(
+        collect_secret_fields(&capture, "fields-tab-2"),
+        HashSet::from([1, 2])
+    );
 }
 
 #[test]
@@ -66,5 +72,28 @@ fn a_capture_without_names_has_no_secret_fields() {
         "documents": [{ "nodes": { "backendNodeId": [1], "attributes": [[0, 1]] } }],
     });
 
-    assert!(collect_secret_fields(&capture).is_empty());
+    assert!(collect_secret_fields(&capture, "fields-tab-3").is_empty());
+}
+
+#[test]
+fn an_input_seen_as_a_password_stays_secret_as_a_text_field() {
+    let capture = |kind: &str| {
+        json!({
+            "strings": ["INPUT", "type", kind],
+            "documents": [{ "nodes": {
+                "backendNodeId": [31],
+                "nodeName": [0],
+                "attributes": [[1, 2]],
+            } }],
+        })
+    };
+    assert!(collect_secret_fields(&capture("text"), "toggle-tab").is_empty());
+    assert_eq!(
+        collect_secret_fields(&capture("password"), "toggle-tab"),
+        HashSet::from([31])
+    );
+    assert_eq!(
+        collect_secret_fields(&capture("text"), "toggle-tab"),
+        HashSet::from([31])
+    );
 }

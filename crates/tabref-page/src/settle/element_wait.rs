@@ -115,9 +115,8 @@ pub fn wait_for_state(
                     function: PROBE_SCRIPT.as_str(),
                     arguments: Vec::new(),
                 };
-                if reported_secret(&call_function(
-                    connection, session, object, probe, deadline,
-                )?) {
+                let facts = call_function(connection, session, object, probe, deadline)?;
+                if reported_secret(&facts, token) {
                     return Err(secret_value_wait(token));
                 }
             }
@@ -201,7 +200,7 @@ fn read_outcome(reply: &Value, token: &ElementToken) -> Result<StateWait, AppErr
                 .and_then(|value| value.get("now"))
                 .and_then(Value::as_str)
                 .unwrap_or("unknown"),
-            value.is_some_and(reported_secret),
+            value.is_some_and(|value| reported_secret(value, token)),
         ),
     };
     if !outcome.held && outcome.now == "gone" {

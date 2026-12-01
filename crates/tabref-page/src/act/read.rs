@@ -35,7 +35,7 @@ pub fn read_element(
         session,
         token,
         deadline,
-        |connection, object| read_object(connection, session, object, deadline),
+        |connection, object| read_object(connection, session, (object, token), deadline),
     )
 }
 
@@ -44,7 +44,7 @@ pub fn read_element(
 pub(crate) fn read_object(
     connection: &mut CdpConnection,
     session: &PageSession,
-    object_id: &str,
+    (object_id, token): (&str, &ElementToken),
     deadline: Deadline,
 ) -> Result<ElementReading, AppError> {
     let value = call_function(
@@ -57,7 +57,7 @@ pub(crate) fn read_object(
         },
         deadline,
     )?;
-    let secret = reported_secret(&value);
+    let secret = reported_secret(&value, token);
     let mut reading: ElementReading = serde_json::from_value(value)
         .map_err(|error| transport_failed("Runtime.callFunctionOn", error.to_string()))?;
     reading.value = reading.value.map(|value| shown_value(secret, &value));

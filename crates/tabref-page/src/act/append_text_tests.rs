@@ -136,7 +136,7 @@ fn a_secret_field_reads_back_hidden_and_still_verifies() {
     );
     let mut connection = CdpConnection::new(transport.boxed());
 
-    let outcome = append_text(&mut connection, &session(), &token(7), "2", deadline()).unwrap();
+    let outcome = append_text(&mut connection, &session(), &token(903), "2", deadline()).unwrap();
 
     assert!(outcome.verified && outcome.secret);
     assert_eq!(outcome.previous, crate::HIDDEN_VALUE);

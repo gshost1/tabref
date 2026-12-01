@@ -202,7 +202,9 @@ fn search_tree<'a>(
                 NodeKind::Element(_) if svg_label => svg_search_text(tree, node, &mut |_, text| {
                     observe(tree, index, text, Source::Both)
                 }),
-                NodeKind::Element(_) => matching_field(attribute_text(node), needle, alternative),
+                NodeKind::Element(_) => {
+                    matching_field(attribute_text(&tree.target_id, node), needle, alternative)
+                }
                 _ => continue,
             }
         };

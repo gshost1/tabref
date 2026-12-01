@@ -116,7 +116,7 @@ pub fn fill(
                 .get("text")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
-            let secret = reported_secret(&prepared) || reported_secret(&read_back);
+            let secret = reported_secret(&prepared, token) || reported_secret(&read_back, token);
             let shown = |value: &str| shown_value(secret, value);
             let previous = prepared.get("before").and_then(Value::as_str).map(shown);
             Ok(FillOutcome {

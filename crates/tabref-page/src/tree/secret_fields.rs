@@ -7,11 +7,12 @@ use crate::secret_value::SecretFacts;
 const TEXT_SECURITY_SLOT: usize = 3;
 
 /// The backend node ids of the elements whose value tabref must not print,
-/// by the [`SecretFacts`] a `DOMSnapshot.captureSnapshot` holds: node
-/// name, `type` and `autocomplete` attributes, and the computed
-/// `-webkit-text-security` its layout reports. Names, attributes and
+/// by the [`SecretFacts`] a `DOMSnapshot.captureSnapshot` of tab
+/// `target_id` holds: node name, `type` attribute and the computed
+/// `-webkit-text-security` its layout reports, or an input seen as a
+/// password input earlier in the tab. Names, attributes and
 /// styles are indexes into the capture's shared `strings` table.
-pub(crate) fn collect_secret_fields(capture: &Value) -> HashSet<i64> {
+pub(crate) fn collect_secret_fields(capture: &Value, target_id: &str) -> HashSet<i64> {
     let empty = Vec::new();
     let strings = capture
         .get("strings")
@@ -60,11 +61,12 @@ pub(crate) fn collect_secret_fields(capture: &Value) -> HashSet<i64> {
                 .is_some_and(|name| name.eq_ignore_ascii_case("input"));
             let facts = SecretFacts {
                 input_type: input.then(|| attribute("type").unwrap_or("text")),
-                autocomplete: attribute("autocomplete"),
                 text_security: security.get(&index).copied(),
             };
-            if facts.is_secret() {
-                secret.extend(backend.as_i64());
+            if let Some(backend) = backend.as_i64()
+                && facts.is_secret_in(target_id, backend)
+            {
+                secret.insert(backend);
             }
         }
     }

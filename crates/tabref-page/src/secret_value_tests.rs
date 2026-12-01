@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::ElementToken;
 use crate::outline::form_state::FormState;
 use crate::outline::node_kind::NodeKind;
 
@@ -26,6 +27,15 @@ fn input_of(kind: &str) -> SecretFacts<'_> {
     }
 }
 
+fn token(backend: i64) -> ElementToken {
+    ElementToken {
+        target_id: "reply-tab".to_owned(),
+        frame_id: "F".to_owned(),
+        loader_id: "L".to_owned(),
+        backend_node_id: backend,
+    }
+}
+
 #[test]
 fn only_password_inputs_are_secret_by_type() {
     assert!(input_of("password").is_secret());
@@ -36,30 +46,12 @@ fn only_password_inputs_are_secret_by_type() {
 }
 
 #[test]
-fn a_password_autocomplete_token_is_secret() {
-    for tokens in [
-        "current-password",
-        "section-a NEW-PASSWORD",
-        " username current-password ",
-    ] {
-        let facts = SecretFacts {
-            autocomplete: Some(tokens),
-            ..input_of("text")
-        };
-        assert!(facts.is_secret(), "{tokens}");
-    }
-    let not_input = SecretFacts {
-        autocomplete: Some("new-password"),
-        ..SecretFacts::default()
-    };
-    assert!(!not_input.is_secret());
-    for tokens in ["username", "one-time-code", "current-passwords", "off"] {
-        let facts = SecretFacts {
-            autocomplete: Some(tokens),
-            ..input_of("text")
-        };
-        assert!(!facts.is_secret(), "{tokens}");
-    }
+fn a_field_seen_as_a_password_stays_secret_after_a_toggle() {
+    assert!(input_of("password").is_secret_in("facts-tab", 9));
+    assert!(input_of("text").is_secret_in("facts-tab", 9));
+    assert!(!input_of("text").is_secret_in("facts-tab", 10));
+    assert!(!input_of("text").is_secret_in("facts-other-tab", 9));
+    assert!(!SecretFacts::default().is_secret_in("facts-tab", 9));
 }
 
 #[test]
@@ -82,39 +74,45 @@ fn any_masked_text_style_but_none_is_secret() {
 
 #[test]
 fn a_dom_node_is_secret_by_its_facts() {
-    assert!(is_secret_field(&element("INPUT", &[("type", "password")])));
-    assert!(is_secret_field(&element("INPUT", &[("TYPE", "PASSWORD")])));
-    assert!(is_secret_field(&element(
+    let tab = "dom-node-tab";
+    assert!(is_secret_field(
+        tab,
+        &element("INPUT", &[("type", "password")])
+    ));
+    let mut city = element(
         "INPUT",
-        &[("type", "text"), ("autocomplete", "current-password")]
-    )));
-    assert!(!is_secret_field(&element("INPUT", &[])));
-    assert!(!is_secret_field(&element("INPUT", &[("type", "text")])));
-    assert!(!is_secret_field(&element(
-        "TEXTAREA",
-        &[("type", "password")]
-    )));
+        &[("type", "text"), ("autocomplete", "new-password")],
+    );
+    city.backend_id = 2;
+    assert!(!is_secret_field(tab, &city));
+    assert!(!is_secret_field("other-dom-tab", &element("INPUT", &[])));
+    assert!(!is_secret_field(
+        tab,
+        &element("TEXTAREA", &[("type", "password")])
+    ));
     let mut masked = element("TEXTAREA", &[]);
     masked.form.text_security = Some("disc".to_owned());
-    assert!(is_secret_field(&masked));
+    assert!(is_secret_field(tab, &masked));
 }
 
 #[test]
 fn a_script_reply_is_secret_by_the_facts_it_reports() {
-    assert!(reported_secret(
-        &json!({ "secret": { "inputType": "password" } })
-    ));
-    assert!(reported_secret(
-        &json!({ "secret": { "inputType": "text", "autocomplete": "new-password" } })
-    ));
-    assert!(reported_secret(
-        &json!({ "secret": { "textSecurity": "disc" } })
-    ));
+    let city = json!({ "secret": { "inputType": "text", "autocomplete": "new-password" } });
+    assert!(!reported_secret(&city, &token(2)));
+    let plain = json!({ "secret": { "inputType": "text", "textSecurity": "none" } });
+    assert!(!reported_secret(&plain, &token(2)));
+    assert!(!reported_secret(&json!({ "secret": null }), &token(2)));
     assert!(!reported_secret(
-        &json!({ "secret": { "inputType": "text", "textSecurity": "none" } })
+        &json!({ "inputType": "password" }),
+        &token(2)
     ));
-    assert!(!reported_secret(&json!({ "secret": null })));
-    assert!(!reported_secret(&json!({ "inputType": "password" })));
+    let masked = json!({ "secret": { "textSecurity": "disc" } });
+    assert!(reported_secret(&masked, &token(1)));
+    let password = json!({ "secret": { "inputType": "password" } });
+    assert!(reported_secret(&password, &token(3)));
+    let toggled = json!({ "secret": { "inputType": "text" } });
+    assert!(reported_secret(&toggled, &token(3)));
+    assert!(reported_secret(&json!({}), &token(3)));
 }
 
 #[test]
@@ -125,12 +123,15 @@ fn the_facts_function_goes_into_a_page_script() {
 }
 
 #[test]
-fn only_bullets_are_a_browser_masked_value() {
-    assert!(is_browser_masked("•"));
-    assert!(is_browser_masked("••••••••••"));
-    assert!(!is_browser_masked(""));
-    assert!(!is_browser_masked("•a•"));
-    assert!(!is_browser_masked("****"));
+fn every_run_of_bullets_becomes_the_fixed_mask() {
+    assert_eq!(hide_bullet_runs("•"), HIDDEN_VALUE);
+    assert_eq!(hide_bullet_runs("••••••••••"), HIDDEN_VALUE);
+    assert_eq!(
+        hide_bullet_runs("PIN ••• and ••"),
+        format!("PIN {HIDDEN_VALUE} and {HIDDEN_VALUE}")
+    );
+    assert_eq!(hide_bullet_runs(""), "");
+    assert_eq!(hide_bullet_runs("****"), "****");
 }
 
 #[test]

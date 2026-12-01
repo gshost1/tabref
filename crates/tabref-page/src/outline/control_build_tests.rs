@@ -99,6 +99,7 @@ fn states_come_from_the_dom_and_the_snapshot() {
 #[test]
 fn a_password_value_is_hidden_and_an_empty_one_stays_absent() {
     let mut dom = TestDom::new();
+    dom.tree.target_id = "control-password-tab".into();
     let password = dom.element(2, "input", &[("type", "password")], Some("inline-block"));
     dom.form(password).input_value = Some("hunter2".into());
     let empty = dom.element(2, "input", &[("type", "PASSWORD")], Some("inline-block"));
@@ -117,6 +118,7 @@ fn a_password_value_is_hidden_and_an_empty_one_stays_absent() {
 #[test]
 fn a_password_value_the_snapshot_reports_is_hidden_too() {
     let mut dom = TestDom::new();
+    dom.tree.target_id = "control-snapshot-tab".into();
     let password = dom.element(2, "input", &[("type", "password")], Some("inline-block"));
     let reported = RefLabel {
         value: Some("•••••••".into()),
