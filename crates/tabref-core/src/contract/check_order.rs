@@ -3,18 +3,18 @@ use std::{
     collections::{BinaryHeap, HashMap},
 };
 
-use super::changes::check_record_placement;
+use super::changes::{HeaderStage, check_record_placement};
 use super::{ApplyError, ApplyErrorReason, Block, Change, ChangeSet, Item, NodeId, PageModel};
 
 /// Checks dependency-first document order without replaying the changes.
 pub fn check_order(from: &PageModel, to: &PageModel, set: &ChangeSet) -> Result<(), ApplyError> {
     let from = DocumentOrder::new(from);
     let to = DocumentOrder::new(to);
-    let mut past_headers = false;
+    let mut stage = HeaderStage::default();
     let mut records = Vec::new();
     let mut added_by = HashMap::new();
     for (index, change) in set.records.iter().enumerate() {
-        check_record_placement(change, index, set.records.len(), &mut past_headers)?;
+        check_record_placement(change, index, set.records.len(), &mut stage)?;
         let (id, kind) = match change {
             Change::Added { item, .. } => {
                 register_added(item, item.id(), &mut added_by);
