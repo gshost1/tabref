@@ -112,8 +112,10 @@ impl LegacyEngine<'_> {
             } else {
                 false
             };
-            let watched =
-                WatchedAction::start(self.connection, &page, deadline).map_err(refusal)?;
+            let watched = (!self.mirror_action)
+                .then(|| WatchedAction::start(self.connection, &page, deadline))
+                .transpose()
+                .map_err(refusal)?;
             self.connection
                 .call(
                     "Target.setDiscoverTargets",
@@ -142,7 +144,9 @@ impl LegacyEngine<'_> {
             }
         };
         let mut report = LegacyReport {
-            url_before: watched.mark.url.clone(),
+            url_before: watched
+                .as_ref()
+                .map_or_else(String::new, |watched| watched.mark.url.clone()),
             known: target
                 .as_ref()
                 .map_or_else(Vec::new, |target| target.known.clone()),
@@ -164,6 +168,11 @@ impl LegacyEngine<'_> {
             && target.as_ref().is_some_and(|target| {
                 password_or_unreadable(self.connection, &target.page, &target.token, deadline)
             });
+        if self.mirror_action {
+            self.connection.poll_pending(deadline).map_err(refusal)?;
+            self.mirror_dispatch =
+                Some((Instant::now(), self.connection.take_observed_events(tab).0));
+        }
         let input = if let (Some(chosen), Some(target)) = (&chosen, &target) {
             focus(self.connection, &target.page, chosen, deadline).and_then(|()| {
                 focus_watch = Some(
@@ -213,14 +222,21 @@ impl LegacyEngine<'_> {
                         )
                     });
                 }
-                let effects =
-                    watched
-                        .finish(self.connection, deadline)
-                        .and_then(|(settle, page)| {
-                            report.settle = settle;
-                            report.page = page;
-                            self.action_effects(&watched, &mut report, follow_late, deadline)
-                        });
+                let effects = match &watched {
+                    Some(watched) => {
+                        watched
+                            .finish(self.connection, deadline)
+                            .and_then(|(settle, page)| {
+                                report.settle = settle;
+                                report.page = page;
+                                self.action_effects(watched, &mut report, follow_late, deadline)
+                            })
+                    }
+                    None => {
+                        self.capture_target_events(tab);
+                        Ok(false)
+                    }
+                };
                 match effects {
                     Ok(moved) => {
                         navigated = moved;

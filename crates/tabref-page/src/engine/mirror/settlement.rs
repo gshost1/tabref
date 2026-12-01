@@ -1,0 +1,123 @@
+use std::time::{Duration, Instant};
+
+use tabref_core::{
+    AppError, Deadline,
+    contract::{Settle, SettleEnd, TabId},
+};
+
+use crate::settle::{
+    page_barrier::page_turn, settle_tracker::SettleTracker, settle_wait::SettleWait,
+};
+
+use super::super::shared::outcomes::millis;
+use super::MirrorEngine;
+
+const SAMPLE: Duration = Duration::from_millis(10);
+const TURN_CAP: Duration = Duration::from_millis(100);
+
+impl MirrorEngine {
+    pub(super) fn settle_action(
+        &mut self,
+        tab: &TabId,
+        start: Instant,
+        deadline: Deadline,
+    ) -> Result<Settle, AppError> {
+        self.tabs
+            .get_mut(tab)
+            .ok_or_else(|| AppError::stale_ref(tab))?
+            .settlement = Some(SettleTracker::new(tab));
+        let end = self.run_settle(tab, start, deadline);
+        if let Some(state) = self.tabs.get_mut(tab) {
+            state.settlement = None;
+        }
+        end.map(|end| Settle {
+            ms: millis(start.elapsed()),
+            end,
+            near_empty: false,
+        })
+    }
+
+    fn run_settle(
+        &mut self,
+        tab: &TabId,
+        start: Instant,
+        deadline: Deadline,
+    ) -> Result<SettleEnd, AppError> {
+        let config = &self.config.settle;
+        let span = |ms: u32| Duration::from_millis(u64::from(ms));
+        let hard = start + span(config.hard_cap_ms);
+        let network_end = start + span(config.network_cap_ms);
+        let limit = deadline.capped(hard.saturating_duration_since(Instant::now()));
+        let (network_quiet, dom_quiet, dom_cap) = (
+            span(config.network_quiet_ms),
+            span(config.dom_quiet_ms),
+            span(config.dom_cap_ms),
+        );
+        let turn = self
+            .connection
+            .with_tab(tab, |conn, page, _, _| {
+                page_turn(conn, page, limit.capped(TURN_CAP))
+            })
+            .ok_or_else(|| AppError::stale_ref(tab))?;
+        if let Err(error) = turn
+            && !tabref_cdp::is_timeout(&error)
+            && self.connection.is_closed()
+        {
+            return Err(error);
+        }
+        let mut dom_start = None;
+        let mut last_change = Instant::now();
+        let mut version = self.tabs[tab].history.current().map(|model| model.version);
+        loop {
+            let sync = if limit.is_expired() {
+                Ok(())
+            } else {
+                self.sync(tab, limit)
+            };
+            if deadline.is_expired() {
+                return Ok(SettleEnd::Deadline);
+            }
+            let state = self.tabs.get(tab).ok_or_else(|| AppError::stale_ref(tab))?;
+            let tracker = state
+                .settlement
+                .as_ref()
+                .ok_or_else(|| AppError::internal("Missing action settlement tracker"))?;
+            let now = Instant::now();
+            let wait = tracker.next_wait(now, network_quiet);
+            if limit.is_expired() {
+                return Ok(match wait {
+                    SettleWait::Navigation | SettleWait::Network | SettleWait::QuietUntil(_) => {
+                        SettleEnd::Capped
+                    }
+                    SettleWait::Done => SettleEnd::Quiet,
+                });
+            }
+            sync?;
+            let current = state.history.current().map(|model| model.version);
+            if current != version {
+                version = current;
+                last_change = now;
+            }
+            if !tracker.navigating() && !tracker.same_document() && !tracker.saw_network() {
+                return Ok(SettleEnd::Quiet);
+            }
+            let network_ready = match wait {
+                SettleWait::Navigation => false,
+                SettleWait::Done => true,
+                SettleWait::Network | SettleWait::QuietUntil(_) => now >= network_end,
+            };
+            if network_ready {
+                let dom_start = *dom_start.get_or_insert(now);
+                if now.duration_since(last_change.max(dom_start)) >= dom_quiet {
+                    return Ok(SettleEnd::Quiet);
+                }
+                if now.duration_since(dom_start) >= dom_cap {
+                    return Ok(SettleEnd::Busy);
+                }
+            } else {
+                dom_start = None;
+            }
+            std::thread::sleep(limit.remaining().min(SAMPLE));
+        }
+    }
+}

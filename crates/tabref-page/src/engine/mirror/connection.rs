@@ -15,6 +15,16 @@ const OBSERVED_METHODS: &[&str] = &[
     "Network.responseReceived",
     "Network.loadingFinished",
     "Network.loadingFailed",
+    "Network.dataReceived",
+    "Page.frameRequestedNavigation",
+    "Page.frameScheduledNavigation",
+    "Page.frameStartedLoading",
+    "Page.frameStartedNavigating",
+    "Page.frameNavigated",
+    "Page.navigatedWithinDocument",
+    "Page.domContentEventFired",
+    "Page.frameStoppedLoading",
+    "Page.javascriptDialogOpening",
 ];
 
 pub struct MirrorConnection {

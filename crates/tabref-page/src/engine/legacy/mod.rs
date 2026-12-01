@@ -54,6 +54,8 @@ pub struct LegacyEngine<'a> {
     launched_by_tabref: bool,
     pub(in crate::engine) protect_password_readback: bool,
     pub(in crate::engine) acted_token: Option<ElementToken>,
+    pub(in crate::engine) mirror_action: bool,
+    pub(in crate::engine) mirror_dispatch: Option<(std::time::Instant, Vec<crate::CdpEvent>)>,
 }
 
 impl<'a> LegacyEngine<'a> {
@@ -80,6 +82,8 @@ impl<'a> LegacyEngine<'a> {
             launched_by_tabref: false,
             protect_password_readback: false,
             acted_token: None,
+            mirror_action: false,
+            mirror_dispatch: None,
         }
     }
 

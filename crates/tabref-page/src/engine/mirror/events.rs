@@ -87,9 +87,25 @@ impl EventLog {
         }
     }
 
-    pub(super) fn absorb(&mut self, event: CdpEvent, config: &EngineConfig) {
+    pub(super) fn absorb(&mut self, tab: &str, event: CdpEvent, config: &EngineConfig) {
         let params = &event.params;
         let item = match event.method.as_str() {
+            "Page.frameNavigated"
+                if params.pointer("/frame/id").and_then(Value::as_str) == Some(tab) =>
+            {
+                params
+                    .pointer("/frame/url")
+                    .and_then(Value::as_str)
+                    .map(navigated)
+            }
+            "Page.navigatedWithinDocument" if params["frameId"].as_str() == Some(tab) => {
+                params["url"].as_str().map(navigated)
+            }
+            "Page.javascriptDialogOpening" => Some(Event::Dialog {
+                kind: string(params, "type"),
+                message: string(params, "message"),
+                answer: params["answer"].clone(),
+            }),
             "Runtime.consoleAPICalled" => Some(Event::Console {
                 level: string(params, "type"),
                 text: params["args"]
@@ -185,6 +201,12 @@ impl EventLog {
             }
             _ => None,
         }
+    }
+}
+
+fn navigated(url: &str) -> Event {
+    Event::Navigated {
+        url: redact_url(url),
     }
 }
 

@@ -16,6 +16,7 @@ mod recording;
 pub mod replay;
 mod rows;
 mod scope;
+mod settlement;
 mod tab;
 mod targets;
 mod verify;

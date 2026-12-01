@@ -130,7 +130,7 @@ impl Engine for MirrorEngine {
             .get(tab)
             .and_then(|state| state.history.current())
             .map(|model| model.version);
-        let cursor = self.tabs[tab].event_log.cursor();
+        let mut cursor = self.tabs[tab].event_log.cursor();
         let direct = match target {
             Target::Id(id) => Some(id),
             _ => None,
@@ -139,6 +139,7 @@ impl Engine for MirrorEngine {
             Action::Scroll(ScrollTo::Into(id)) => Some(*id),
             _ => None,
         };
+        let mut dispatch = None;
         let acted = (|| {
             let mut bindings = Vec::new();
             for id in direct.into_iter().chain(scroll) {
@@ -153,17 +154,30 @@ impl Engine for MirrorEngine {
                 bindings.push((id, self.token(tab, id, deadline).map_err(refuse)?));
             }
             let mut legacy = self.legacy();
+            legacy.mirror_action = true;
             for (id, (page, token)) in bindings {
                 legacy.bind_mirror_token(tab, id, page, token);
             }
-            let result = legacy
-                .act(tab, target, action, ActOptions::default(), deadline)
-                .map_err(|error| Refusal {
+            let result = legacy.act(tab, target, action, ActOptions::default(), deadline);
+            dispatch = legacy.mirror_dispatch.take();
+            Ok((
+                result.map_err(|error| Refusal {
                     legacy: None,
                     ..error
-                })?;
-            Ok((result, legacy.acted_token.clone()))
+                })?,
+                legacy.acted_token.clone(),
+            ))
         })();
+        let start = dispatch.map(|(start, earlier)| {
+            if let Some(state) = self.tabs.get_mut(tab) {
+                for event in earlier {
+                    state.event_log.absorb(tab, event, &self.config);
+                }
+                state.event_log.publish_responses(&self.config);
+                cursor = state.event_log.cursor();
+            }
+            start
+        });
         let (mut result, acted) = match acted {
             Ok(acted) => acted,
             Err(error) => {
@@ -187,7 +201,19 @@ impl Engine for MirrorEngine {
                 }
             }
         }
-        let synced = self.sync_and_verify(tab, before.as_ref(), deadline);
+        let synced = if let Some(start) = start {
+            let settled = self.settle_action(tab, start, deadline).map(|settle| {
+                result.settle = settle;
+            });
+            let verified = self.verify_settle(tab, before.as_ref(), deadline);
+            if result.settle.end == SettleEnd::Deadline {
+                settled
+            } else {
+                settled.and(verified)
+            }
+        } else {
+            self.sync_and_verify(tab, before.as_ref(), deadline)
+        };
         if let Some(state) = self.tabs.get_mut(tab) {
             for event in std::mem::take(&mut result.events) {
                 state.event_log.push(event, &self.config);

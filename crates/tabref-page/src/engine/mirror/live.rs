@@ -32,6 +32,7 @@ pub(super) struct Tab {
     pub(super) publish_pending: Option<u32>,
     pub(super) visibility_unchecked: u32,
     pub(super) event_log: super::events::EventLog,
+    pub(super) settlement: Option<crate::settle::settle_tracker::SettleTracker>,
     pub(super) seed_failures: HashMap<String, (FrameWorld, u8)>,
 }
 
@@ -83,6 +84,7 @@ impl MirrorEngine {
             publish_pending: None,
             visibility_unchecked: 0,
             event_log: Default::default(),
+            settlement: None,
             seed_failures: HashMap::new(),
         });
         Ok(())
@@ -146,7 +148,10 @@ impl MirrorEngine {
     pub(super) fn collect_observations(&mut self, tab: &TabId) {
         if let Some(state) = self.tabs.get_mut(tab) {
             for event in self.connection.observations(tab) {
-                state.event_log.absorb(event, &self.config);
+                if let Some(tracker) = &mut state.settlement {
+                    tracker.absorb(&event, std::time::Instant::now());
+                }
+                state.event_log.absorb(tab, event, &self.config);
             }
         }
     }
