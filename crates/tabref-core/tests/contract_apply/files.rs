@@ -24,6 +24,29 @@ pub struct RejectExpectation {
     pub from_model: Option<u64>,
 }
 
+impl RejectExpectation {
+    fn validate(&self, path: &Path) {
+        assert!(
+            self.from_model.is_none()
+                || matches!(self.reason, ApplyErrorReason::VersionMismatch { .. }),
+            "{}: from_model is only allowed for VersionMismatch",
+            path.display()
+        );
+    }
+}
+
+#[test]
+#[should_panic(expected = "from_model is only allowed for VersionMismatch")]
+fn rejects_from_model_for_other_reasons() {
+    let expectation = RejectExpectation {
+        check: RejectCheck::Apply,
+        index: None,
+        reason: ApplyErrorReason::Overflow,
+        from_model: Some(1),
+    };
+    expectation.validate(Path::new("expect.json"));
+}
+
 #[derive(Default)]
 pub struct Recording {
     models: BTreeMap<u64, PageModel>,
@@ -68,7 +91,11 @@ impl Recording {
                     recording.sets.push((path, set));
                 }
                 Fixture::Events => events(&path),
-                Fixture::Expect => recording.expect = Some(read(&path)),
+                Fixture::Expect => {
+                    let expectation: RejectExpectation = read(&path);
+                    expectation.validate(&path);
+                    recording.expect = Some(expectation);
+                }
             }
         }
         assert!(

@@ -9,6 +9,12 @@
     "items": [
       {
         "text": {
+          "id": 50,
+          "text": "Upcoming tickets"
+        }
+      },
+      {
+        "text": {
           "id": 40,
           "text": "Tickets"
         }

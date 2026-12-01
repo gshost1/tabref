@@ -12,6 +12,18 @@
     {
       "added": {
         "parent": 100,
+        "after": null,
+        "item": {
+          "text": {
+            "id": 50,
+            "text": "Upcoming tickets"
+          }
+        }
+      }
+    },
+    {
+      "added": {
+        "parent": 100,
         "after": 20,
         "item": {
           "break": {

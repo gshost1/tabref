@@ -42,22 +42,6 @@
         "parent": 21,
         "after": null
       }
-    },
-    {
-      "meta": {
-        "frames": {
-          "stats": {
-            "shown": 0,
-            "tiny": 0,
-            "cross_origin": 0,
-            "empty": 0,
-            "unread": 0
-          },
-          "skipped": []
-        },
-        "truncated": null,
-        "ref_order": []
-      }
     }
   ]
 }
