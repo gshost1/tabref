@@ -1,8 +1,8 @@
 # Output format 0.3
 
-Status: DRAFT 1 (2026-11-30). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 2 (2026-11-30). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
-Source of truth for the types: `spec/engine-contract-0.3.md` (contract v2). Section numbers in brackets
+Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
 
 This file pins every line tabref 0.3 prints in its default text format. `--format 0.2` is pinned by
@@ -22,6 +22,7 @@ Part A uses placeholders that each tool fills in its own section:
 | `{see}` | `tabref see` | `deskref snap` |
 | `{find TEXT}` | `tabref see --find TEXT` | `deskref find TEXT` |
 | `{rows A-}` | `tabref see --rows A-` | `deskref snap --rows A-` |
+| `{scroll}` | `tabref do scroll` | `deskref scroll` |
 | `{cap}` | `5s` (contract §7 `hard_cap_ms`) | `5s` |
 | `{subject}` | `page` | `app` |
 
@@ -117,6 +118,10 @@ The last line of every view is the footer.
   commands that show it, joined by ` | `.
 - A cut inside the body prints a marker line where the cut is, naming the command that shows it:
   `… 10 more rows (30 in all): {rows 21-}`.
+- A scrollable list or table whose further rows are not loaded yet (the engine reports rows past the scroll
+  position, not a print cut) prints a marker naming the scroll command. With a ref on the block:
+  `… 40 more rows below: {scroll} down e12`. A block with no ref is named by its label as the scope (§A14):
+  `… 40 more rows below: {scroll} down in "Files"`. With neither ref nor label: `… 40 more rows below: {scroll} down`.
 - The print budget is the surface's (contract §3); the engine's own read limit is `truncated` and prints per
   Part B / the desktop appendix.
 
@@ -266,6 +271,9 @@ hint: <one suggestion>
 - `<code>` is snake_case: an engine code from the closed sets in core [C§5], or one of the few surface codes
   marked (surface) below, which the surface raises itself and which are not engine refusals. The line has no other
   class or prefix.
+- One code set for both tools: shared rows use tabref's names (the ones `--format 0.2` pins), and deskref prints
+  the same names for them. Each tool adds only its own codes in its section (deskref: `ref_other_app` in place
+  of `ref_other_tab`).
 - `hint:` prints only when the table gives one. A `detail:` line never prints in text; details are in `--json`.
 - After an error that leaves the agent without a current picture (`stale_ref`, `locate_not_found` with nothing
   close, `ref_other_tab`), the reply adds the delta since this caller's cursor, or the full view under the §A6
@@ -288,6 +296,9 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 | `element_readonly` | `error element_readonly: [e3 textbox Total (readonly)] is read-only` |
 | `element_zero_size` | `error element_zero_size: [e5 button Save] has no size on screen` |
 | `element_not_pressable` | `error element_not_pressable: [e5 item Row] takes no input` |
+| `option_unavailable` | `error option_unavailable: [e7 select Size] has no option "XL"; options: S \| M \| L` |
+| `option_ambiguous` | `error option_ambiguous: 2 options of [e7 select Size] match "M": M, M/L` |
+| `not_editable` | `error not_editable: [e5 button Save] takes no text` |
 | `deadline_before_send` | `error deadline_before_send: the time limit ran out before anything was sent` + `hint: raise --timeout` |
 | `wait_timeout` (surface) | `error wait_timeout: "Saved" did not appear in 10s` + the delta since the wait began |
 | `note_too_long` (surface) | `error note_too_long: a note holds at most 80 characters` |
@@ -328,6 +339,9 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 - a role word and a name: `button "Save"`;
 - either of the last two followed by `nth N` (the Nth match in page order), `in "<text>"` (inside the block or row
   that holds the text) or `after "<text>"` (the first match after the text).
+- for `{scroll}` only, `in "<label>"` alone (no name): the block with that label (heading or accessible name) is
+  the container to scroll: `{scroll} down in "Files"`. No such block fails `locate_scope_not_found`; several fail
+  `locate_ambiguous` listing them.
 
 A name that matches several controls fails `locate_ambiguous` and lists them as tokens (§A11). deskref adds the
 menu-path target in its appendix.
@@ -425,15 +439,16 @@ settle: deadline, still changing
 These print `error <code>: <message>` with 0.2.1's message text, command names rewritten as in §B1, and the
 `hint:` 0.2.1 printed as its suggestion. Codes: the `cdp_*`, `download_*`, `dialog_unused`, `tab_busy`,
 `page_left` sets in core (`RefusalCode`, `UncertainCode` and the connection errors). Lines that differ from 0.2.1
-beyond command names:
+beyond command names. In the 0.3 format three engine codes print as the core's tool-neutral codes (§A11):
+`cdp_option_unavailable` → `option_unavailable`, `cdp_option_ambiguous` → `option_ambiguous`, `cdp_not_editable` →
+`not_editable` (text and `--json` `error.code`; the engine code stays in `error.details.engine_code`).
+`--format 0.2` keeps the `cdp_*` codes and 0.2.1's lines.
+
 
 | Code | Line |
 |---|---|
 | `cdp_click_intercepted` | `error cdp_click_intercepted: another element covers [e5 button Save]: [e88 button Accept all]` + `hint: close it first: tabref do click e88` |
 | `cdp_node_gone` | `error cdp_node_gone: [e5 button Save] left the page before input was sent` + the delta |
-| `cdp_option_unavailable` | `error cdp_option_unavailable: [e7 select Size] has no option "XL"; options: S \| M \| L` |
-| `cdp_option_ambiguous` | `error cdp_option_ambiguous: 2 options of [e7 select Size] match "M": M, M/L` |
-| `cdp_not_editable` | `error cdp_not_editable: [e5 button Save] takes no text` |
 | `tab_busy` | `error tab_busy: another command is acting in this tab` + `hint: retry after it ends` |
 
 ## B9. Root views
@@ -447,14 +462,18 @@ have grouped differently; that difference is accepted for the 0.3 format (contra
 
 # Part C: open points
 
-1. deskref's draft prints `no visible change`; the core pins `no visible page change` (contract §4, agreed with
-   agent-data-gen). deskref keeps the core text or asks the orchestrator to change both.
-2. deskref's draft prints SCREAMING_CASE codes (`STALE_REF`); the core pins snake_case.
-3. deskref's `Verified { signal }` phrases: `--json` only in the core; deskref may add `(verified: …)` to its
-   receipt in its appendix if agent-data-gen agrees.
-4. Note pinning in deskref (`do note` vs a verb): deskref's call; the line text is core.
-5. Option and editability refusals are `cdp_*` codes today, so they sit in Part B. If deskref needs the same
-   lines, the orchestrator can add tool-neutral codes (`option_unavailable`, `option_ambiguous`, `not_editable`)
-   to core and both parts move them to §A11.
-6. The 60% full-view rule and the 30-line / 2,000-character cap are first values; S3 measures them on 3 dev pages
+Settled with deskref 2.0 (orchestrator, 2026-11-30; deskref's `spec/format-2.0.md` defers to Part A):
+`no visible page change`, `page changed: full view`, snake_case codes with tabref's names for shared rows
+(§A11), `ref_other_tab` in the core and `ref_other_app` in deskref's appendix, bracketed tokens, the 30-line /
+2,000-character cap, the 60% rule, `verified` in `--json` only, notes through `do note`, tool-neutral
+`option_unavailable` / `option_ambiguous` / `not_editable` (§A11, §B8), the scroll marker for a block with no ref
+(§A5, §A14).
+
+Still open:
+
+1. The 60% full-view rule and the 30-line / 2,000-character cap are first values; S3 measures them on 3 dev pages
    (token check) and may move them with agent-data-gen's yes.
+2. `{scroll} down in "<label>"` (§A14) needs from tabref's engine side: a `Locator` with a scope and no role or
+   name (today `Locator::from_words` refuses it), resolved to the block whose label matches, and `Scroll(By)`
+   applied to that block's scroll container. 0.2's `scroll DIRECTION TARGET` takes one ref or name only. Until
+   the contract allows it, tabref prints the ref form or the bare `{scroll} down`.
