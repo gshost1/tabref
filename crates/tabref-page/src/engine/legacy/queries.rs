@@ -7,8 +7,6 @@ use tabref_core::contract::{
 use tabref_core::{AppError, ErrorCode};
 
 use super::super::shared::outcomes::millis;
-use super::id::hash;
-use super::model::model_control;
 use super::{LegacyEngine, default_deadline};
 use crate::{LoadSettle, LoadWatch, PageInfo, SettleScope, settle_load};
 
@@ -54,7 +52,14 @@ impl LegacyEngine<'_> {
         if mask_passwords {
             super::super::mirror::password::mask_capture(&mut capture.input);
         }
-        let (matches, _) = crate::search_text(&capture.input, text, usize::MAX);
+        let loaders = self.read_loaders(&capture, deadline);
+        let hits = super::search::hits(
+            &capture.input,
+            (&loaders, &mut capture.tokens),
+            &capture.snapshot.tree,
+            text,
+            role,
+        );
         self.identities
             .entry(tab.clone())
             .or_default()
@@ -63,44 +68,13 @@ impl LegacyEngine<'_> {
             .entry(tab.clone())
             .or_default()
             .extend(capture.tokens);
-        Ok(matches
+        let token = |id| self.tokens.get(tab)?.get(&id).cloned();
+        Ok(hits
             .into_iter()
-            .enumerate()
-            .filter(|(_, hit)| {
-                role.is_none_or(|role| {
-                    hit.control
-                        .as_ref()
-                        .is_some_and(|control| control.role.eq_ignore_ascii_case(role))
-                })
-            })
-            .map(|(index, hit)| {
-                let token = |control: &crate::Control| {
-                    crate::ElementToken::parse(control.ref_text.as_deref()?).ok()
-                };
-                let control = hit.control.as_ref().and_then(token);
-                let expander = hit.expander.as_ref().and_then(token);
-                (
-                    Hit {
-                        hits: hit.hits,
-                        section: hit.section,
-                        line: hit.line,
-                        control: hit.control.map(|control| {
-                            model_control(
-                                control,
-                                hash(&format!("{tab}:search:{text}:{index}:control")),
-                            )
-                        }),
-                        hidden: hit.hidden,
-                        expander: hit.expander.map(|control| {
-                            model_control(
-                                control,
-                                hash(&format!("{tab}:search:{text}:{index}:expander")),
-                            )
-                        }),
-                    },
-                    control,
-                    expander,
-                )
+            .map(|hit| {
+                let control = hit.control.as_ref().and_then(|control| token(control.id));
+                let expander = hit.expander.as_ref().and_then(|control| token(control.id));
+                (hit, control, expander)
             })
             .collect())
     }

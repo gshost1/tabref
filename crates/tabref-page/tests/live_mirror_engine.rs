@@ -5,6 +5,8 @@ mod common;
 mod fixtures;
 #[path = "live_mirror_engine/password.rs"]
 mod password;
+#[path = "live_mirror_engine/resolution.rs"]
+mod resolution;
 #[path = "live_mirror_engine/review.rs"]
 mod review;
 

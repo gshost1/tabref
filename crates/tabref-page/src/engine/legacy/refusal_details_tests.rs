@@ -35,7 +35,8 @@ fn assert_refusal(
 }
 
 fn locate_refusal(locator: &Locator, names: [&str; 2]) -> Refusal {
-    let transport = ScriptedTransport::new()
+    let transport = || {
+        ScriptedTransport::new()
         .expect("Target.setAutoAttach", json!({}))
         .expect("Page.getFrameTree", main_frame_only())
         .expect("DOMSnapshot.captureSnapshot", json!({}))
@@ -47,22 +48,30 @@ fn locate_refusal(locator: &Locator, names: [&str; 2]) -> Refusal {
                 {"nodeId":"3","backendDOMNodeId":30,"role":role("button"),"name":text(names[1])}
             ]}),
         )
-        .expect("Target.setAutoAttach", json!({}));
-    let sent = transport.sent_log();
-    let mut connection = CdpConnection::new(transport.boxed());
-    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
-    let tab = session().target_id;
-    engine.adopt_session(&tab, session());
-    let refusal = engine
-        .act(
-            &tab,
-            Target::Locate(locator.clone()),
-            CLICK,
-            ActOptions::default(),
-            deadline(),
-        )
-        .unwrap_err();
-    assert_eq!(sent.lock().unwrap().len(), 5, "no extra CDP calls");
+        .expect("Target.setAutoAttach", json!({}))
+    };
+    let run = |resolve_only| {
+        let transport = transport();
+        let sent = transport.sent_log();
+        let mut connection = CdpConnection::new(transport.boxed());
+        let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+        let tab = session().target_id;
+        engine.adopt_session(&tab, session());
+        let target = Target::Locate(locator.clone());
+        let refusal = if resolve_only {
+            engine
+                .resolve(&tab, &target, Some(&CLICK), deadline())
+                .unwrap_err()
+        } else {
+            engine
+                .act(&tab, target, CLICK, ActOptions::default(), deadline())
+                .unwrap_err()
+        };
+        assert_eq!(sent.lock().unwrap().len(), 5, "no extra CDP calls");
+        refusal
+    };
+    let refusal = run(false);
+    assert_eq!(run(true), refusal);
     refusal
 }
 

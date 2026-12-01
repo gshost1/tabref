@@ -122,7 +122,7 @@ class GoNoGoTest(unittest.TestCase):
             self.assertEqual(verify, {"lines": 2, "per_step": [{"label": "open", "lines": 1},
                                                               {"label": "action", "lines": 1}],
                                       "measure_lines": 0, "missed_total": 0, "missed": [],
-                                      "extra_total": 0, "shadow_gaps_total": 6})
+                                      "extra_total": 0, "shadow_gaps_total": 6, "unchecked_total": 0})
             arm = gonogo.Arm({}, 0)
             self.assertEqual(gonogo.row("desk", arm, arm, arm, verify, False)["verdict"]["c2"], "pass")
             incomplete = gonogo.read_mirror_verify(
@@ -137,7 +137,7 @@ class GoNoGoTest(unittest.TestCase):
             report = subprocess.check_output(
                 [sys.executable, "-I", str(gonogo.BENCH / "report.py"), "mirror", str(result_path)], text=True,
             )
-            self.assertIn("fail (incomplete: no verifier line for missing action) | 0 | 0 | 6 |", report)
+            self.assertIn("fail (incomplete: no verifier line for missing action) | 0 | 0 | 6 | 0 |", report)
             for count in (1, 21):
                 second["missed"] = list(range(count))
                 second["extra"] = [0]
@@ -150,6 +150,41 @@ class GoNoGoTest(unittest.TestCase):
                     for index in range(min(count, 20))
                 ])
                 self.assertEqual(gonogo.row("desk", arm, arm, arm, verify, False)["verdict"]["c2"], "fail")
+
+    def test_verifier_unchecked_is_summed_and_never_missed(self):
+        base = {"tab": "t1", "version": 1, "missed": [], "extra": [], "shadow_gaps": 1}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "verify.jsonl"
+            lines = [dict(base, unchecked=3), dict(base, version=2), dict(base, version=3, unchecked=4)]
+            path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+            verify = gonogo.read_mirror_verify(path, engine="mirror")
+            self.assertEqual((verify["unchecked_total"], verify["missed_total"], verify["shadow_gaps_total"]),
+                             (7, 0, 3))
+            arm = gonogo.Arm({}, 0)
+            self.assertEqual(gonogo.row("desk", arm, arm, arm, verify, False)["verdict"]["c2"], "pass")
+            path.write_text(json.dumps(base) + "\n", encoding="utf-8")
+            self.assertEqual(gonogo.read_mirror_verify(path, engine="mirror")["unchecked_total"], 0)
+            for bad in (-1, True, 1.5, "2"):
+                with self.subTest(unchecked=bad):
+                    path.write_text(json.dumps(dict(base, unchecked=bad)) + "\n", encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "verify.jsonl:1:.*invalid value for 'unchecked'"):
+                        gonogo.read_mirror_verify(path, engine="mirror")
+
+    def test_report_shows_unchecked_next_to_shadow_gaps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "verify.jsonl"
+            record = {"tab": "t1", "version": 1, "missed": [], "extra": [], "shadow_gaps": 2, "unchecked": 5}
+            path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+            verify = gonogo.read_mirror_verify(path, engine="mirror")
+            arm = gonogo.Arm({}, 0)
+            row = gonogo.row("desk", arm, arm, arm, verify, False)
+            result_path = Path(directory) / "result.json"
+            result_path.write_text(json.dumps({"rows": [row], "spawn_floor_ms": None}), encoding="utf-8")
+            report = subprocess.check_output(
+                [sys.executable, "-I", str(gonogo.BENCH / "report.py"), "mirror", str(result_path)], text=True,
+            )
+            self.assertIn("Verify shadow gaps | Verify unchecked |", report)
+            self.assertIn("| pass | 0 | 0 | 2 | 5 |", report)
 
     def test_verifier_rejects_malformed_lines(self):
         valid = '{"tab":"t1","version":1,"missed":[],"extra":[],"shadow_gaps":0}'

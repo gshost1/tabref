@@ -19,7 +19,7 @@ impl MirrorEngine {
         legacy
     }
 
-    fn token(
+    pub(super) fn token(
         &mut self,
         tab: &TabId,
         id: NodeId,
@@ -141,23 +141,7 @@ impl Engine for MirrorEngine {
         };
         let mut dispatch = None;
         let acted = (|| {
-            let mut bindings = Vec::new();
-            for id in direct.into_iter().chain(scroll) {
-                if let Err(code) = self.ids.check_id(tab, id) {
-                    return Err(Refusal {
-                        code,
-                        details: serde_json::json!({"node_id": id}),
-                        candidates: vec![],
-                        legacy: None,
-                    });
-                }
-                bindings.push((id, self.token(tab, id, deadline).map_err(refuse)?));
-            }
-            let mut legacy = self.legacy();
-            legacy.mirror_action = true;
-            for (id, (page, token)) in bindings {
-                legacy.bind_mirror_token(tab, id, page, token);
-            }
+            let mut legacy = self.action_resolver(tab, &target, Some(&action), deadline)?;
             let result = legacy.act(tab, target, action, ActOptions::default(), deadline);
             dispatch = legacy.mirror_dispatch.take();
             Ok((
@@ -200,6 +184,11 @@ impl Engine for MirrorEngine {
                         .map_or(NodeId(0), |roots| roots.0);
                 }
             }
+        } else if direct.is_none()
+            && scroll.is_none()
+            && let Some(roots) = self.tabs.get(tab).and_then(|state| state.roots)
+        {
+            result.target = roots.0;
         }
         let synced = if let Some(start) = start {
             let settled = self.settle_action(tab, start, deadline).map(|settle| {
@@ -230,6 +219,16 @@ impl Engine for MirrorEngine {
             .unwrap_or(Since::Gone);
         result.legacy = None;
         Ok(result)
+    }
+
+    fn resolve(
+        &mut self,
+        tab: &TabId,
+        target: &Target,
+        action: Option<&Action>,
+        deadline: Deadline,
+    ) -> Result<NodeId, Refusal> {
+        self.resolve_action(tab, target, action, deadline)
     }
 
     fn search(

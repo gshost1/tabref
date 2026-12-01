@@ -7,13 +7,19 @@ mod binding_tests;
 mod events;
 mod id;
 mod model;
+mod preflight;
 mod queries;
 mod refusal_details;
-mod resolve;
+pub(super) mod resolve;
+#[cfg(test)]
+mod resolve_tests;
 #[cfg(test)]
 mod review_tests;
 mod scroll;
+mod search;
 mod snapshot;
+#[cfg(test)]
+mod unsupported_target_tests;
 mod upload;
 mod waiting;
 
@@ -211,6 +217,53 @@ impl Engine for LegacyEngine<'_> {
                 );
                 details.enrich(refusal)
             })
+    }
+
+    fn resolve(
+        &mut self,
+        tab: &TabId,
+        target: &Target,
+        action: Option<&Action>,
+        deadline: Deadline,
+    ) -> Result<NodeId, Refusal> {
+        if !self.mirror_action {
+            resolve::validate_request(action, deadline)?;
+        }
+        let mut details = action.map_or_else(
+            || refusal_details::ActionDetails::for_resolution(target),
+            |action| refusal_details::ActionDetails::new(target, action),
+        );
+        let resolved = (|| {
+            if self.mirror_action {
+                preflight::validate_target(target, action, deadline)?;
+            }
+            self.resolve_address(
+                tab,
+                target,
+                action,
+                self.mirror_action && action.is_some(),
+                deadline,
+                &mut details.resolution,
+            )
+        })()
+        .and_then(|resolved| {
+            if self.mirror_action
+                && let Some(action) = action
+            {
+                self.action_preflight(&resolved, action, deadline)?;
+            }
+            Ok(resolved)
+        });
+        resolved.map(|resolved| resolved.id()).map_err(|mut error| {
+            if self.mirror_action {
+                refusal_details::set_intercepting_control(
+                    &mut error,
+                    details.resolution.token.as_ref(),
+                    self.tokens.get(tab),
+                );
+            }
+            details.enrich(error)
+        })
     }
 
     fn search(

@@ -139,6 +139,7 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
   records: [] }`. `Gone` only for a version this instance never issued (salt mismatch, restart) or one
   older than history (`history_versions`, default 64; history is bounded by versions only, so a range
   inside history with too many net records is `overflow`, not `Gone`) [G-F2, E-F13].
+  With current version c, `changes_since(v)` answers for c - history_versions <= v <= c (v == c gives an empty set) and returns `Gone` for v < c - history_versions; with the default 64, c - 64 is the oldest answerable version.
 - **Order is fixed** so recordings replay byte for byte: dependencies first (a `Moved` out of a block
   precedes its `Removed`; a parent's `Added` precedes anything placed in it; a record placed `after` an
   anchor that is itself removed precedes that `Removed`; an anchor that survives creates no tie to it). Independent records sort
@@ -241,11 +242,15 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
 
 ## 6. Queries
 
-- Every `Engine` call except `act` returns `Result<T, AppError>`, using 0.2's existing
+- Every `Engine` call except `act` and `resolve` returns `Result<T, AppError>`, using 0.2's existing
   `tabref-core::AppError` type and codes unchanged so `--format 0.2` error lines stay byte-identical.
   This includes `changes_since` (§4) and `events_since` (§8). `act` still returns
   `Result<ActionOutcome, Refusal>`; a transport error before input was sent is a `Refusal` using
   the matching existing code.
+- `resolve(tab, target, action: Option<&Action>, deadline) -> Result<NodeId, Refusal>`: no input or settle.
+  With `Some(action)`, it uses the same intent and target-resolution refusals as `act` for that action,
+  except act-only checks. act-only: target-kind checks per action (Css outside Upload, Block outside Scroll, Page combinations), element-kind checks that need a page read (select on a non-select, check on a non-checkbox, upload on a non-file input), actionability, editability, option availability, file validation.
+  With `None`, it uses 0.2's read intent (`snap eN` / `read`).
 - `look(tab, root: Option<NodeId>, since: Option<u64>, deadline: Deadline) -> Result<Look, AppError>`.
   `Look { model: PageModel, since: Option<Since> }`: model and changes from the same version
   (`model.version == changes.to`) [B6].
@@ -360,8 +365,9 @@ outside your area: ask the orchestrator; do not make it.
    not gated; (b) output tokens over the scripted sequence ≤ the v0.2.1 binary; (c) 0 missed changes,
    checked by `TABREF_MIRROR_VERIFY=<file>`: after each settle the engine builds a fresh legacy outline
    and compares it with its model and with `apply`, appending one JSON line per step to `<file>`
-   (`{tab, version, missed: [...], extra: [...], shadow_gaps: n}`); the harness sums `missed` and
-   reports `shadow_gaps` separately. `missed` lists every difference between the mirror model and the
+   (`{tab, version, missed: [...], extra: [...], shadow_gaps: n, unchecked: n}`); the harness sums
+   `missed` and reports `shadow_gaps` and `unchecked` (elements a bounded visibility pass skipped this
+   settle; also in `ChangeSet.coverage.unchecked_blocks`) separately, never as passes. `missed` lists every difference between the mirror model and the
    fresh legacy outline in either direction (structure, text, states, href; a stale leftover is a
    missed removal); `extra` is only the stale-leftover part of `missed`, never added to it. A line is
    written after every settle that ends a `look`, `act` or `wait` on a mirror tab, and flushed before
@@ -379,3 +385,23 @@ outside your area: ask the orchestrator; do not make it.
 ## Appendix A: remaining direct `tabref_page` uses
 
 Written by the engine and surface leads in E1/S1. One row per use: file, call, trait call replacing it.
+
+### Surface (`crates/tabref/src`), 0.2 path
+
+Moved to the trait (W1b #175): page screenshot, `js` / `do js`, `wait --url` / `--text`, upload by ref, field
+`read`, element screenshot by ref. The rest:
+
+| File | Call | Replacement | Status |
+|---|---|---|---|
+| commands/find.rs, find_room.rs | AX/DOM text search, room context | none | **Deliberate 0.2 path.** `--format 0.2 find` keeps `search_text` + the CLI's ref allocation: the engine tree has no ref ids, so `Hit` can't reproduce 0.2's `eN ` prefix or the ` in eN button …` owner ref for AX-only and role-filtered matches. The 0.3 path uses `search` / `Hit`. |
+| commands/{click,check,fill,focus,hover,press,select,type_text}.rs, act_target.rs | ref actions (`locate`, `wait_actionable`, verb dispatch) | `act` with `Target::Id` via `bind_snapshot` + `adopt_session` | Pending E1f: `Browser.setDownloadBehavior` after preflight. |
+| commands/scroll.rs, scroll_until.rs, do_step.rs | `scroll_and_settle`, `scroll_into_view`, loop | `act(Scroll)` | Pending E1f: loop cap on a step timeout. |
+| commands/wait.rs | element conditions (`wait_for_state`) | `wait` with `Target::Id` | Pending E1f: `{subject}` in the Id timeout text. |
+| commands/tabs.rs | tab listing | `tabs()`; the surface orders from its saved order (§6) | Pending E1f: command deadline. |
+| commands/read.rs, do_read_steps.rs | non-field `read eN` (scoped view), page text | `look(Some(id))` | Open: 0.2's scoped view differs from a field readback. |
+| commands/upload.rs | `CSS=` file input | none | Deliberate 0.2 path: no CSS target outside Upload in 0.2's resolution. |
+| commands/snap.rs, snapshot_view.rs, outline_source.rs | raw capture, snapshot/ref accounting, outline input | `look` | Open (W1 gap c): `look` lacks the snapshot id, ref count and outline input 0.2 prints. |
+| commands/open.rs, open_settle.rs | load watch, load-timeout distinction | `open` | Open (W1 gap e): `cdp_load_timeout` / `load_finished` fold into `SettleEnd`. |
+| commands/download*.rs, kept_download.rs | download events, ledger, cancel | none | Deliberate: downloads stay in the connection buffer (§8). |
+| commands/dialog_report.rs | buffered dialogs | none | Deliberate: dialogs after settle stay in the connection buffer (#150). |
+| commands/redrawn_rows*.rs, action_report*.rs | DomTree helpers on captured trees | none | Local formatting on data already read; no browser call. |
