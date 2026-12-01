@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
+#[path = "live_mirror/review.rs"]
+mod review;
 
 use serde_json::json;
 use tabref_cdp::{CdpConnection, PageSession, navigate};

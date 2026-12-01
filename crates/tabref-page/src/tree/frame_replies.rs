@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 use tabref_core::AppError;
 
-use super::child_targets::take_attached_children;
+use super::child_targets::{child_target, take_attached_children};
 use super::frame_dom::FrameDom;
 use super::frame_reader::{FrameReader, loses_only_the_frame};
 use super::frame_skip_reason::FrameSkipReason;
@@ -57,6 +57,22 @@ impl FrameReader {
             Err(_) => return Ok(()),
         }
         let parent = self.targets[target].session.clone();
+        for child in connection
+            .unready_binding_children(&parent.session_id)
+            .iter()
+            .filter_map(child_target)
+        {
+            self.targets.push(TargetState::new(
+                child.session,
+                Some((target, child.parent_frame_id)),
+                child.url,
+            ));
+            self.fail_target(
+                connection,
+                self.targets.len() - 1,
+                FrameSkipReason::Unreadable,
+            );
+        }
         for child in take_attached_children(connection, &parent) {
             if child.waiting {
                 if let Ok(id) = connection.send(

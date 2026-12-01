@@ -167,6 +167,29 @@ impl CdpConnection {
             .collect()
     }
 
+    /// Returns all watched iframe attachments and their readiness.
+    pub fn binding_attachments(&self, name: &str) -> Vec<(CdpEvent, bool)> {
+        self.bindings
+            .as_deref()
+            .and_then(|bindings| bindings.names.get(name))
+            .and_then(|queue| queue.sessions.as_ref())
+            .map_or_else(Vec::new, |sessions| {
+                sessions
+                    .attachments()
+                    .map(|(event, ready)| (event.clone(), ready))
+                    .collect()
+            })
+    }
+
+    /// Returns iframe attachments under this parent that are not ready to read.
+    pub fn unready_binding_children(&self, parent: &str) -> Vec<CdpEvent> {
+        self.binding_sessions()
+            .flat_map(|sessions| sessions.attachments())
+            .filter(|(event, ready)| !ready && event.session_id.as_deref() == Some(parent))
+            .map(|(event, _)| event.clone())
+            .collect()
+    }
+
     fn binding_sessions(&self) -> impl Iterator<Item = &BindingSessions> {
         self.bindings
             .iter()

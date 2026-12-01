@@ -1,4 +1,4 @@
-use super::wire::{Message, MirrorEventKind, Resync};
+use super::wire::{Message, MessageHeader, MirrorEventKind, Resync};
 
 #[derive(Debug, Default)]
 pub(super) struct Sequence {
@@ -47,6 +47,17 @@ impl Sequence {
 
     pub(super) fn binding_overflow(&self) -> Resync {
         self.resync("binding_overflow")
+    }
+
+    pub(super) fn malformed(&mut self, raw: &str) -> Resync {
+        if let Ok(MessageHeader { doc, seq }) = serde_json::from_str(raw) {
+            if !matches!(&self.last, Some((old_doc, last)) if *old_doc == doc && *last > seq) {
+                self.last = Some((doc, seq));
+            }
+        } else if let Some((_, seq)) = &mut self.last {
+            *seq = seq.saturating_add(1);
+        }
+        self.resync("malformed_binding_payload")
     }
 
     pub(super) fn resync(&self, reason: &str) -> Resync {

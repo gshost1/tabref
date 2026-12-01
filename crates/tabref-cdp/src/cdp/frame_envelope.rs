@@ -9,4 +9,8 @@ pub(crate) struct FrameEnvelope {
     pub(crate) id: Option<u64>,
     #[serde(default)]
     pub(crate) error: Option<serde_json::Value>,
+    #[serde(default)]
+    pub(crate) method: Option<String>,
+    #[serde(default, rename = "sessionId")]
+    pub(crate) session_id: Option<String>,
 }

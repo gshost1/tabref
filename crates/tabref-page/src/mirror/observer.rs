@@ -1,13 +1,17 @@
 use std::collections::{BTreeMap, HashMap};
 
-use serde_json::json;
-use tabref_cdp::{BindingCall, BindingEvent, CdpConnection, CdpEvent, PageSession, is_target_gone};
+use tabref_cdp::{BindingCall, BindingEvent, CdpConnection, PageSession};
 use tabref_core::{AppError, Deadline};
 
 use super::baseline::Baseline;
-use super::injection::{AUTO_ATTACH, Injection};
+use super::injection::Injection;
 use super::sequence::Sequence;
-use super::wire::{Dump, Message, MirrorEvent, MirrorEventKind, NodeId};
+use super::wire::{Dump, Message, MessageHeader, MirrorEvent, MirrorEventKind, NodeId, Resync};
+
+#[path = "lifecycle.rs"]
+mod lifecycle;
+#[path = "uninstall.rs"]
+mod uninstall;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrameWorld {
@@ -24,6 +28,7 @@ pub struct Mirror {
     sequences: HashMap<String, Sequence>,
     baselines: HashMap<String, Baseline>,
     pending: Vec<MirrorEvent>,
+    root_session: Option<String>,
 }
 
 impl Mirror {
@@ -32,22 +37,17 @@ impl Mirror {
         tab: &PageSession,
         deadline: Deadline,
     ) -> Result<Self, AppError> {
-        let injection = Injection::new();
-        conn.watch_binding_sessions(&injection.binding, &tab.session_id, &injection.world);
-        let mut mirror = Self {
-            injection,
-            frames: BTreeMap::new(),
-            contexts: HashMap::new(),
-            seen_worlds: BTreeMap::new(),
-            sequences: HashMap::new(),
-            baselines: HashMap::new(),
-            pending: Vec::new(),
-        };
+        let mut mirror = Self::new();
+        mirror.root_session = Some(tab.session_id.clone());
+        conn.watch_binding_sessions(mirror.binding_name(), &tab.session_id, mirror.world_name());
         let setup = mirror
             .injection
             .configure(conn, &tab.session_id, deadline)
             .and_then(|()| mirror.injection.ensure_existing(conn, tab, deadline))
-            .and_then(|()| mirror.pump(conn, deadline));
+            .and_then(|()| {
+                mirror.track_document(conn, &tab.session_id, deadline);
+                mirror.pump(conn, deadline)
+            });
         match setup {
             Ok(events) => {
                 mirror.pending = events;
@@ -55,15 +55,22 @@ impl Mirror {
             }
             Err(error) => {
                 let cleanup = Deadline::after(250).unwrap_or(deadline);
-                let _ = conn.call(
-                    AUTO_ATTACH,
-                    json!({ "autoAttach": false, "waitForDebuggerOnStart": false, "flatten": true }),
-                    Some(&tab.session_id),
-                    cleanup,
-                );
-                conn.unregister_binding(&mirror.injection.binding);
+                let _ = mirror.cleanup(conn, cleanup);
                 Err(error)
             }
+        }
+    }
+
+    fn new() -> Self {
+        Self {
+            injection: Injection::new(),
+            frames: BTreeMap::new(),
+            contexts: HashMap::new(),
+            seen_worlds: BTreeMap::new(),
+            sequences: HashMap::new(),
+            baselines: HashMap::new(),
+            pending: Vec::new(),
+            root_session: None,
         }
     }
 
@@ -81,12 +88,13 @@ impl Mirror {
 
     /// Before a frame's first dump, its events have no baseline to validate.
     /// Apply only events after the matching dump's sequence to that baseline.
+    /// On error, processed events are retained for the next pump.
     pub fn pump(
         &mut self,
         conn: &mut CdpConnection,
         deadline: Deadline,
     ) -> Result<Vec<MirrorEvent>, AppError> {
-        conn.poll_pending(deadline)?;
+        let mut first_error = conn.poll_pending(deadline).err();
         loop {
             let events = conn.take_binding_events(self.binding_name());
             if events.is_empty() {
@@ -95,7 +103,11 @@ impl Mirror {
             for event in events {
                 match event {
                     BindingEvent::Call(call) => self.on_call(call),
-                    BindingEvent::Lifecycle(event) => self.on_lifecycle(conn, event, deadline)?,
+                    BindingEvent::Lifecycle(event) => {
+                        if let Err(error) = self.on_lifecycle(conn, event, deadline) {
+                            first_error.get_or_insert(error);
+                        }
+                    }
                 }
             }
         }
@@ -109,6 +121,9 @@ impl Mirror {
                 self.pending
                     .push(world.event(MirrorEventKind::Resync(overflow)));
             }
+        }
+        if let Some(error) = first_error {
+            return Err(error);
         }
         let mut events = std::mem::take(&mut self.pending);
         self.report_added_opaque(conn, &mut events, deadline);
@@ -136,145 +151,51 @@ impl Mirror {
     }
 
     pub(super) fn is_current_document(&self, frame: &str, doc: &str) -> bool {
-        self.sequences.get(frame).and_then(Sequence::document) == Some(doc)
+        self.current_document(frame) == Some(doc)
+    }
+
+    pub(super) fn current_document(&self, frame: &str) -> Option<&str> {
+        self.sequences.get(frame).and_then(Sequence::document)
+    }
+
+    pub(super) fn shadow_resync(&self, frame: &str, reason: &str) -> Resync {
+        self.sequences.get(frame).map_or_else(
+            || Sequence::default().resync(reason),
+            |sequence| sequence.resync(reason),
+        )
     }
 
     fn on_call(&mut self, call: BindingCall) {
-        let Some(session) = call.session_id else {
+        let session = call.session_id.unwrap_or_default();
+        let frame = self.contexts.get(&(session.clone(), call.context_id));
+        let world = frame
+            .and_then(|frame| self.frames.get(frame))
+            .filter(|world| world.context_id == call.context_id && world.session_id == session);
+        let Some(world) = world else {
+            let header = serde_json::from_str::<MessageHeader>(&call.payload).unwrap_or_default();
+            self.pending.push(MirrorEvent {
+                session_id: session,
+                frame_id: frame.cloned().unwrap_or_default(),
+                kind: MirrorEventKind::Resync(Resync {
+                    doc: header.doc,
+                    seq: header.seq,
+                    reason: "unknown_context".to_owned(),
+                }),
+            });
             return;
         };
-        let Some(frame) = self.contexts.get(&(session.clone(), call.context_id)) else {
-            return;
-        };
-        let Some(world) = self.frames.get(frame) else {
-            return;
-        };
-        if world.context_id != call.context_id || world.session_id != session {
-            return;
-        }
-        let sequence = self.sequences.entry(frame.clone()).or_default();
+        let sequence = self.sequences.entry(world.frame_id.clone()).or_default();
         let mut kind = match serde_json::from_str::<Message>(&call.payload) {
             Ok(message) => sequence.accept(message),
-            Err(_) => MirrorEventKind::Resync(sequence.resync("malformed_binding_payload")),
+            Err(_) => MirrorEventKind::Resync(sequence.malformed(&call.payload)),
         };
         if let MirrorEventKind::Batch(batch) = &kind
-            && let Some(baseline) = self.baselines.get_mut(frame)
+            && let Some(baseline) = self.baselines.get_mut(&world.frame_id)
             && !baseline.accepts(batch)
         {
             kind = MirrorEventKind::Resync(sequence.resync("unknown_id"));
         }
         self.pending.push(world.event(kind));
-    }
-
-    fn on_lifecycle(
-        &mut self,
-        conn: &mut CdpConnection,
-        event: CdpEvent,
-        deadline: Deadline,
-    ) -> Result<(), AppError> {
-        let session = event.session_id.as_deref().unwrap_or_default();
-        match event.method.as_str() {
-            "Target.attachedToTarget" => self.install_child(conn, &event, deadline)?,
-            "Target.detachedFromTarget" => {
-                if let Some(detached) = event.params["sessionId"].as_str() {
-                    self.drop_session(detached);
-                    let frames: Vec<_> = self
-                        .seen_worlds
-                        .values()
-                        .filter(|world| world.session_id == detached)
-                        .map(|world| world.frame_id.clone())
-                        .collect();
-                    for frame in frames {
-                        self.frame_gone(&frame);
-                    }
-                }
-            }
-            "Runtime.executionContextCreated" => {
-                let context = &event.params["context"];
-                if let (Some(frame_id), Some(context_id)) = (
-                    context
-                        .pointer("/auxData/frameId")
-                        .and_then(serde_json::Value::as_str),
-                    context["id"].as_u64(),
-                ) {
-                    self.contexts
-                        .insert((session.to_owned(), context_id), frame_id.to_owned());
-                    let world = FrameWorld {
-                        session_id: session.to_owned(),
-                        frame_id: frame_id.to_owned(),
-                        context_id,
-                    };
-                    self.seen_worlds.insert(frame_id.to_owned(), world.clone());
-                    self.frames.insert(frame_id.to_owned(), world);
-                }
-            }
-            "Runtime.executionContextDestroyed" => {
-                if let Some(id) = event.params["executionContextId"].as_u64() {
-                    self.drop_context(session, id);
-                }
-            }
-            "Runtime.executionContextsCleared" => self.drop_session(session),
-            "Page.frameDetached" if event.params["reason"] == "remove" => {
-                if let Some(frame) = event.params["frameId"].as_str() {
-                    self.frame_gone(frame);
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn install_child(
-        &self,
-        conn: &mut CdpConnection,
-        event: &CdpEvent,
-        deadline: Deadline,
-    ) -> Result<(), AppError> {
-        let (Some(session), Some(target)) = (
-            event.params["sessionId"].as_str(),
-            event
-                .params
-                .pointer("/targetInfo/targetId")
-                .and_then(serde_json::Value::as_str),
-        ) else {
-            return Ok(());
-        };
-        if conn.is_session_detached(session) {
-            return Ok(());
-        }
-        let configured = self.injection.configure(conn, session, deadline);
-        let resume = if event.params["waitingForDebugger"] == true {
-            let resume_by = if configured.is_err() {
-                Deadline::after(250).unwrap_or(deadline)
-            } else {
-                deadline
-            };
-            conn.call(
-                "Runtime.runIfWaitingForDebugger",
-                json!({}),
-                Some(session),
-                resume_by,
-            )
-            .map(|_| ())
-        } else {
-            Ok(())
-        };
-        let result = configured.and(resume).and_then(|()| {
-            self.injection.ensure_existing(
-                conn,
-                &PageSession {
-                    target_id: target.to_owned(),
-                    session_id: session.to_owned(),
-                },
-                deadline,
-            )
-        });
-        match result {
-            Ok(()) => conn.ready_binding_child(self.binding_name(), session),
-            Err(error) if is_target_gone(&error) => {}
-            Err(error) => return Err(error),
-        }
-        Ok(())
     }
 
     fn drop_session(&mut self, session: &str) {
@@ -318,3 +239,7 @@ impl FrameWorld {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "observer_tests.rs"]
+mod tests;

@@ -1,4 +1,4 @@
-use std::collections::hash_map::RandomState;
+use std::collections::{HashMap, hash_map::RandomState};
 use std::hash::BuildHasher;
 
 use serde_json::{Value, json};
@@ -14,6 +14,7 @@ pub(super) struct Injection {
     pub(super) binding: String,
     pub(super) world: String,
     source: String,
+    pub(super) scripts: HashMap<String, String>,
 }
 
 impl Injection {
@@ -28,11 +29,12 @@ impl Injection {
             source: OBSERVER_SOURCE.replace("__TABREF_BINDING_NAME__", &json!(binding).to_string()),
             world: format!("tabref-mirror-{token}"),
             binding,
+            scripts: HashMap::new(),
         }
     }
 
     pub(super) fn configure(
-        &self,
+        &mut self,
         conn: &mut CdpConnection,
         session: &str,
         deadline: Deadline,
@@ -41,22 +43,32 @@ impl Injection {
             &[
                 ("Page.enable", json!({})),
                 ("Runtime.enable", json!({})),
+                ("DOM.enable", json!({})),
                 (
                     "Runtime.addBinding",
                     json!({ "name": self.binding, "executionContextName": self.world }),
                 ),
-                (
-                    "Page.addScriptToEvaluateOnNewDocument",
-                    json!({ "source": self.source, "worldName": self.world, "runImmediately": true }),
-                ),
-                (
-                    AUTO_ATTACH,
-                    json!({
-                        "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true,
-                        "filter": [{ "type": "iframe", "exclude": false }, { "exclude": true }]
-                    }),
-                ),
             ],
+            Some(session),
+            deadline,
+        )?;
+        let script = conn.call(
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({ "source": self.source, "worldName": self.world, "runImmediately": true }),
+            Some(session),
+            deadline,
+        )?;
+        let identifier = script["identifier"]
+            .as_str()
+            .ok_or_else(|| AppError::internal("Mirror document script has no identifier"))?;
+        self.scripts
+            .insert(session.to_owned(), identifier.to_owned());
+        conn.call(
+            AUTO_ATTACH,
+            json!({
+                "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true,
+                "filter": [{ "type": "iframe", "exclude": false }, { "exclude": true }]
+            }),
             Some(session),
             deadline,
         )?;

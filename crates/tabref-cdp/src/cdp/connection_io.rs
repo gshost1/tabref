@@ -91,6 +91,12 @@ impl CdpConnection {
                 }
                 Ok(Some(event))
             }
+            Some(Incoming::UnreadableDomEvent(event)) => {
+                if let Some(bindings) = self.bindings.as_deref_mut() {
+                    bindings.route_lifecycle(&event);
+                }
+                Ok(None)
+            }
             Some(Incoming::Unrecognized) => Ok(None),
             None => Err(transport_failed("receive", "unparseable DevTools frame")),
         }

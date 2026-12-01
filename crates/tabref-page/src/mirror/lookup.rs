@@ -23,7 +23,14 @@ impl Mirror {
     ) -> Result<Dump, AppError> {
         let world = self.world(frame)?.clone();
         let limit = max_nodes.map_or_else(String::new, |max| max.to_string());
-        let mut dump: Dump = world.read(conn, &format!("{OBSERVER}.dump({limit})"), deadline)?;
+        let encoded: String = world.read(
+            conn,
+            &format!("JSON.stringify({OBSERVER}.dump({limit}))"),
+            deadline,
+        )?;
+        let mut dump: Dump = serde_json::from_str(&encoded).map_err(|error| {
+            AppError::internal("Invalid mirror dump").with_platform_detail(error.to_string())
+        })?;
         self.remember_dump(&world, &mut dump, conn, deadline);
         Ok(dump)
     }
@@ -186,6 +193,25 @@ impl FrameWorld {
         backend_node_id: i64,
         deadline: Deadline,
     ) -> Result<Option<NodeId>, AppError> {
+        self.identify_backend(conn, backend_node_id, "idOf", deadline)
+    }
+
+    pub(super) fn shadow_host_id(
+        &self,
+        conn: &mut CdpConnection,
+        backend_node_id: i64,
+        deadline: Deadline,
+    ) -> Result<Option<NodeId>, AppError> {
+        self.identify_backend(conn, backend_node_id, "shadowHostId", deadline)
+    }
+
+    fn identify_backend(
+        &self,
+        conn: &mut CdpConnection,
+        backend_node_id: i64,
+        method: &str,
+        deadline: Deadline,
+    ) -> Result<Option<NodeId>, AppError> {
         let resolved = self.call(
             conn,
             "DOM.resolveNode",
@@ -202,7 +228,7 @@ impl FrameWorld {
             "Runtime.callFunctionOn",
             json!({
                 "objectId": object,
-                "functionDeclaration": format!("function() {{ return {OBSERVER}.idOf(this); }}"),
+                "functionDeclaration": format!("function() {{ return {OBSERVER}.{method}(this); }}"),
                 "returnByValue": true
             }),
             deadline,

@@ -36,6 +36,12 @@ impl BindingSessions {
             .map(|child| child.attachment.clone())
     }
 
+    pub(super) fn attachments(&self) -> impl Iterator<Item = (&CdpEvent, bool)> {
+        self.children
+            .iter()
+            .map(|child| (&child.attachment, child.ready))
+    }
+
     pub(super) fn ready(&mut self, session: &str) {
         if let Some(child) = self
             .children
@@ -91,7 +97,11 @@ impl BindingSessions {
             }
             "Runtime.executionContextDestroyed"
             | "Runtime.executionContextsCleared"
-            | "Page.frameDetached" => true,
+            | "Page.frameDetached"
+            | "DOM.documentUpdated"
+            | "DOM.unreadable"
+            | "DOM.shadowRootPushed"
+            | "DOM.shadowRootPopped" => true,
             _ => false,
         }
     }

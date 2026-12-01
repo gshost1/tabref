@@ -9,6 +9,7 @@ pub(crate) enum Incoming {
     Reply { id: u64, body: Value },
     Event(CdpEvent),
     UnreadableReply { id: u64 },
+    UnreadableDomEvent(CdpEvent),
     Unrecognized,
 }
 
@@ -23,6 +24,17 @@ impl Incoming {
                 let envelope: FrameEnvelope = serde_json::from_str(text).ok()?;
                 return Some(match envelope.id {
                     Some(id) => Self::UnreadableReply { id },
+                    None if envelope
+                        .method
+                        .as_deref()
+                        .is_some_and(|method| method.starts_with("DOM.")) =>
+                    {
+                        Self::UnreadableDomEvent(CdpEvent {
+                            method: "DOM.unreadable".to_owned(),
+                            session_id: envelope.session_id,
+                            params: Value::Null,
+                        })
+                    }
                     None => Self::Unrecognized,
                 });
             }

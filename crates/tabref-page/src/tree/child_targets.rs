@@ -22,14 +22,15 @@ pub(crate) fn take_attached_children(
     connection: &mut CdpConnection,
     parent: &PageSession,
 ) -> Vec<ChildTarget> {
-    let parent = parent.session_id.as_str();
-    if connection.has_binding_session(parent) {
+    if connection.has_binding_session(&parent.session_id) {
+        discard_attach_events(connection, parent);
         return connection
-            .binding_children(parent)
+            .binding_children(&parent.session_id)
             .iter()
             .filter_map(child_target)
             .collect();
     }
+    let parent = parent.session_id.as_str();
     connection
         .drain_events(|event| {
             event.method == ATTACHED
@@ -54,7 +55,7 @@ pub(crate) fn discard_attach_events(connection: &mut CdpConnection, parent: &Pag
     });
 }
 
-fn child_target(event: &CdpEvent) -> Option<ChildTarget> {
+pub(super) fn child_target(event: &CdpEvent) -> Option<ChildTarget> {
     let text = |pointer: &str| {
         event
             .params

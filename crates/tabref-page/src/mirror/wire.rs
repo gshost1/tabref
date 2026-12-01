@@ -16,6 +16,7 @@ pub enum MirrorEventKind {
     Hello(Hello),
     Batch(Batch),
     Resync(Resync),
+    ShadowCoverage(Resync),
     Opaque { doc: String, ids: Vec<NodeId> },
     FrameGone,
 }
@@ -28,12 +29,20 @@ pub enum Message {
     Resync(Resync),
 }
 
+#[derive(Default, Deserialize)]
+pub(super) struct MessageHeader {
+    pub(super) doc: String,
+    pub(super) seq: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
     pub v: u32,
     pub doc: String,
     pub seq: u64,
     pub url: String,
+    #[serde(default)]
+    pub title: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +51,8 @@ pub struct Batch {
     pub doc: String,
     pub seq: u64,
     pub url: String,
+    #[serde(default)]
+    pub title: String,
     pub records: Vec<Record>,
 }
 
@@ -82,6 +93,8 @@ pub struct Dump {
     pub doc: String,
     pub seq: u64,
     pub url: String,
+    #[serde(default)]
+    pub title: String,
     pub roots: Vec<NodeId>,
     pub nodes: Vec<Node>,
     pub nodes_left: usize,
@@ -127,6 +140,8 @@ pub struct Properties {
     pub checked: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selected_index: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selected_indexes: Option<Vec<u32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub open: Option<bool>,
 }

@@ -6,9 +6,9 @@
     byte => byte.toString(16).padStart(2, '0')).join('');
   const ids = new WeakMap([[document, 0]]);
   const nodes = new Map();
-  const reclaimed = new FinalizationRegistry(id => nodes.delete(id));
+  const reclaimed = new FinalizationRegistry(id => { nodes.delete(id); roots.delete(id); });
   const observed = new WeakSet();
-  const checked = new WeakSet();
+  const roots = new Set();
   const late = new Map();
   const controls = new Map();
   const encoder = new TextEncoder();
@@ -48,24 +48,27 @@
 
   function properties(node) {
     const value = {};
-    if (typeof node.value === 'string') value.value = node.value;
+    if (typeof node.value === 'string') value.value = node.value.toWellFormed();
     if (typeof node.checked === 'boolean') value.checked = node.checked;
     if (typeof node.selectedIndex === 'number') value.selectedIndex = node.selectedIndex;
+    if (node instanceof HTMLSelectElement && node.multiple) {
+      value.selectedIndexes = Array.from(node.selectedOptions, option => option.index);
+    }
     if (typeof node.open === 'boolean') value.open = node.open;
     return value;
   }
 
   function attrKey(namespace, name) {
-    return namespace ? '{' + namespace + '}' + name : name;
+    return (namespace ? '{' + namespace + '}' + name : name).toWellFormed();
   }
 
   function snapshot(node, id) {
-    if (node.nodeType === Node.TEXT_NODE) return {id, k: 'text', text: node.data, kids: []};
+    if (node.nodeType === Node.TEXT_NODE) return {id, k: 'text', text: node.data.toWellFormed(), kids: []};
     if (node.nodeType !== Node.ELEMENT_NODE) return {id, k: 'shadow', kids: []};
     return {
-      id, k: 'el', tag: node.localName, kids: [],
+      id, k: 'el', tag: node.localName.toWellFormed(), kids: [],
       attrs: Object.fromEntries(Array.from(node.attributes,
-        attr => [attrKey(attr.namespaceURI, attr.localName), attr.value])),
+        attr => [attrKey(attr.namespaceURI, attr.localName), attr.value.toWellFormed()])),
       ...properties(node),
     };
   }
@@ -100,7 +103,7 @@
   function dump(maxNodes = nodeBudget) {
     flush();
     scan(document);
-    return {doc, seq, url: location.href,
+    return {doc, seq, url: location.href.toWellFormed(), title: document.title.toWellFormed(),
       ...readTree(Array.from(document.childNodes).filter(included), maxNodes)};
   }
 
@@ -110,8 +113,8 @@
       if (element?.nodeType !== Node.ELEMENT_NODE || !element.isConnected) return [];
       const style = getComputedStyle(element);
       const {x, y, width, height} = element.getBoundingClientRect();
-      return [{id, display: style.display, visibility: style.visibility,
-        content_visibility: style.contentVisibility, rect: {x, y, width, height},
+      return [{id, display: style.display.toWellFormed(), visibility: style.visibility.toWellFormed(),
+        content_visibility: style.contentVisibility.toWellFormed(), rect: {x, y, width, height},
         inert: element.hasAttribute('inert'), hidden: element.hasAttribute('hidden')}];
     });
   }
@@ -136,6 +139,7 @@
   function observe(root) {
     if (observed.has(root)) return;
     observed.add(root);
+    roots.add(identify(root));
     observer.observe(root, {subtree: true, childList: true, attributes: true, characterData: true});
     for (const type of ['input', 'change', 'toggle']) root.addEventListener(type, onProp, true);
   }
@@ -152,7 +156,7 @@
   }
 
   const controlTags = new Set(['input', 'textarea', 'select', 'details', 'dialog']);
-  function scan(root) {
+  function scan(root, restartLate = false) {
     const todo = [root];
     while (todo.length) {
       const node = todo.pop();
@@ -164,9 +168,8 @@
         if (node.shadowRoot) {
           observe(node.shadowRoot);
           todo.push(node.shadowRoot);
-        } else if (node.localName.includes('-') && !checked.has(node)) {
-          checked.add(node);
-          late.set(identify(node), performance.now() + 1_000);
+        } else if (node.localName.includes('-') && (restartLate || !late.has(identify(node)))) {
+          late.set(identify(node), null);
         }
       }
       for (let child = node.lastElementChild; child; child = child.previousElementSibling) {
@@ -184,7 +187,7 @@
         continue;
       }
       const fields = properties(control);
-      if (Object.keys(fields).some(key => fields[key] !== previous[key])) {
+      if (JSON.stringify(fields) !== JSON.stringify(previous)) {
         controls.set(id, fields);
         append({record: {t: 'prop', id, ...fields}});
       }
@@ -195,24 +198,40 @@
     const now = performance.now();
     for (const [id, until] of late) {
       const host = node(id);
-      if (host?.isConnected && host.shadowRoot) {
+      if (!host?.isConnected) {
         late.delete(id);
-        if (!observed.has(host.shadowRoot)) {
-          observe(host.shadowRoot);
-          scan(host.shadowRoot);
-          append({shadow: host.shadowRoot, target: id});
-        }
-      } else if (!host || now >= until) {
+      } else if (host.shadowRoot) {
         late.delete(id);
+        trackShadow(host);
+      } else if (host.matches(':defined')) {
+        if (until === null) late.set(id, now + 1_000);
+        else if (now >= until) late.delete(id);
       }
     }
+  }
+
+  function trackShadow(host) {
+    collect(observer.takeRecords());
+    const root = host.shadowRoot;
+    if (!root || observed.has(root)) return;
+    observe(root);
+    scan(root);
+    append({shadow: root, target: identify(host)});
+  }
+
+  function shadowHostId(host) {
+    if (host.ownerDocument !== document || !host.isConnected) return null;
+    for (let root = host.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
+      if (root.mode !== 'open') return null;
+    }
+    return identify(host);
   }
 
   function collect(mutations) {
     for (const mutation of mutations) {
       if (mutation.type === 'childList') {
         for (const child of mutation.addedNodes) {
-          if (child.nodeType === Node.ELEMENT_NODE) scan(child);
+          if (child.nodeType === Node.ELEMENT_NODE) scan(child, true);
         }
       }
       append({mutation});
@@ -255,8 +274,9 @@
   function recordFor(entry, history) {
     if (entry.record) return entry.record;
     if (entry.shadow) {
+      if (history.shadowHosts.has(entry.target)) return null;
       return {t: 'children', target: entry.target,
-        added: [subtree(entry.shadow, undefined)], removed: [], prev: null};
+        added: [subtree(entry.shadow, history)], removed: [], prev: null};
     }
     const {mutation} = entry;
     const {target} = mutation;
@@ -264,10 +284,10 @@
       case 'attributes': {
         const {attributeNamespace: ns, attributeName: name} = mutation;
         return {t: 'attr', id: identify(target), name: attrKey(ns, name),
-          value: target.getAttributeNS(ns, name)};
+          value: target.getAttributeNS(ns, name)?.toWellFormed() ?? null};
       }
       case 'characterData':
-        return included(target) ? {t: 'text', id: identify(target), text: target.data} : null;
+        return included(target) ? {t: 'text', id: identify(target), text: target.data.toWellFormed()} : null;
       case 'childList': {
         const list = history.get(target);
         const start = changeChildren(list, mutation, false);
@@ -275,6 +295,9 @@
         while (before >= 0 && !included(list[before])) before--;
         const added = Array.from(mutation.addedNodes).filter(included)
           .map(node => subtree(node, history));
+        for (const tree of added) for (const child of tree.nodes) {
+          if (child.shadow !== undefined) history.shadowHosts.add(child.id);
+        }
         const removed = Array.from(mutation.removedNodes).filter(included).map(identify);
         return added.length || removed.length ? {t: 'children', target: identify(target),
           added, removed, prev: before < 0 ? null : identify(list[before])} : null;
@@ -294,11 +317,12 @@
       return true;
     }
     if (!entries.length) return false;
-    const prefix = JSON.stringify({t: 'batch', v: 1, doc, seq: seq + 1, url: location.href});
+    const prefix = JSON.stringify({t: 'batch', v: 1, doc, seq: seq + 1, url: location.href.toWellFormed(), title: document.title.toWellFormed()});
     let bytes = encoder.encode(prefix).length + 13;
     const records = [];
     try {
       const history = historicalChildren(entries);
+      history.shadowHosts = new Set();
       for (const entry of entries) {
         const record = recordFor(entry, history);
         if (!record) continue;
@@ -333,8 +357,18 @@
     return seq;
   }
 
-  globalThis[key] = {dump, facts, flush, node, idOf, doc};
+  function stop() {
+    clearTimeout(timer);
+    observer.disconnect();
+    for (const id of roots) {
+      const root = node(id);
+      for (const type of ['input', 'change', 'toggle']) root?.removeEventListener(type, onProp, true);
+    }
+    delete globalThis[key];
+  }
+
+  globalThis[key] = {dump, facts, flush, node, idOf, doc, trackShadow, shadowHostId, stop};
   observe(document);
   scan(document);
-  binding(JSON.stringify({t: 'hello', v: 1, doc, seq, url: location.href}));
+  binding(JSON.stringify({t: 'hello', v: 1, doc, seq, url: location.href.toWellFormed(), title: document.title.toWellFormed()}));
 })();
