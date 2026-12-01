@@ -214,7 +214,7 @@ pub(crate) fn read_step(
     let spec = TargetSpec::from_words(args)?;
     let (label, reading) =
         if let Some(bound) = BoundRef::lookup(session, &spec, super::read::is_field)? {
-            let label = super::action_report::styled(&bound.target().label());
+            let label = bound.label();
             let reading = bound.call(session, |engine, tab, id| {
                 engine.read_element(tab, id, deadline)
             })?;

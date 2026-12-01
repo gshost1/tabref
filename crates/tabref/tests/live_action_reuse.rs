@@ -7,6 +7,8 @@ mod common;
 mod legacy_page;
 #[path = "live_action_reuse/proxy.rs"]
 mod proxy;
+#[path = "live_action_reuse/record.rs"]
+mod record;
 
 use std::process::Command;
 

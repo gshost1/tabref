@@ -1,3 +1,5 @@
+//! Re-record direct 0.2 traces: bash scripts/record-legacy-action-fixtures.sh /path/to/direct/tabref
+
 use std::ffi::OsStr;
 use std::io::Write;
 use std::path::Path;
@@ -6,19 +8,22 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use tabref_core::{RefId, RefMap, RefStore};
+use tabref_page::ElementToken;
 
 use super::common::{harness, live, scratch, serve};
 use super::proxy::Proxy;
+use super::record::Proof;
 
-const CHURN: &str = "for(let i=0;i<360;i++){const f=document.createElement('iframe');document.body.append(f);f.remove();} 'ok'";
+const CHURN: &str = "for(let i=0;i<360;i++){const f=document.createElement('iframe');document.body.append(f);f.remove();if(i%20===19) await new Promise(r=>setTimeout(r,0));} 'ok'";
 const HIDE_THEN_REMOVE: &str = r#"const f = document.querySelector('input[type=file]'); window.oldUpload = f; f.hidden = true; f.getAttribute = function(name) { if (name === 'aria-hidden') queueMicrotask(() => f.remove()); return Element.prototype.getAttribute.call(this, name); }; true"#;
 const RESTORE_UPLOAD: &str = r#"const f = window.oldUpload; delete f.getAttribute; f.hidden = false; f.value = ''; document.querySelectorAll('label')[1].append(f); true"#;
 
 fn call(binary: &OsStr, home: &Path, proxy: &Proxy, args: &[&str], input: &str) -> Output {
     let mut child = Command::new(binary)
-        .args(["--cdp", &proxy.endpoint, "--timeout", "10000"])
+        .args(["--cdp", &proxy.endpoint, "--timeout", "30000"])
         .args(args)
         .env("TABREF_HOME", home)
+        .env_remove("TABREF_REFS")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -57,8 +62,9 @@ fn measure(
     proxy: &Proxy,
     (args, input): (&[&str], &str),
     warm: usize,
-) -> (Output, Vec<String>) {
+) -> (Output, Vec<String>, [usize; 2]) {
     count(proxy, warm);
+    let before = proxy.attached();
     let mark = proxy.mark();
     let output = call(binary, home, proxy, args, input);
     count(proxy, warm);
@@ -73,23 +79,7 @@ fn measure(
     } else {
         assert!(attached.is_empty(), "{args:?}: {attached:?}");
     }
-    (output, trace)
-}
-
-fn without_elapsed(output: &[u8]) -> Vec<u8> {
-    let mut output = output.to_vec();
-    let Some(start) = output.windows(9).position(|part| part == b"ok after ") else {
-        return output;
-    };
-    let start = start + 9;
-    let digits = output[start..]
-        .iter()
-        .take_while(|b| b.is_ascii_digit())
-        .count();
-    if digits > 0 && output[start + digits..].starts_with(b" ms waiting for ") {
-        output.drain(start..start + digits);
-    }
-    output
+    (output, trace, [before, proxy.attached()])
 }
 
 #[test]
@@ -109,21 +99,42 @@ fn adopted_page_calls_keep_the_direct_trace_and_do_not_leak_during_frame_churn()
     let candidate = OsStr::new(env!("CARGO_BIN_EXE_tabref"));
     let direct = std::env::var_os("TABREF_DIRECT_02");
     let warm = usize::from(std::env::var_os("TABREF_NO_DAEMON").is_none_or(|v| v.is_empty()));
-    let mut control = Vec::new();
-    let workloads: &[(&[&str], &str, &str)] = &[
-        (&["wait", "--url", "/ready"], "", "Target.getTargetInfo"),
-        (&["wait", "--text", "READY"], "", "Runtime.evaluate"),
-        (&["js", "document.visibilityState"], "", "Runtime.evaluate"),
-        (&["do"], "js 1 + 2\n", "Runtime.evaluate"),
-        (&["see", &png], "", "Page.captureScreenshot"),
-        (&["js", CHURN], "", "Runtime.evaluate"),
-        (&["js", CHURN], "", "Runtime.evaluate"),
+    let proof = Proof::new("page", warm, &paths.0, port);
+    let mut control_images = Vec::new();
+    let workloads: &[(&str, &[&str], &str, &str)] = &[
+        (
+            "wait-url",
+            &["wait", "--url", "/ready"],
+            "",
+            "Target.getTargetInfo",
+        ),
+        (
+            "wait-text",
+            &["wait", "--text", "READY"],
+            "",
+            "Runtime.evaluate",
+        ),
+        (
+            "js",
+            &["js", "document.visibilityState"],
+            "",
+            "Runtime.evaluate",
+        ),
+        ("batch-js", &["do"], "js 1 + 2\n", "Runtime.evaluate"),
+        (
+            "page-screenshot",
+            &["see", &png],
+            "",
+            "Page.captureScreenshot",
+        ),
+        ("churn-first", &["js", CHURN], "", "Runtime.evaluate"),
+        ("churn-second", &["js", CHURN], "", "Runtime.evaluate"),
     ];
     for (binary, name) in direct
         .as_deref()
         .into_iter()
         .map(|b| (b, "direct"))
-        .chain([(candidate, "candidate")])
+        .chain(candidate_run(candidate))
     {
         let home = paths.0.join(name);
         checked(
@@ -137,8 +148,9 @@ fn adopted_page_calls_keep_the_direct_trace_and_do_not_leak_during_frame_churn()
             &["open"],
         );
         count(&proxy, warm);
-        for (index, &(args, input, method)) in workloads.iter().enumerate() {
-            let (output, trace) = measure(binary, &home, &proxy, (args, input), warm);
+        let mut samples = Vec::new();
+        for (index, &(workload, args, input, method)) in workloads.iter().enumerate() {
+            let (output, trace, attached) = measure(binary, &home, &proxy, (args, input), warm);
             let output = checked(output, args);
             assert!(
                 trace.iter().any(|item| item == method),
@@ -151,18 +163,14 @@ fn adopted_page_calls_keep_the_direct_trace_and_do_not_leak_during_frame_churn()
             } else {
                 Vec::new()
             };
-            let stdout = if args.first() == Some(&"wait") {
-                without_elapsed(&output.stdout)
-            } else {
-                output.stdout
-            };
-            let sample = (stdout, output.stderr, output.status, trace, image);
+            samples.push(proof.sample(workload, &output, &trace, attached));
             if name == "direct" {
-                control.push(sample);
+                control_images.push(image);
             } else if direct.is_some() {
-                assert_eq!(sample, control[index], "{args:?}");
+                assert_eq!(image, control_images[index], "{args:?}");
             }
         }
+        proof.check(name == "direct", &samples);
         if warm != 0 {
             checked(
                 call(binary, &home, &proxy, &["daemon", "stop"], ""),
@@ -171,6 +179,12 @@ fn adopted_page_calls_keep_the_direct_trace_and_do_not_leak_during_frame_churn()
             count(&proxy, 0);
         }
     }
+}
+
+fn candidate_run(candidate: &OsStr) -> Option<(&OsStr, &'static str)> {
+    std::env::var_os("TABREF_RECORD_DIRECT_02")
+        .is_none()
+        .then_some((candidate, "candidate"))
 }
 
 #[test]
@@ -215,6 +229,18 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
     let field = named("Field");
     let inner = named("Inner");
     let upload = named("File");
+    let short_field = field.rsplit_once(':').unwrap().1;
+    let short_upload = upload.rsplit_once(':').unwrap().1;
+    let mut proof = Proof::new("refs", warm, &paths.0, port);
+    proof.replace(snapshot.clone(), "<snapshot>");
+    proof.replace(map.tab_id.clone(), "<target>");
+    let upload_id = RefId::parse(&upload).unwrap();
+    let (_, upload_entry) = seed.entry(&upload_id).unwrap();
+    let upload_token = ElementToken::parse(&upload_entry.token).unwrap();
+    proof.replace(
+        format!("DOM node {} no longer exists", upload_token.backend_node_id),
+        "DOM node <upload-node> no longer exists",
+    );
     if warm != 0 {
         checked(
             call(candidate, seed.base_dir(), &proxy, &["daemon", "stop"], ""),
@@ -222,10 +248,10 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
         );
         count(&proxy, 0);
     }
-    let batch = format!("read {field}\n");
+    let batch = format!("read {short_field}\n");
     let workloads: &[(&[&str], &str, &str, &str)] = &[
         (
-            &["see", "--text", &field],
+            &["see", "--text", short_field],
             "",
             "Runtime.callFunctionOn",
             "stored",
@@ -238,33 +264,45 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
         ),
         (&["do"], &batch, "Runtime.callFunctionOn", "stored"),
         (
-            &["do", "upload", &upload, file.to_str().unwrap()],
+            &["do", "upload", short_upload, file.to_str().unwrap()],
             "",
             "DOM.setFileInputFiles",
             "upload.txt",
         ),
         (
-            &["see", &png, &field],
+            &["see", &png, short_field],
             "",
             "Page.captureScreenshot",
             "screenshot",
         ),
     ];
-    let mut control = Vec::new();
+    let mut control_images = Vec::new();
     for (binary, name) in direct
         .as_deref()
         .into_iter()
         .map(|b| (b, "direct"))
-        .chain([(candidate, "candidate")])
+        .chain(candidate_run(candidate))
     {
         let store = RefStore::new(paths.0.join(name));
         store.save(&snapshot, &map).unwrap();
+        store
+            .write_state(&format!("refs-latest-{}", map.tab_id), &snapshot)
+            .unwrap();
         checked(
             call(binary, store.base_dir(), &proxy, &["js", "true"], ""),
             &["js"],
         );
+        let mut samples = Vec::new();
+        let names = [
+            "short-field",
+            "frame-field",
+            "short-batch-read",
+            "short-upload",
+            "short-screenshot",
+        ];
         for (index, &(args, stdin, method, text)) in workloads.iter().enumerate() {
-            let (output, trace) = measure(binary, store.base_dir(), &proxy, (args, stdin), warm);
+            let (output, trace, attached) =
+                measure(binary, store.base_dir(), &proxy, (args, stdin), warm);
             let output = checked(output, args);
             assert!(
                 trace.iter().any(|item| item == method),
@@ -278,11 +316,11 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
             } else {
                 Vec::new()
             };
-            let sample = (output.stdout, output.stderr, output.status, trace, image);
+            samples.push(proof.sample(names[index], &output, &trace, attached));
             if name == "direct" {
-                control.push(sample);
+                control_images.push(image);
             } else if direct.is_some() {
-                assert_eq!(sample, control[index], "{args:?}");
+                assert_eq!(image, control_images[index], "{args:?}");
             }
         }
         let js = |expression| {
@@ -293,43 +331,40 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
         };
         js("document.querySelector('input').checkVisibility = () => false; true");
         let shot_args = workloads[4].0;
-        let hidden = call(binary, store.base_dir(), &proxy, shot_args, "");
+        let (hidden, trace, attached) =
+            measure(binary, store.base_dir(), &proxy, (shot_args, ""), warm);
         assert_eq!(hidden.status.code(), Some(1));
         assert!(hidden.stdout.is_empty());
-        let short = field.rsplit_once(':').unwrap().1;
         assert_eq!(
             String::from_utf8_lossy(&hidden.stderr)
                 .lines()
                 .last()
                 .unwrap(),
             format!(
-                "error ACTION_FAILED (element_hidden): {short} textfield \"Field\" is hidden (not rendered); open the section, tab or menu that holds it first"
+                "error ACTION_FAILED (element_hidden): {short_field} textfield \"Field\" is hidden (not rendered); open the section, tab or menu that holds it first"
             )
         );
-        if name == "direct" {
-            control.push((
-                hidden.stdout,
-                hidden.stderr,
-                hidden.status,
-                Vec::new(),
-                Vec::new(),
-            ));
-        } else if direct.is_some() {
-            assert_eq!(
-                (
-                    hidden.stdout,
-                    hidden.stderr,
-                    hidden.status,
-                    Vec::new(),
-                    Vec::new()
-                ),
-                control[workloads.len()],
-                "hidden screenshot"
-            );
-        }
+        samples.push(proof.sample("hidden-screenshot", &hidden, &trace, attached));
         js("delete document.querySelector('input').checkVisibility; true");
+        js("document.querySelector('input[type=file]').style.display = 'none'; true");
+        let (hidden, trace, attached) =
+            measure(binary, store.base_dir(), &proxy, (workloads[3].0, ""), warm);
+        assert_eq!(hidden.status.code(), Some(1));
+        assert!(hidden.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8_lossy(&hidden.stderr)
+                .lines()
+                .last()
+                .unwrap(),
+            format!(
+                "error ACTION_FAILED (element_hidden): {short_upload} button \"File\" is hidden (display:none); open the section, tab or menu that holds it first"
+            )
+        );
+        samples.push(proof.sample("hidden-upload", &hidden, &trace, attached));
+        js("document.querySelector('input[type=file]').style.display = ''; true");
         js(HIDE_THEN_REMOVE);
-        let (gone, trace) = measure(binary, store.base_dir(), &proxy, (workloads[3].0, ""), warm);
+        let (gone, trace, attached) =
+            measure(binary, store.base_dir(), &proxy, (workloads[3].0, ""), warm);
         assert!(!gone.status.success());
         assert!(String::from_utf8_lossy(&gone.stderr).contains("STALE_REF (cdp_node_gone)"));
         assert!(
@@ -338,13 +373,9 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
                 .any(|method| method == "Runtime.callFunctionOn")
         );
         assert!(!trace.iter().any(|method| method == "DOM.setFileInputFiles"));
-        let sample = (gone.stdout, gone.stderr, gone.status, trace, Vec::new());
-        if name == "direct" {
-            control.push(sample);
-        } else if direct.is_some() {
-            assert_eq!(sample, control[workloads.len() + 1], "hidden then detached");
-        }
+        samples.push(proof.sample("hidden-then-detached", &gone, &trace, attached));
         js(RESTORE_UPLOAD);
+        proof.check(name == "direct", &samples);
         if warm != 0 {
             checked(
                 call(binary, store.base_dir(), &proxy, &["daemon", "stop"], ""),

@@ -51,12 +51,9 @@ pub(crate) fn wait_for(
 ) -> Result<(String, Value), AppError> {
     match condition {
         Condition::Text(text) => {
-            let outcome = on_current_page(session, |engine, tab| {
+            on_current_page(session, |engine, tab| {
                 engine.wait(tab, WaitFor::Text(text.clone()), deadline)
             })?;
-            if outcome != (WaitOutcome::Text { held: true }) {
-                return Err(timed_out(condition, deadline));
-            }
             if !show {
                 return Ok((String::new(), Value::Null));
             }
@@ -81,7 +78,7 @@ pub(crate) fn wait_for(
                 engine.wait(tab, WaitFor::Url(part.clone()), deadline)
             })?
             else {
-                return Err(timed_out(condition, deadline));
+                return Err(AppError::internal("Legacy URL wait returned no address"));
             };
             Ok((reached, Value::Null))
         }

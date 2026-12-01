@@ -1,0 +1,256 @@
+[
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject",
+      "Target.getTargetInfo",
+      "DOMSnapshot.captureSnapshot"
+    ],
+    "exit": 0,
+    "name": "short-field",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\n@<snapshot>:e1 textfield \"Field\" = \"stored\"\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject",
+      "Target.getTargetInfo",
+      "DOMSnapshot.captureSnapshot"
+    ],
+    "exit": 0,
+    "name": "frame-field",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\n@<snapshot>:e3 textfield \"Inner\" = \"framed\"\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject"
+    ],
+    "exit": 0,
+    "name": "short-batch-read",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nok read e1 textfield \"Field\" = \"stored\"\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "DOM.setFileInputFiles",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObjectGroup",
+      "Runtime.releaseObject"
+    ],
+    "exit": 0,
+    "name": "short-upload",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nset files on e2 button \"File\" (page reports: upload.txt)\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject",
+      "Runtime.evaluate",
+      "Page.getFrameTree",
+      "DOM.scrollIntoViewIfNeeded",
+      "DOM.getBoxModel",
+      "Page.getLayoutMetrics",
+      "Page.captureScreenshot"
+    ],
+    "exit": 0,
+    "name": "short-screenshot",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nsaved a screenshot of e1 textfield \"Field\": <scratch>/element.png (177x21 px, 798 bytes)\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject"
+    ],
+    "exit": 1,
+    "name": "hidden-screenshot",
+    "stderr": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nerror ACTION_FAILED (element_hidden): e1 textfield \"Field\" is hidden (not rendered); open the section, tab or menu that holds it first\n",
+    "stdout": ""
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject"
+    ],
+    "exit": 1,
+    "name": "hidden-upload",
+    "stderr": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nerror ACTION_FAILED (element_hidden): e2 button \"File\" is hidden (display:none); open the section, tab or menu that holds it first\n",
+    "stdout": ""
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject"
+    ],
+    "exit": 1,
+    "name": "hidden-then-detached",
+    "stderr": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nerror STALE_REF (cdp_node_gone): DOM node <upload-node> no longer exists in target <target>\ndetail: the node is no longer in its document\nhint: Run 'tabref snap' for fresh refs, then retry with the new ref\n",
+    "stdout": ""
+  }
+]

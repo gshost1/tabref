@@ -42,8 +42,8 @@ impl Proxy {
                         if n == 0 {
                             break;
                         }
-                        parser.feed(&bytes[..n], |value| {
-                            if let Some(method) = value["method"].as_str() {
+                        parser.feed(&bytes[..n], |message| {
+                            if let Some(method) = method(message) {
                                 methods.lock().unwrap().push(method.to_owned());
                             }
                         });
@@ -61,18 +61,28 @@ impl Proxy {
                         if n == 0 {
                             break;
                         }
-                        parser.feed(&bytes[..n], |value| {
+                        parser.feed(&bytes[..n], |message| {
+                            let Some(
+                                event @ ("Target.attachedToTarget" | "Target.detachedFromTarget"),
+                            ) = method(message)
+                            else {
+                                return;
+                            };
+                            let Ok(value) = serde_json::from_slice::<serde_json::Value>(message)
+                            else {
+                                return;
+                            };
                             let Some(id) = value["params"]["sessionId"].as_str() else {
                                 return;
                             };
-                            match value["method"].as_str() {
-                                Some("Target.attachedToTarget")
+                            match event {
+                                "Target.attachedToTarget"
                                     if value["params"]["targetInfo"]["type"] == "page" =>
                                 {
                                     attached.insert(id.to_owned());
                                     sessions.lock().unwrap().insert(id.to_owned());
                                 }
-                                Some("Target.detachedFromTarget") => {
+                                "Target.detachedFromTarget" => {
                                     attached.remove(id);
                                     sessions.lock().unwrap().remove(id);
                                 }
@@ -124,8 +134,18 @@ struct Requests {
     message: Vec<u8>,
 }
 
+fn method(mut message: &[u8]) -> Option<&str> {
+    message = message.strip_prefix(b"{")?;
+    if let Some(rest) = message.strip_prefix(b"\"id\":") {
+        let digits = rest.iter().take_while(|byte| byte.is_ascii_digit()).count();
+        message = rest[digits..].strip_prefix(b",")?;
+    }
+    let value = message.strip_prefix(b"\"method\":\"")?;
+    std::str::from_utf8(&value[..value.iter().position(|&b| b == b'"')?]).ok()
+}
+
 impl Requests {
-    fn feed(&mut self, bytes: &[u8], mut observe: impl FnMut(serde_json::Value)) {
+    fn feed(&mut self, bytes: &[u8], mut observe: impl FnMut(&[u8])) {
         self.bytes.extend_from_slice(bytes);
         if !self.upgraded {
             let Some(end) = self.bytes.windows(4).position(|p| p == b"\r\n\r\n") else {
@@ -134,47 +154,56 @@ impl Requests {
             self.bytes.drain(..end + 4);
             self.upgraded = true;
         }
+        let mut consumed = 0;
         loop {
-            if self.bytes.len() < 2 {
-                return;
+            let bytes = &self.bytes[consumed..];
+            if bytes.len() < 2 {
+                break;
             }
-            let tag = self.bytes[1] & 127;
+            let tag = bytes[1] & 127;
             let extra = match tag {
                 126 => 2,
                 127 => 8,
                 _ => 0,
             };
-            let masked = self.bytes[1] & 128 != 0;
+            let masked = bytes[1] & 128 != 0;
             let offset = 2 + extra + if masked { 4 } else { 0 };
-            if self.bytes.len() < offset {
-                return;
+            if bytes.len() < offset {
+                break;
             }
             let length = match extra {
-                2 => u16::from_be_bytes(self.bytes[2..4].try_into().unwrap()) as usize,
-                8 => u64::from_be_bytes(self.bytes[2..10].try_into().unwrap()) as usize,
+                2 => u16::from_be_bytes(bytes[2..4].try_into().unwrap()) as usize,
+                8 => u64::from_be_bytes(bytes[2..10].try_into().unwrap()) as usize,
                 _ => tag as usize,
             };
-            if self.bytes.len() < offset + length {
-                return;
+            if bytes.len() < offset + length {
+                break;
             }
-            let opcode = self.bytes[0] & 15;
+            let opcode = bytes[0] & 15;
+            let final_frame = bytes[0] & 128 != 0;
             if opcode == 1 || opcode == 0 {
-                for i in 0..length {
-                    let mask = if masked {
-                        self.bytes[2 + extra + i % 4]
+                let payload = &bytes[offset..offset + length];
+                if final_frame && opcode == 1 && !masked {
+                    observe(payload);
+                } else {
+                    if masked {
+                        self.message.extend(
+                            payload
+                                .iter()
+                                .enumerate()
+                                .map(|(i, byte)| byte ^ bytes[2 + extra + i % 4]),
+                        );
                     } else {
-                        0
-                    };
-                    self.message.push(self.bytes[offset + i] ^ mask);
-                }
-                if self.bytes[0] & 128 != 0 {
-                    if let Ok(value) = serde_json::from_slice(&self.message) {
-                        observe(value);
+                        self.message.extend_from_slice(payload);
                     }
-                    self.message.clear();
+                    if final_frame {
+                        observe(&self.message);
+                        self.message.clear();
+                    }
                 }
             }
-            self.bytes.drain(..offset + length);
+            consumed += offset + length;
         }
+        self.bytes.drain(..consumed);
     }
 }

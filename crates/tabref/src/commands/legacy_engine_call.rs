@@ -3,7 +3,7 @@ use tabref_core::{AppError, RefMap};
 use tabref_page::ElementToken;
 use tabref_page::engine::{LegacyEngine, control_id};
 
-use super::download_folder::download_folder;
+use super::action_report::styled;
 use super::legacy_receipt::{RefWords, error_for_target};
 use super::target_spec::TargetSpec;
 use crate::session::Session;
@@ -16,8 +16,7 @@ pub(super) fn on_current_page<T>(
     let page = session.page()?;
     let tab = page.target_id.clone();
     let launched = session.launched_by_tabref();
-    let folder = download_folder(session).ok().flatten();
-    let mut engine = LegacyEngine::new(session.connection(), EngineConfig::default(), folder);
+    let mut engine = LegacyEngine::new(session.connection(), EngineConfig::default(), None);
     engine.set_current_tab(tab.clone());
     engine.set_launched_by_tabref(launched);
     engine.adopt_session(&tab, page);
@@ -44,7 +43,7 @@ impl BoundRef {
         let (ref_id, map, entry) = session.lookup_ref(text, short_tab.as_deref())?;
         let remembered = session
             .store()
-            .read_state(&format!("tab-{}", session.endpoint().port()));
+            .read_state(&remembered_tab_key(session.endpoint().port()));
         let current = short_tab
             .as_deref()
             .or_else(|| session.known_tab())
@@ -72,41 +71,32 @@ impl BoundRef {
         &self.target
     }
 
+    pub(super) fn label(&self) -> String {
+        styled(&self.target.label())
+    }
+
     pub(super) fn call<T>(
         self,
         session: &mut Session,
         call: impl FnOnce(&mut LegacyEngine<'_>, &TabId, NodeId) -> Result<T, AppError>,
     ) -> Result<T, AppError> {
-        let subject = self.target.label();
-        self.call_with_subject(session, &subject, call)
-    }
-
-    pub(super) fn call_with_subject<T>(
-        self,
-        session: &mut Session,
-        subject: &str,
-        call: impl FnOnce(&mut LegacyEngine<'_>, &TabId, NodeId) -> Result<T, AppError>,
-    ) -> Result<T, AppError> {
+        let subject = self.label();
         let tab = &self.target.tab_id;
+        session.use_tab(tab)?;
         let launched = session.launched_by_tabref();
-        let folder = download_folder(session).ok().flatten();
         let result = {
-            let mut engine =
-                LegacyEngine::new(session.connection(), EngineConfig::default(), folder);
+            let mut engine = LegacyEngine::new(session.connection(), EngineConfig::default(), None);
             engine.set_current_tab(tab.clone());
             engine.set_launched_by_tabref(launched);
             engine.adopt_session(&self.target.token.target_id, self.target.session.clone());
             engine.bind_snapshot(tab, self.refs);
             call(&mut engine, tab, control_id(&self.target.token))
         };
-        if result.is_ok() {
-            session.use_tab(tab)?;
-        }
         result.map_err(|error| {
             error_for_target(
                 error,
                 Some(RefWords {
-                    subject,
+                    subject: &subject,
                     ref_id: &self.target.ref_id,
                     entry: &self.target.entry,
                 }),
@@ -114,6 +104,11 @@ impl BoundRef {
             )
         })
     }
+}
+
+/// The state key is defined by Session::tab_state_name in session/mod.rs.
+fn remembered_tab_key(port: u16) -> String {
+    format!("tab-{port}")
 }
 
 fn snapshot_tokens(map: &RefMap) -> Option<SnapshotTokens> {

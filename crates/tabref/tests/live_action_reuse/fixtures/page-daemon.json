@@ -1,0 +1,114 @@
+[
+  {
+    "attached": [
+      1,
+      1
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.getTargetInfo",
+      "Browser.setDownloadBehavior"
+    ],
+    "exit": 0,
+    "name": "wait-url",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nok after <elapsed> ms waiting for the address to contain \"/ready\"\nhttp://127.0.0.1:<port>/ready\n"
+  },
+  {
+    "attached": [
+      1,
+      1
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Runtime.evaluate",
+      "Target.setAutoAttach",
+      "Page.getFrameTree",
+      "DOMSnapshot.captureSnapshot",
+      "Accessibility.getFullAXTree",
+      "Target.setAutoAttach",
+      "Target.getTargetInfo",
+      "Browser.setDownloadBehavior"
+    ],
+    "exit": 0,
+    "name": "wait-text",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nok after <elapsed> ms waiting for text \"READY\" to appear\nparagraph \"READY\"\n"
+  },
+  {
+    "attached": [
+      1,
+      1
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Runtime.evaluate",
+      "Browser.setDownloadBehavior"
+    ],
+    "exit": 0,
+    "name": "js",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nvisible\n"
+  },
+  {
+    "attached": [
+      1,
+      1
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Runtime.evaluate",
+      "Browser.setDownloadBehavior"
+    ],
+    "exit": 0,
+    "name": "batch-js",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nok js -> 3\n"
+  },
+  {
+    "attached": [
+      1,
+      1
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Runtime.evaluate",
+      "Page.captureScreenshot",
+      "Browser.setDownloadBehavior"
+    ],
+    "exit": 0,
+    "name": "page-screenshot",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nsaved a screenshot of the page: <scratch>/page.png (1280x813 px, 5.9 KB)\n"
+  },
+  {
+    "attached": [
+      1,
+      1
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Runtime.evaluate",
+      "Browser.setDownloadBehavior"
+    ],
+    "exit": 0,
+    "name": "churn-first",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nok\n"
+  },
+  {
+    "attached": [
+      1,
+      1
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Runtime.evaluate",
+      "Browser.setDownloadBehavior"
+    ],
+    "exit": 0,
+    "name": "churn-second",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nok\n"
+  }
+]

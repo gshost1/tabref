@@ -6,7 +6,6 @@ use tabref_core::{AppError, resolve_state_root, write_atomic};
 use tabref_page::{ActionNeed, CapturedImage, LocateIntent, capture_screenshot, png_size};
 
 use super::act_target::resolve_target;
-use super::action_report::styled;
 use super::legacy_engine_call::{BoundRef, on_current_page};
 use super::screenshot_path::{default_out, screenshot_path};
 use super::target_spec::TargetSpec;
@@ -32,9 +31,9 @@ pub(crate) fn run(
         Some(text) => {
             let spec = TargetSpec::from_arg(text)?;
             if let Some(bound) = BoundRef::lookup(session, &spec, |_| true)? {
-                let label = styled(&bound.target().label());
+                let label = bound.label();
                 let shot = bound
-                    .call_with_subject(session, &label, |engine, tab, id| {
+                    .call(session, |engine, tab, id| {
                         engine.screenshot(tab, Some(id), deadline)
                     })
                     .map_err(|error| hidden_hint(session, error))?;
