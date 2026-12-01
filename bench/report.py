@@ -385,7 +385,7 @@ def mirror(path):
     )
     lines = ["## Mirror go/no-go", "", provenance, f"Process spawn floor: {fmt(data['spawn_floor_ms'], 3)} ms", ""]
     header = [
-        "| Page | a_changed legacy / mirror ms | Ratio | a_unchanged legacy / mirror ms | Ratio | After open: a_changed legacy / mirror ms | Ratio | Tokens as designed v0.2.1 / legacy / mirror | Tokens look after every action v0.2.1 / legacy / mirror (diagnostic) | Misses | a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra (of missed) | Verify shadow gaps | Verify unchecked | Nodes after open / timed page | Engine check |",
+        "| Page | After script: a_changed legacy / mirror ms | Ratio | After script: a_unchanged legacy / mirror ms | Ratio | After open: a_changed legacy / mirror ms | Ratio | Tokens as designed v0.2.1 / legacy / mirror | Tokens look after every action v0.2.1 / legacy / mirror (diagnostic) | Misses | a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra (of missed) | Verify shadow gaps | Verify unchecked | Nodes after open / timed page | Engine check |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for diagnostic in (False, True):

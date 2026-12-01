@@ -746,8 +746,9 @@ def main():
                     check_daemon(binary, mirror_open_env, args.mirror_engine, f"{page} mirror-open", mirror_open)
                 open_arms = (legacy_open, mirror_open)
                 median = open_timings["a_changed"]["legacy"]["median_ms"]
+                note = "below" if median / 5 < floor else "at or above"
                 print(f"{page}: after open, legacy changed snap median {median:.3f} ms; "
-                      f"5x requires <= {median / 5:.3f} ms", flush=True)
+                      f"5x requires <= {median / 5:.3f} ms ({note} spawn floor)", flush=True)
             with contextlib.ExitStack() as stack:
                 def arm(name, engine, **kwargs):
                     return stack.enter_context(run_arm(
