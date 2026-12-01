@@ -189,20 +189,30 @@ LegacyReport { page: PageChanges, settle: SettleOutcome }   // contract::legacy,
 
 ## 6. Queries
 
-- `look(tab, root: Option<NodeId>, since: Option<u64>) -> Look { model: PageModel, since:
-  Option<Since> }`: model and changes from the same version (`model.version == changes.to`) [B6].
+- Every `Engine` call except `act` returns `Result<T, AppError>`, using 0.2's existing
+  `tabref-core::AppError` type and codes unchanged so `--format 0.2` error lines stay byte-identical.
+  This includes `changes_since` (§4) and `events_since` (§8). `act` still returns
+  `Result<ActionOutcome, Refusal>`; a transport error before input was sent is a `Refusal` using
+  the matching existing code.
+- `look(tab, root: Option<NodeId>, since: Option<u64>, deadline: Deadline) -> Result<Look, AppError>`.
+  `Look { model: PageModel, since: Option<Since> }`: model and changes from the same version
+  (`model.version == changes.to`) [B6].
   `root` scopes the model to one node (0.2 `snap eN` / `--root`); MirrorEngine may return the
   subtree, and the format spec says whether that diff from 0.2 is accepted [E-F7].
-- `search(tab, text, role) -> Vec<Hit>`, whole page, hidden included.
+- `search(tab, text, role, deadline: Deadline) -> Result<Vec<Hit>, AppError>`, whole page, hidden included.
   `Hit { hits: usize, section: Vec<String>, line: String, control: Option<Control>, hidden: bool,
   expander: Option<Control> }` (0.2's TextMatch with ids) [N1, E-F10].
-- `read_element(tab, NodeId) -> ElementReading`, `wait(tab, WaitFor, Deadline) -> WaitOutcome`.
+- `read_element(tab, NodeId, deadline: Deadline) -> Result<ElementReading, AppError>`,
+  `wait(tab, WaitFor, Deadline) -> Result<WaitOutcome, AppError>`.
   `WaitFor` covers text, gone, url, idle, element state, and download. The element-state condition
   and result reuse `ElementState` and `StateWait`.
   `main_text` is dropped; `read` uses the model's main block, picked by the surface [N3].
-- `eval(tab, expr) -> Json`; `screenshot(tab, Option<NodeId>) -> Png`.
-- `tabs() -> Vec<TabInfo { id, index, url, title }>`; `open(url, new_tab) -> OpenOutcome { tab, url,
-  title, settle, events }`; `close(tab)`. Which tab is current is the surface's, per caller [N4].
+- `eval(tab, expr, deadline: Deadline) -> Result<Json, AppError>`;
+  `screenshot(tab, Option<NodeId>, deadline: Deadline) -> Result<Png, AppError>`.
+- `tabs() -> Result<Vec<TabInfo>, AppError>`, with `TabInfo { id, index, url, title }`;
+  `open(url, new_tab, deadline: Deadline) -> Result<OpenOutcome, AppError>`, with
+  `OpenOutcome { tab, url, title, settle, events }`; `close(tab) -> Result<(), AppError>`.
+  Which tab is current is the surface's, per caller [N4].
 - The ~70 remaining direct `tabref_page` uses in the surface (focus watch, page info, bot check,
   capture reuse, downloads, raw DomTree users) are mapped to trait calls in Appendix A, written
   jointly by the engine and surface leads in their first PRs. Until a use is mapped it may keep

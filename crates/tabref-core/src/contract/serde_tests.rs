@@ -158,6 +158,17 @@ fn actions_round_trip_and_codes_use_closed_wire_strings() {
         (RefusalCode::DeadlineBeforeSend, "deadline_before_send"),
         (RefusalCode::LocateNotFound, "locate_not_found"),
         (RefusalCode::CdpOptionAmbiguous, "cdp_option_ambiguous"),
+        (
+            RefusalCode::CdpConnectionRejected,
+            "cdp_connection_rejected",
+        ),
+        (
+            RefusalCode::CdpEndpointUnavailable,
+            "cdp_endpoint_unavailable",
+        ),
+        (RefusalCode::CdpTimeout, "cdp_timeout"),
+        (RefusalCode::CdpTransportClosed, "cdp_transport_closed"),
+        (RefusalCode::CdpTransportFailed, "cdp_transport_failed"),
     ] {
         round_trip(code);
         assert_eq!(serde_json::to_value(code).unwrap(), wire);

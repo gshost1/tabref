@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::AppError;
+
 use super::{
     Action, ActionOutcome, Control, Deadline, ElementReading, Event, EventCursor, EventSlice,
     NodeId, PageModel, Refusal, Settle, Since, TabId, Target, WaitFor, WaitOutcome,
@@ -42,8 +44,15 @@ pub struct OpenOutcome {
 }
 
 pub trait Engine {
-    fn look(&mut self, tab: &TabId, root: Option<NodeId>, since: Option<u64>) -> Look;
-    fn changes_since(&mut self, tab: &TabId, since: u64) -> Since;
+    fn look(
+        &mut self,
+        tab: &TabId,
+        root: Option<NodeId>,
+        since: Option<u64>,
+        deadline: Deadline,
+    ) -> Result<Look, AppError>;
+    fn changes_since(&mut self, tab: &TabId, since: u64) -> Result<Since, AppError>;
+    /// A transport failure before input was sent is a refusal.
     fn act(
         &mut self,
         tab: &TabId,
@@ -51,13 +60,39 @@ pub trait Engine {
         action: Action,
         deadline: Deadline,
     ) -> Result<ActionOutcome, Refusal>;
-    fn search(&mut self, tab: &TabId, text: &str, role: Option<&str>) -> Vec<Hit>;
-    fn read_element(&mut self, tab: &TabId, id: NodeId) -> ElementReading;
-    fn wait(&mut self, tab: &TabId, condition: WaitFor, deadline: Deadline) -> WaitOutcome;
-    fn eval(&mut self, tab: &TabId, expr: &str) -> Json;
-    fn screenshot(&mut self, tab: &TabId, root: Option<NodeId>) -> Png;
-    fn tabs(&mut self) -> Vec<TabInfo>;
-    fn open(&mut self, url: &str, new_tab: bool) -> OpenOutcome;
-    fn close(&mut self, tab: &TabId);
-    fn events_since(&mut self, tab: &TabId, cursor: EventCursor) -> EventSlice;
+    fn search(
+        &mut self,
+        tab: &TabId,
+        text: &str,
+        role: Option<&str>,
+        deadline: Deadline,
+    ) -> Result<Vec<Hit>, AppError>;
+    fn read_element(
+        &mut self,
+        tab: &TabId,
+        id: NodeId,
+        deadline: Deadline,
+    ) -> Result<ElementReading, AppError>;
+    fn wait(
+        &mut self,
+        tab: &TabId,
+        condition: WaitFor,
+        deadline: Deadline,
+    ) -> Result<WaitOutcome, AppError>;
+    fn eval(&mut self, tab: &TabId, expr: &str, deadline: Deadline) -> Result<Json, AppError>;
+    fn screenshot(
+        &mut self,
+        tab: &TabId,
+        root: Option<NodeId>,
+        deadline: Deadline,
+    ) -> Result<Png, AppError>;
+    fn tabs(&mut self) -> Result<Vec<TabInfo>, AppError>;
+    fn open(
+        &mut self,
+        url: &str,
+        new_tab: bool,
+        deadline: Deadline,
+    ) -> Result<OpenOutcome, AppError>;
+    fn close(&mut self, tab: &TabId) -> Result<(), AppError>;
+    fn events_since(&mut self, tab: &TabId, cursor: EventCursor) -> Result<EventSlice, AppError>;
 }
