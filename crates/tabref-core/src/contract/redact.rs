@@ -1,72 +1,14 @@
+use crate::redact::url_secrets;
+
+pub use url_secrets::SECRET_QUERY_KEYS;
+
 /// What tabref prints in place of a hidden value. Its length is fixed, so
 /// it does not tell the length of the value either.
 pub const HIDDEN_VALUE: &str = "••••••••";
 
-pub const SECRET_QUERY_KEYS: &[&str] = &[
-    "token",
-    "access_token",
-    "refresh_token",
-    "id_token",
-    "code",
-    "password",
-    "key",
-    "api_key",
-    "client_secret",
-    "secret",
-    "sig",
-    "auth",
-    "session",
-];
-
 pub fn redact_url(url: &str) -> String {
     let url = url.split_once('#').map_or(url, |(before, _)| before);
-    let Some((base, query)) = url.split_once('?') else {
-        return url.to_owned();
-    };
-    let mut redacted = String::with_capacity(url.len());
-    redacted.push_str(base);
-    for (index, pair) in query.split('&').enumerate() {
-        redacted.push(if index == 0 { '?' } else { '&' });
-        if let Some((key, _)) = pair.split_once('=')
-            && SECRET_QUERY_KEYS
-                .iter()
-                .any(|secret| query_key_matches(key, secret))
-        {
-            redacted.push_str(key);
-            redacted.push_str("=REDACTED");
-        } else {
-            redacted.push_str(pair);
-        }
-    }
-    redacted
-}
-
-fn query_key_matches(key: &str, secret: &str) -> bool {
-    let mut key = key.as_bytes().iter().copied();
-    for expected in secret.bytes() {
-        let Some(byte) = key.next() else {
-            return false;
-        };
-        let actual = if byte == b'%' {
-            let Some(hi) = key.next().and_then(hex_digit) else {
-                return false;
-            };
-            let Some(lo) = key.next().and_then(hex_digit) else {
-                return false;
-            };
-            hi * 16 + lo
-        } else {
-            byte
-        };
-        if !actual.eq_ignore_ascii_case(&expected) {
-            return false;
-        }
-    }
-    key.next().is_none()
-}
-
-fn hex_digit(byte: u8) -> Option<u8> {
-    (byte as char).to_digit(16).map(|digit| digit as u8)
+    url_secrets::redact_url(url).into_owned()
 }
 
 #[cfg(test)]
@@ -94,5 +36,56 @@ mod tests {
                 format!("/?{key}=REDACTED")
             );
         }
+    }
+
+    #[test]
+    fn shared_matching_redacts_aliases_brackets_and_suffixes() {
+        for key in [
+            "apikey",
+            "access-token",
+            "oobCode",
+            "token[]",
+            "auth[token]",
+            "auth%5BToKeN%5D",
+            "x-api-key",
+            "csrf_token",
+            "webhookSecret",
+            "X-Goog-Signature",
+            "new_password",
+        ] {
+            assert_eq!(
+                redact_url(&format!("/?{key}=value")),
+                format!("/?{key}=REDACTED")
+            );
+        }
+    }
+
+    #[test]
+    fn redacts_userinfo_and_drops_even_non_secret_fragments() {
+        assert_eq!(
+            redact_url("https://user:pass@example.test:8443/p@th?sid=123&x=ok#section"),
+            "https://REDACTED@example.test:8443/p@th?sid=REDACTED&x=ok"
+        );
+        assert_eq!(
+            redact_url("https://user:pass@example.test#section"),
+            "https://REDACTED@example.test"
+        );
+        assert_eq!(redact_url("/page#"), "/page");
+    }
+
+    #[test]
+    fn non_secret_url_bytes_except_the_fragment_are_preserved() {
+        let url = "https://example.test/p%2f@th?passenger=1&bypass=2&ticketId=3&otpauth=4&&Q=a+b%20c&Q=a=b&bare&";
+        assert_eq!(redact_url(url), url);
+        assert_eq!(redact_url(&format!("{url}#section")), url);
+        assert_eq!(redact_url("/page?"), "/page?");
+    }
+
+    #[test]
+    fn conservatively_redacts_opaque_url_payloads_without_the_fragment() {
+        assert_eq!(
+            redact_url("data:text/plain,marker://a@b#section"),
+            "data:text/plain,marker://REDACTED@b"
+        );
     }
 }

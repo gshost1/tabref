@@ -119,7 +119,7 @@ pub(crate) fn run_step(
 fn act_options(verb: &str, last: bool) -> ActOptions {
     ActOptions {
         follow_late_navigation: !last && matches!(verb, "click" | "double-click" | "press"),
-        ..ActOptions::default()
+        report_navigation_event: false,
     }
 }
 
@@ -331,11 +331,21 @@ fn scroll_step(
             data: outcome.data,
         });
     }
-    let found = target(session, args, LocateIntent::Click, deadline)?;
-    scroll_into_view(session.connection(), &found.session, &found.token, deadline)?;
+    let label = if let [word] = args
+        && !word.quoted
+        && super::target_spec::looks_like_ref(&word.text)
+        && let Some(label) =
+            scroll::into_ref(session, &TargetSpec::Ref(word.text.clone()), deadline)?
+    {
+        label
+    } else {
+        let found = target(session, args, LocateIntent::Click, deadline)?;
+        scroll_into_view(session.connection(), &found.session, &found.token, deadline)?;
+        found.label
+    };
     Ok(StepDone {
-        text: format!("ok scroll {} into view", found.label),
-        data: json!({ "action": "scroll", "target": found.label }),
+        text: format!("ok scroll {label} into view"),
+        data: json!({ "action": "scroll", "target": label }),
     })
 }
 

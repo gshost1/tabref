@@ -1,0 +1,91 @@
+[
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.scrollIntoViewIfNeeded"
+    ],
+    "exit": 0,
+    "name": "into",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nscrolled e1 button \"Anchor\" into view\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject"
+    ],
+    "exit": 0,
+    "name": "in-element",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nscrolled down 600px\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.scrollIntoViewIfNeeded"
+    ],
+    "exit": 0,
+    "name": "batch-into",
+    "stderr": "",
+    "stdout": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nok scroll e1 button \"Anchor\" into view\n"
+  },
+  {
+    "attached": [
+      0,
+      0
+    ],
+    "cdp": [
+      "Target.getTargets",
+      "Target.attachToTarget",
+      "Runtime.runIfWaitingForDebugger",
+      "Page.enable",
+      "Page.setLifecycleEventsEnabled",
+      "Page.getFrameTree",
+      "Accessibility.getPartialAXTree",
+      "Page.getFrameTree",
+      "DOM.scrollIntoViewIfNeeded",
+      "Page.getFrameTree",
+      "DOM.resolveNode",
+      "Runtime.callFunctionOn",
+      "Runtime.releaseObject"
+    ],
+    "exit": 1,
+    "name": "not-rendered",
+    "stderr": "warning: port <proxy> is held by <test process>, not by a Chrome of this user; tabref attached only because --cdp names it\nerror ACTION_FAILED (cdp_node_not_rendered): DOM node <node> has no rendered box to act on\ndetail: Node does not have a layout object\nhint: The element may be hidden or detached from layout; refresh the snapshot\n",
+    "stdout": ""
+  }
+]
