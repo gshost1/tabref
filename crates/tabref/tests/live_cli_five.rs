@@ -62,6 +62,11 @@ fn batch_see_reuses_the_read_steps_and_accepts_their_new_options() {
     let (_, actual_reads) = actual.split_once("\nok find ").unwrap();
     let (_, expected_reads) = expected.split_once("\nok find ").unwrap();
     assert_eq!(actual_reads, expected_reads);
+    same_output(
+        &tabref,
+        &["do", r#"see --text button "Save""#],
+        &["do", r#"read button "Save""#],
+    );
 
     let save = tabref.ok(&["snap"]).ref_for("button Save");
     let advanced = format!(
@@ -86,5 +91,15 @@ fn batch_see_reuses_the_read_steps_and_accepts_their_new_options() {
             .contains("--png is not available in do batches"),
         "{}",
         screenshot.stderr
+    );
+
+    let invalid = tabref.run(&["do", "see button Save"]);
+    assert!(!invalid.ok);
+    assert!(
+        invalid.stderr.contains("unexpected argument 'Save'")
+            && !invalid.stderr.contains("error: unexpected")
+            && !invalid.stderr.contains("Usage:"),
+        "{}",
+        invalid.stderr
     );
 }

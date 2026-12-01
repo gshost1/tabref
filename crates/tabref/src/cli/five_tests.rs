@@ -1,9 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use clap::{Parser, error::ErrorKind};
+use tabref_page::Word;
 
 use super::Cli;
-use super::five::STEP_VERBS;
+use super::five::{STEP_VERBS, see_step_command};
 
 fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
     Cli::try_parse_from(std::iter::once("tabref").chain(args.iter().copied()))
@@ -68,6 +69,7 @@ fn five_forms_desugar_to_the_legacy_commands() {
             &["screenshot", "e5", "--out", "order.png"],
         ),
         (&["do", "click", "e5"], &["click", "e5"]),
+        (&["do", "click", "-1"], &["click", "-1"]),
         (
             &["do", "click", "button", "Save"],
             &["click", "button", "Save"],
@@ -123,7 +125,15 @@ fn five_forms_desugar_to_the_legacy_commands() {
             &["wait", "--text", "Saved now"],
         ),
         (&["do", "wait", "--idle"], &["wait", "--idle"]),
-        (&["do", "scroll", "--json"], &["scroll", "--json"]),
+        (&["do", "scroll", "--json"], &["--json", "do", "scroll"]),
+        (&["do", "click", "--json"], &["--json", "do", "click"]),
+        (&["do", "wait", "--json"], &["--json", "do", "wait"]),
+        (
+            &["do", "click", "--tab", "2", "--timeout", "750"],
+            &["--tab", "2", "--timeout", "750", "do", "click"],
+        ),
+        (&["do", "click", "--json", "e5"], &["--json", "click", "e5"]),
+        (&["do", "scroll", "--to-end"], &["scroll", "--to-end"]),
         (
             &[
                 "--tab",
@@ -206,6 +216,11 @@ fn five_forms_desugar_to_the_legacy_commands() {
     }
     assert_eq!(parse(&["do", "click", "e5"]).unwrap().timeout_ms(), 10_000);
     assert_eq!(parse(&["do", "click e5"]).unwrap().timeout_ms(), 120_000);
+    for verb in ["click", "scroll", "wait"] {
+        let cli = parse(&["do", verb, "--json"]).unwrap();
+        assert_eq!(cli.command.name(), "do");
+        assert_eq!(cli.timeout_ms(), 120_000);
+    }
 }
 
 #[test]
@@ -264,10 +279,72 @@ fn unknown_do_verb_lists_the_allowed_verbs() {
 }
 
 #[test]
+fn malformed_batches_keep_their_original_clap_error() {
+    for (args, kind, message) in [
+        (
+            &["do", "click e5", "--bogus"][..],
+            ErrorKind::UnknownArgument,
+            "unexpected argument '--bogus'",
+        ),
+        (
+            &["do", "click e5", "--step-timeout", "abc"][..],
+            ErrorKind::ValueValidation,
+            "invalid value 'abc' for '--step-timeout",
+        ),
+        (
+            &["do", "click", "--timeout", "abc"][..],
+            ErrorKind::ValueValidation,
+            "invalid value 'abc' for '--timeout",
+        ),
+    ] {
+        let error = parse(args).unwrap_err();
+        assert_eq!(error.kind(), kind, "{error}");
+        assert!(error.to_string().contains(message), "{error}");
+    }
+}
+
+#[test]
+fn batch_see_preserves_quoted_target_words() {
+    let role = Word::bare("button");
+    let name = Word::quoted("Save");
+    for args in [
+        vec![Word::bare("--text"), role.clone(), name.clone()],
+        vec![role.clone(), name.clone(), Word::bare("--text")],
+        vec![
+            Word::bare("--text"),
+            Word::bare("--from=1"),
+            role.clone(),
+            name.clone(),
+        ],
+        vec![
+            Word::bare("--text"),
+            Word::bare("--from"),
+            Word::bare("1"),
+            role.clone(),
+            name.clone(),
+        ],
+        vec![
+            Word::bare("--text"),
+            Word::bare("--"),
+            role.clone(),
+            name.clone(),
+        ],
+    ] {
+        let (_, target) = see_step_command(&args).unwrap();
+        assert_eq!(target, [role.clone(), name.clone()], "{args:?}");
+    }
+}
+
+#[test]
 fn help_lists_only_the_five_commands_and_the_setup_line() {
     let help = parse(&["--help"]).unwrap_err();
     assert_eq!(help.kind(), ErrorKind::DisplayHelp);
     let text = help.to_string();
+    assert_eq!(text, parse(&["help"]).unwrap_err().to_string());
+    assert_eq!(
+        parse(&["snap", "--help"]).unwrap_err().to_string(),
+        parse(&["help", "snap"]).unwrap_err().to_string()
+    );
     let commands: Vec<_> = text
         .lines()
         .skip_while(|line| *line != "Commands:")

@@ -28,7 +28,6 @@ use command::Command;
     name = "tabref",
     version,
     max_term_width = 100,
-    disable_help_subcommand = true,
     after_help = "Setup: tabref connect --user-chrome | tabref skill | tabref daemon status"
 )]
 pub(crate) struct ParsedCli {

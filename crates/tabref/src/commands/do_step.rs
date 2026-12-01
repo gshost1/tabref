@@ -34,7 +34,10 @@ pub(crate) fn run_step(
         "find" => return find_step(session, args),
         "js" => return js_step(session, step, deadline),
         "snap" => return snap_step(session),
-        "see" => return see_step(session, args, deadline),
+        "see" => {
+            return session
+                .with_step_deadline(deadline, |session| see_step(session, args, deadline));
+        }
         "scroll" => return scroll_step(session, args, deadline),
         "click" | "double-click" => {
             let count = if step.verb() == "click" { 1 } else { 2 };
@@ -131,8 +134,11 @@ fn see_step(
             "--png is not available in do batches",
         ));
     }
-    let command = see_step_command(args.iter().map(|word| word.text.clone()))
-        .map_err(|error| AppError::invalid_args(error.to_string()))?;
+    let (command, target_words) = see_step_command(args).map_err(|error| {
+        let rendered = error.to_string();
+        let line = rendered.lines().next().unwrap_or(&rendered);
+        AppError::invalid_args(line.strip_prefix("error: ").unwrap_or(line))
+    })?;
     match &command {
         Command::Snap {
             all: false,
@@ -147,16 +153,15 @@ fn see_step(
             find_step(session, &words)
         }
         Command::Read {
-            target,
             section: None,
             rows: None,
             from: 1,
             to: None,
             ..
-        } => {
-            let words: Vec<_> = target.iter().map(|word| Word::bare(word)).collect();
-            read_step(session, &words, deadline)
-        }
+        } => read_step(session, &target_words, deadline),
+        Command::Read { .. } if target_words.len() > 1 => Err(AppError::invalid_args(
+            "see --text with a line or row window takes one ref",
+        )),
         _ => {
             let mut report = super::dispatch(session, &command)?;
             let name = command.name();
