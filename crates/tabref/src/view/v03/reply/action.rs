@@ -5,13 +5,16 @@ use tabref_core::contract::{
 };
 use tabref_page::escape_line;
 
-use super::super::RefBook;
 use super::super::tokens::{quote_label, short_address};
+use super::super::{RefBook, redact_title};
 use super::delta::full_view;
 use super::{Cursor, Delta, ErrorDisplay, FullReason, RenderedUpdate, notes_line, render_delta};
 
 mod events;
 mod receipt;
+#[cfg(test)]
+#[path = "action_tests.rs"]
+mod tests;
 
 pub(crate) use events::DownloadDisplay;
 
@@ -78,6 +81,27 @@ pub(crate) fn render_wait_satisfied(args: &str, notes: &[String]) -> Reply {
 }
 
 pub(crate) fn render_action(input: &ActionReply<'_>, refs: &mut RefBook) -> Reply {
+    render_action_with_effect(input, refs, None)
+}
+
+pub(crate) fn render_action_without_view(
+    input: &ActionReply<'_>,
+    refs: &mut RefBook,
+    closed: bool,
+) -> Reply {
+    let effect = if closed {
+        "page changed: tab closed"
+    } else {
+        "page changed: view unavailable"
+    };
+    render_action_with_effect(input, refs, Some(effect))
+}
+
+fn render_action_with_effect(
+    input: &ActionReply<'_>,
+    refs: &mut RefBook,
+    missing_view: Option<&str>,
+) -> Reply {
     let model = &input.look.model;
     let (receipt, shown) = receipt::receipt(input, refs);
     let mut lines = vec![receipt.clone()];
@@ -91,6 +115,18 @@ pub(crate) fn render_action(input: &ActionReply<'_>, refs: &mut RefBook) -> Repl
     }
     lines.extend(events::events(&input.outcome.events, input.downloads));
     lines.extend(notes_line(input.notes));
+    if let Some(effect) = missing_view {
+        lines.push(effect.to_owned());
+        if let Some((update, tab)) = popup_effect(input, refs) {
+            lines.extend(update.lines);
+            return Reply::text(
+                lines,
+                format!("{receipt}; {effect}"),
+                Some((tab, update.cursor)),
+            );
+        }
+        return Reply::text(lines, format!("{receipt}; {effect}"), None);
+    }
     let (update, tab) = effects(input, shown, refs);
     let digest = update
         .lines
@@ -118,12 +154,14 @@ fn inputs_view(model: &PageModel, tab: &str) -> bool {
     model.tab == tab
 }
 
-fn effects(
-    input: &ActionReply<'_>,
-    receipt_target: Option<NodeId>,
-    refs: &mut RefBook,
-) -> (RenderedUpdate, String) {
-    let model = &input.look.model;
+pub(crate) fn new_tab_line(index: usize, title: &str, url: &str) -> String {
+    format!(
+        "-> new tab {index} {}, now the current tab",
+        quote_label(&redact_title(title, url)).text
+    )
+}
+
+fn popup_effect(input: &ActionReply<'_>, refs: &mut RefBook) -> Option<(RenderedUpdate, String)> {
     if let Some(new_tab) = &input.new_tab
         && input
             .outcome
@@ -134,13 +172,21 @@ fn effects(
         let mut full = full_view(&new_tab.look.model, Some(FullReason::FirstLook), refs);
         full.lines.insert(
             0,
-            format!(
-                "-> new tab {} {}, now the current tab",
-                new_tab.tab.index,
-                quote_label(&new_tab.tab.title).text
-            ),
+            new_tab_line(new_tab.tab.index, &new_tab.tab.title, &new_tab.tab.url),
         );
-        return (full, new_tab.tab.id.clone());
+        return Some((full, new_tab.tab.id.clone()));
+    }
+    None
+}
+
+fn effects(
+    input: &ActionReply<'_>,
+    receipt_target: Option<NodeId>,
+    refs: &mut RefBook,
+) -> (RenderedUpdate, String) {
+    let model = &input.look.model;
+    if let Some(popup) = popup_effect(input, refs) {
+        return popup;
     }
     let navigated = matches!(&input.outcome.changes, Since::Changes(changes) if changes.navigated)
         || input
@@ -155,7 +201,10 @@ fn effects(
         let mut full = full_view(model, Some(FullReason::PageChanged), refs);
         full.lines.insert(
             0,
-            format!("-> {short} {}{suffix}", quote_label(&model.title).text),
+            format!(
+                "-> {short} {}{suffix}",
+                quote_label(&redact_title(&model.title, &model.url)).text
+            ),
         );
         return (full, model.tab.clone());
     }
@@ -180,7 +229,8 @@ pub(crate) fn render_error(
     if error.show_update
         && let Some(update) = update
     {
-        lines.extend(render_delta(update, refs).lines);
+        let rendered = render_delta(update, refs);
+        lines.extend(rendered.lines);
     }
     Reply::text(lines, error.digest(), None)
 }

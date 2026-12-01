@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 
 use serde::Deserialize;
-use tabref_core::contract::{BlockKind, NodeId, PageModel};
+use serde_json::json;
+use tabref_core::contract::{Block, BlockKind, Item, NodeId, PageModel, Refusal, RefusalCode};
+use tabref_core::{AppError, ErrorCode};
 
 use super::RefBook;
 use super::body::{Layout, Node, find, main_block, quantity};
@@ -9,6 +11,10 @@ use super::escaped::Escaped;
 use super::lines::{Line, Output, WindowKind};
 use super::metadata::{FIND_HINT, frames_line, header, size, truncation_line};
 use super::ref_book::Numbering;
+
+#[cfg(test)]
+#[path = "text_tests.rs"]
+mod text_tests;
 
 const VIEW_BUDGET: usize = 12_000;
 const ALL_BUDGET: usize = 80_000;
@@ -49,6 +55,110 @@ pub(crate) fn render_main(
     refs: &mut RefBook,
 ) -> Rendered {
     render(model, root, opts, refs, true)
+}
+
+pub(crate) fn section_root(model: &PageModel, label: &str) -> Result<NodeId, AppError> {
+    fn labelled(block: &Block, label: &str, matches: &mut Vec<NodeId>) {
+        if block.label.as_deref() == Some(label) {
+            matches.push(block.id);
+        }
+        for item in &block.items {
+            if let Item::Block(child) = item {
+                labelled(child, label, matches);
+            }
+        }
+    }
+    let mut matches = Vec::new();
+    labelled(&model.body, label, &mut matches);
+    labelled(&model.dialogs, label, &mut matches);
+    let label = super::tokens::quote_label(label).text;
+    let (code, kind, message) = match matches.as_slice() {
+        [root] => return Ok(*root),
+        [] => (
+            "locate_not_found",
+            ErrorCode::ElementNotFound,
+            format!("no block is labelled {label}"),
+        ),
+        many => (
+            "locate_ambiguous",
+            ErrorCode::AmbiguousTarget,
+            format!("{} blocks are labelled {label}", many.len()),
+        ),
+    };
+    Err(AppError::new(kind, message)
+        .with_details(serde_json::json!({"kind": code, "candidates": matches})))
+}
+
+pub(crate) fn named_section(model: &mut PageModel, label: &str) -> Option<Result<NodeId, Refusal>> {
+    match section_root(model, label) {
+        Ok(root) => Some(Ok(root)),
+        Err(error) if error.kind() == Some("locate_not_found") => {
+            heading_root(model, label).map(Ok)
+        }
+        Err(error) => {
+            let candidates = error
+                .details
+                .as_ref()
+                .and_then(|details| details["candidates"].as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|id| id.as_u64().map(NodeId))
+                .collect::<Vec<_>>();
+            let entries = candidates
+                .iter()
+                .filter_map(|id| {
+                    let Node::Block(block) =
+                        find(&model.body, *id).or_else(|| find(&model.dialogs, *id))?
+                    else {
+                        return None;
+                    };
+                    Some(json!({ "id": id, "kind": block.kind, "label": label }))
+                })
+                .collect::<Vec<_>>();
+            Some(Err(Refusal {
+                code: RefusalCode::LocateAmbiguous,
+                details: json!({
+                    "kind": "block", "query": label, "count": candidates.len(), "candidates": entries,
+                }),
+                candidates,
+                legacy: Some(error),
+            }))
+        }
+    }
+}
+
+pub(crate) fn heading_root(model: &mut PageModel, label: &str) -> Option<NodeId> {
+    let items =
+        heading_range(&model.body, label).or_else(|| heading_range(&model.dialogs, label))?;
+    model.body.items = items.to_vec();
+    Some(model.body.id)
+}
+
+fn heading_range<'a>(block: &'a Block, label: &str) -> Option<&'a [Item]> {
+    for (index, item) in block.items.iter().enumerate() {
+        let Item::Block(child) = item else { continue };
+        if let BlockKind::Heading(level) = child.kind {
+            let text = child
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Text { text, .. } => Some(text.as_str()),
+                    Item::Control(control) => Some(control.name.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            if child.label.as_deref() == Some(label) || tabref_page::squash(&text) == label {
+                let tail = &block.items[index + 1..];
+                let count = tail.iter().take_while(|item| !matches!(item, Item::Block(block) if matches!(block.kind, BlockKind::Heading(next) if next <= level))).count();
+                return Some(&block.items[index..=index + count]);
+            }
+        }
+        if let Some(range) = heading_range(child, label) {
+            return Some(range);
+        }
+    }
+    None
 }
 
 fn render(

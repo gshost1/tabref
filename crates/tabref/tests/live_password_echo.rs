@@ -15,7 +15,7 @@ use std::process::{Command, Stdio};
 
 use common::{Harness, Run, harness, live, serve};
 
-const HIDDEN: &str = "••••••••";
+use tabref_core::contract::HIDDEN_VALUE as HIDDEN;
 
 const FORM: &str = r#"<!doctype html><title>Account</title><h1>Account</h1>
 <form onsubmit="event.preventDefault()">
