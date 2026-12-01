@@ -9,15 +9,27 @@ fn navigation_labels_untitled_pages_and_keeps_the_reload_suffix() {
     ))
     .unwrap();
     let action = serde_json::from_value(fixture["action"].clone()).unwrap();
-    let outcome = serde_json::from_value(fixture["outcome"].clone()).unwrap();
+    let mut outcome: ActionOutcome = serde_json::from_value(fixture["outcome"].clone()).unwrap();
     let mut look: Look = serde_json::from_value(fixture["look"].clone()).unwrap();
-    let url = "https://fixture.test/cart?token=se%20cret";
+    let url = "https://fixture.test/cart?token=se%20cret%E2%9C%93&x=a%2Fb";
     look.model.url = url.to_owned();
+    let Since::Changes(changes) = &mut outcome.changes else {
+        panic!("the navigation fixture requires changes");
+    };
+    changes.records = vec![tabref_core::contract::Change::Title {
+        old: "Start".into(),
+        new: "fixture.test/cart?token=se cret✓&x=a%2Fb".into(),
+    }];
     for (title, url_before, expected) in [
         ("", "https://fixture.test/start", "(untitled)"),
         (url, "https://fixture.test/start", "(untitled)"),
         (
-            "https://fixture.test/cart?token=se cret",
+            "https://fixture.test/cart?token=se cret✓&x=a/b",
+            "https://fixture.test/start",
+            "(untitled)",
+        ),
+        (
+            "fixture.test/cart?token=se cret✓&x=a%2Fb",
             "https://fixture.test/start",
             "(untitled)",
         ),
@@ -39,7 +51,7 @@ fn navigation_labels_untitled_pages_and_keeps_the_reload_suffix() {
         };
         let mut refs = RefBook::memory(&look.model.tab, 1, Default::default());
         let reply = render_action(&input, &mut refs);
-        let navigation = format!("-> /cart?token=REDACTED {expected}");
+        let navigation = format!("-> /cart?token=REDACTED&x=a%2Fb {expected}");
         assert!(
             reply.text.lines().any(|line| line == navigation),
             "{}",
@@ -50,6 +62,22 @@ fn navigation_labels_untitled_pages_and_keeps_the_reload_suffix() {
             "{}",
             reply.digest
         );
+        let json = serde_json::to_value(super::super::action_json(
+            "tabref do click",
+            &reply,
+            &input,
+            &refs,
+        ))
+        .unwrap();
+        assert_eq!(
+            json["data"]["outcome"]["changes"]["changes"]["records"][0]["title"]["new"],
+            ""
+        );
+        assert_eq!(
+            json["data"]["changes"]["changes"]["records"][0]["title"]["old"],
+            "Start"
+        );
+        assert!(!json.to_string().contains("se cret✓"), "{json}");
     }
 }
 

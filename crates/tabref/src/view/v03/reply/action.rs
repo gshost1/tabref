@@ -5,8 +5,9 @@ use tabref_core::contract::{
 };
 use tabref_page::escape_line;
 
-use super::super::tokens::{quote_label, short_address};
-use super::super::{RefBook, is_untitled};
+use super::super::RefBook;
+use super::super::metadata::shown_title;
+use super::super::tokens::short_address;
 use super::delta::full_view;
 use super::{Cursor, Delta, ErrorDisplay, FullReason, RenderedUpdate, notes_line, render_delta};
 
@@ -157,14 +158,6 @@ fn inputs_view(model: &PageModel, tab: &str) -> bool {
 pub(crate) fn new_tab_line(index: usize, title: &str, url: &str) -> String {
     let title = shown_title(title, url);
     format!("-> new tab {index} {title}, now the current tab")
-}
-
-fn shown_title(title: &str, url: &str) -> String {
-    if is_untitled(title, url) {
-        "(untitled)".to_owned()
-    } else {
-        quote_label(title).text
-    }
 }
 
 fn popup_effect(input: &ActionReply<'_>, refs: &mut RefBook) -> Option<(RenderedUpdate, String)> {
