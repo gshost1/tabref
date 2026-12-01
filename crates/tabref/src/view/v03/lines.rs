@@ -55,6 +55,7 @@ pub(super) struct Line<'a> {
 pub(super) struct Title {
     pub id: NodeId,
     pub text: String,
+    pub from_page: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -140,8 +141,13 @@ impl Output {
 }
 
 impl Line<'_> {
-    pub(super) fn render(&self, numbers: &mut Numbering<'_>, url: &str) -> Vec<Output> {
-        let mut out = Vec::new();
+    pub(super) fn render(
+        &self,
+        numbers: &mut Numbering<'_>,
+        url: &str,
+        mut emit: impl FnMut(Output, u32) -> u32,
+    ) {
+        let mut before = numbers.mark();
         let mut depth = self.depth;
         let mut bullet = self.bullet;
         let mut prefix = if bullet {
@@ -151,6 +157,9 @@ impl Line<'_> {
         };
         let mut ids = self.ids.clone();
         if let Some(title) = &self.title {
+            if prefix.is_empty() && title.from_page && starts_like_structure(&title.text) {
+                prefix.push('\\');
+            }
             prefix.push_str(&title.text);
             let mark = numbers.mark();
             let mut proposed = prefix.clone();
@@ -164,13 +173,17 @@ impl Line<'_> {
                 join(&mut prefix, &self.prefix);
                 ids.insert(0, title.id);
             } else {
-                out.push(output(
-                    depth,
-                    std::mem::take(&mut prefix),
-                    vec![title.id],
-                    Vec::new(),
-                    mark,
+                numbers.rewind(emit(
+                    output(
+                        depth,
+                        std::mem::take(&mut prefix),
+                        vec![title.id],
+                        Vec::new(),
+                        mark,
+                    ),
+                    before,
                 ));
+                before = numbers.mark();
                 depth += 1;
                 bullet = false;
                 prefix.clone_from(&self.prefix);
@@ -182,24 +195,32 @@ impl Line<'_> {
         let mut spans = Vec::new();
         for part in &self.parts {
             let mark = numbers.mark();
-            let (text, id, reference) = part.render(numbers, url);
+            let (mut text, mut id, mut reference) = part.render(numbers, url);
             let control = matches!(part, Part::Control(_));
             if self.wrap
                 && previous_control
                 && control
                 && depth * 2 + prefix.chars().count() + 1 + text.chars().count() > PACK_MAX
             {
-                out.push(output(
-                    depth,
-                    std::mem::take(&mut prefix),
-                    std::mem::take(&mut ids),
-                    std::mem::take(&mut spans),
-                    mark,
+                numbers.rewind(emit(
+                    output(
+                        depth,
+                        std::mem::take(&mut prefix),
+                        std::mem::take(&mut ids),
+                        std::mem::take(&mut spans),
+                        mark,
+                    ),
+                    before,
                 ));
+                before = numbers.mark();
+                (text, id, reference) = part.render(numbers, url);
                 if bullet {
                     depth += 1;
                     bullet = false;
                 }
+            }
+            if prefix.is_empty() && matches!(part, Part::Text(..)) && starts_like_structure(&text) {
+                text.insert(0, '\\');
             }
             append(&mut prefix, part, &text);
             if let Some(id) = id {
@@ -216,10 +237,31 @@ impl Line<'_> {
             previous_control = control;
         }
         if !prefix.trim().is_empty() {
-            out.push(output(depth, prefix, ids, spans, numbers.mark()));
+            numbers.rewind(emit(
+                output(depth, prefix, ids, spans, numbers.mark()),
+                before,
+            ));
         }
-        out
     }
+}
+
+fn starts_like_structure(text: &str) -> bool {
+    [
+        "#",
+        "--",
+        "- ",
+        "…",
+        "page ",
+        "table ",
+        "list ",
+        "dialog ",
+        "alert ",
+        "frame ",
+        "frames:",
+        "not read:",
+    ]
+    .iter()
+    .any(|start| text.starts_with(start))
 }
 
 fn output(depth: usize, text: String, ids: Vec<NodeId>, spans: Vec<Span>, after: u32) -> Output {

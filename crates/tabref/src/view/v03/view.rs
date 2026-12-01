@@ -170,76 +170,56 @@ pub(super) fn fit(
 ) -> Fitted {
     let start = numbers.mark();
     let mut size = 0;
-    let mut line_count = 0;
     let mut reserve = 0;
     let mut last_ref = None;
     for (index, line) in lines.iter().enumerate() {
-        for output in render_line(line, numbers, url, last_ref) {
+        render_line(line, numbers, url, last_ref, |output, _| {
             if let Some(reference) = output.last_ref() {
                 last_ref = Some((index, reference));
             }
             let cost = output.cost();
-            line_count += 1;
             size += cost;
             if line.keep {
                 reserve += cost;
             }
-        }
+            output.after
+        });
     }
     numbers.rewind(start);
     last_ref = None;
-    let room = if size > budget && line_count > 1 {
-        budget - 500
-    } else {
-        budget
-    };
+    let room = if size > budget { budget - 500 } else { budget };
     let mut reserve = reserve.min(room / 2);
     let mut fitted = Fitted::default();
     let mut spent = 0;
     let mut cut_at = None;
     for (index, line) in lines.iter().enumerate() {
-        let mut mark = numbers.mark();
-        let rendered = render_line(line, numbers, url, last_ref);
         let mut complete = true;
-        let mut clipped = false;
-        for mut output in rendered {
+        render_line(line, numbers, url, last_ref, |mut output, before| {
             let cost = output.cost();
-            if !clipped
-                && ((cut_at.is_none()
-                    && spent + cost + if line.keep { 0 } else { reserve } <= room)
-                    || (line.keep && cost <= reserve && spent + cost <= room))
-            {
-                if line.keep {
-                    reserve = reserve.saturating_sub(cost);
-                }
-                spent += cost;
-                mark = output.after;
-                if let Some(reference) = output.last_ref() {
-                    last_ref = Some((index, reference));
-                }
-                fitted.lines.push(output);
-            } else if !clipped
-                && cost > budget
-                && cut_at.is_none()
-                && room.saturating_sub(spent + reserve) >= 2
-            {
-                output.clip(room - spent - reserve - 1, mark);
-                spent += output.cost();
-                mark = output.after;
-                if let Some(reference) = output.last_ref() {
-                    last_ref = Some((index, reference));
-                }
+            if cost > budget {
+                output.clip(budget - 1, before);
                 fitted.clipped += 1;
-                clipped = true;
                 complete = false;
-                fitted.lines.push(output);
-            } else {
+            } else if !((cut_at.is_none()
+                && spent + cost + if line.keep { 0 } else { reserve } <= room)
+                || (line.keep && cost <= reserve && spent + cost <= room))
+            {
                 cut_at.get_or_insert(fitted.lines.len());
                 fitted.budget_cut += 1;
                 complete = false;
+                return before;
             }
-        }
-        numbers.rewind(mark);
+            if line.keep {
+                reserve = reserve.saturating_sub(cost);
+            }
+            spent += output.cost();
+            if let Some(reference) = output.last_ref() {
+                last_ref = Some((index, reference));
+            }
+            let after = output.after;
+            fitted.lines.push(output);
+            after
+        });
         if complete {
             fitted.code_cut += line.code_cut;
             fitted.paragraph_cut += line.paragraph_cut;
@@ -275,9 +255,11 @@ fn render_line(
     numbers: &mut Numbering<'_>,
     url: &str,
     last_ref: Option<(usize, u32)>,
-) -> Vec<Output> {
+    mut emit: impl FnMut(Output, u32) -> u32,
+) {
     let Some(unloaded) = &line.unloaded else {
-        return line.render(numbers, url);
+        line.render(numbers, url, emit);
+        return;
     };
     let noun = unloaded.kind.noun();
     let plural = if unloaded.count == 1 { "" } else { "s" };
@@ -289,5 +271,6 @@ fn render_line(
     {
         text.push_str(&format!(": tabref do scroll down e{reference}"));
     }
-    vec![Output::plain(line.depth, text, numbers.mark())]
+    let mark = numbers.mark();
+    emit(Output::plain(line.depth, text, mark), mark);
 }

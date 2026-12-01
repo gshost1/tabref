@@ -1,0 +1,143 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Page text",
+    "body": {
+      "id": 16529215046068717950,
+      "kind": "generic",
+      "items": [
+        {"text":{"id":16529215046068535944,"text":"[plain]"}},
+        {"break":{"id":16529215046068544217}},
+        {"text":{"id":16529215046068552490,"text":"list from the page"}},
+        {"break":{"id":16529215046068560763}},
+        {"text":{"id":16529215046068569036,"text":"> text"}},
+        {"break":{"id":16529215046068577309}},
+        {"text":{"id":16529215046068585582,"text":"| text"}},
+        {
+          "block": {
+            "id": 16529215046068602128,
+            "kind": "pre",
+            "items": [{"text":{"id":16529215046068593855,"text":"[code]\nlist from code\n> code\n| code"}}],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        },
+        {
+          "block": {
+            "id": 16529215046068626947,
+            "kind": "list",
+            "items": [
+              {
+                "block": {
+                  "id": 16529215046068618674,
+                  "kind": "list_item",
+                  "items": [{"text":{"id":16529215046068610401,"text":"[item]"}}],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              }
+            ],
+            "key": null,
+            "label": "My [list]",
+            "stable": {"key":"sk1:https://fixture.test/*:\"list\":My [list]","ambiguous":false},
+            "rows_below": null
+          }
+        },
+        {
+          "block": {
+            "id": 16529215046068676585,
+            "kind": "table",
+            "items": [
+              {
+                "block": {
+                  "id": 16529215046068668312,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 16529215046068643493,
+                        "kind": "cell",
+                        "items": [{"text":{"id":16529215046068635220,"text":"[one]"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    },
+                    {
+                      "block": {
+                        "id": 16529215046068660039,
+                        "kind": "cell",
+                        "items": [{"text":{"id":16529215046068651766,"text":"[two]"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              }
+            ],
+            "key": null,
+            "label": "My [table]",
+            "stable": {"key":"sk1:https://fixture.test/*:\"table\":My [table]","ambiguous":false},
+            "rows_below": null
+          }
+        },
+        {
+          "block": {
+            "id": 16529215046068693131,
+            "kind": "generic",
+            "items": [{"text":{"id":16529215046068684858,"text":"hi"}}],
+            "key": null,
+            "label": "My [label]",
+            "stable": {"key":"sk1:https://fixture.test/*:\"generic\":My [label]","ambiguous":false},
+            "rows_below": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {
+      "id": 16529215046068726223,
+      "kind": "dialogs",
+      "items": [
+        {
+          "block": {
+            "id": 16529215046068709677,
+            "kind": "dialog",
+            "items": [{"text":{"id":16529215046068701404,"text":"body"}}],
+            "key": null,
+            "label": "My [dialog]",
+            "stable": {"key":"sk1:https://fixture.test/*:\"dialog\":My [dialog]","ambiguous":false},
+            "rows_below": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

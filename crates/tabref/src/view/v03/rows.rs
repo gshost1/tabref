@@ -2,7 +2,7 @@ use tabref_core::contract::{Block, BlockKind, Item};
 
 use super::body::{Layout, inline_parts, label_line, quantity};
 use super::lines::{Line, Part, Unloaded, WindowCut, WindowKind};
-use super::tokens::quote;
+use super::tokens::quote_label;
 
 pub(super) const DEFAULT_ROWS: usize = 20;
 
@@ -24,7 +24,7 @@ impl<'a> Layout<'a> {
         }
         let count_label = quantity(count, "item");
         let title = match block_label(block) {
-            Some(label) => format!("list {} {count_label}:", quote(label)),
+            Some(label) => format!("list {} {count_label}:", quote_label(label)),
             None => format!("{count_label}:"),
         };
         self.lines.push(label_line(block, title, depth));
@@ -101,7 +101,7 @@ impl<'a> Layout<'a> {
         let count = rows.len() - headers;
         let count_label = quantity(count, "row");
         let title = match block_label(block) {
-            Some(label) => format!("table {} {count_label}:", quote(label)),
+            Some(label) => format!("table {} {count_label}:", quote_label(label)),
             None => format!("table {count_label}:"),
         };
         let mut label = label_line(block, title, depth);

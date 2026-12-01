@@ -25,7 +25,7 @@ pub(super) fn control_token(control: &Control, number: Option<u32>, page_url: &s
     if let Some(number) = number {
         fields.push(format!("e{number}"));
     }
-    if control.href.is_none() {
+    if control.role != "link" || control.href.is_none() {
         let role = match control.role.as_str() {
             "textfield" | "searchbox" => "textbox",
             "combobox" | "listbox" => "select",
@@ -90,15 +90,23 @@ pub(super) fn quote(text: &str) -> String {
     format!("\"{}\"", escape_line(text, true))
 }
 
+pub(super) fn quote_label(text: &str) -> String {
+    escape_brackets(&quote(text))
+}
+
 pub(super) fn escape_brackets(text: &str) -> String {
     text.replace('[', "\\[").replace(']', "\\]")
 }
 
 pub(super) fn short_address(page_url: &str, href: &str) -> String {
-    let short = if href.starts_with('#') {
-        href.to_owned()
+    let resolved = resolve_href(page_url, href);
+    let page = page_url.split_once('#').map_or(page_url, |(page, _)| page);
+    let short = if let Some((document, fragment)) = resolved.split_once('#')
+        && document == page
+    {
+        format!("#{fragment}")
     } else {
-        short_document_address(page_url, &redact_url(&resolve_href(page_url, href)))
+        short_document_address(page_url, &redact_url(&resolved))
     };
     let mut escaped = String::new();
     for c in short.chars() {

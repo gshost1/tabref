@@ -1,12 +1,27 @@
 use std::collections::HashMap;
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 
-use tabref_core::contract::{NodeId, RefusalCode};
+use tabref_core::contract::NodeId;
 use tabref_core::{AppError, RefStore};
 
 use super::counter::{next_number, write_next_number};
 
-pub(crate) type RefError = RefusalCode;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RefError {
+    Malformed,
+    StaleRef,
+    RefOtherTab,
+}
+
+impl fmt::Display for RefError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Malformed => "ref_malformed",
+            Self::StaleRef => "stale_ref",
+            Self::RefOtherTab => "ref_other_tab",
+        })
+    }
+}
 
 pub(crate) struct RefBook {
     store: Option<RefStore>,
@@ -59,7 +74,7 @@ impl RefBook {
                 !digits.starts_with('0') && digits.bytes().all(|byte| byte.is_ascii_digit())
             })
             .and_then(|digits| digits.parse().ok())
-            .ok_or(RefError::StaleRef)?;
+            .ok_or(RefError::Malformed)?;
         let stored;
         let (owner, id) = if let Some((owner, id)) = self.owners.get(&number) {
             (owner.as_str(), *id)
