@@ -79,6 +79,7 @@ Truncation{ frames: Vec<{ frame: String, nodes_left: u32 }> }
 - `dialogs` is a synthetic container Block (kind `BlockKind::Dialogs`, its own NodeId) whose items are the dialog
   blocks, so a dialog opening is `Added { parent: dialogs.id }` and an element lifted into an overlay
   is `Moved` [B8, E-F2].
+- `Control.states` is kept in canonical `STATE_ORDER`.
 - Text run ids anchor on the run's first DOM text node; a run that splits or merges is
   `Removed` + `Added` [E-F1].
 - `ref_order`: every ref-able node in 0.2's order (accessibility pre-order, OOPIFs grafted at their

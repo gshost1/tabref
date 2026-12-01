@@ -1,8 +1,10 @@
-use std::{collections::HashSet, error::Error, fmt};
+use std::{collections::HashSet, error::Error, fmt, mem::discriminant};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Block, Change, ChangeSet, Item, NodeId, PageModel};
+use super::changes::check_record_placement;
+use super::state_order::state_key;
+use super::{Block, BlockKind, Change, ChangeSet, Item, NodeId, PageModel};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApplyError {
@@ -17,7 +19,11 @@ pub enum ApplyErrorReason {
     Overflow,
     VersionMismatch { model: u64, from: u64 },
     VersionRegressed { from: u64, to: u64 },
+    RecordsWithoutVersionAdvance,
     MetaNotLast,
+    TitleOrUrlNotFirst,
+    OutOfOrder(NodeId),
+    DuplicateRecord(NodeId),
     DuplicateId(NodeId),
     AddedOutsideSubtree(NodeId),
     AddedNodeChanged(NodeId),
@@ -27,10 +33,13 @@ pub enum ApplyErrorReason {
     MoveIntoSelf(NodeId),
     ItemMismatch(NodeId),
     WrongItemKind(NodeId),
+    InvalidDialogsKind(NodeId),
+    InvalidDialogItem(NodeId),
     TextMismatch(NodeId),
     ValueMismatch(NodeId),
     StateAbsent { id: NodeId, state: String },
     StateAlreadyPresent { id: NodeId, state: String },
+    InvalidStateOrder(NodeId),
     TitleMismatch,
     UrlMismatch,
 }
@@ -65,6 +74,8 @@ pub fn apply(model: &PageModel, set: &ChangeSet) -> Result<PageModel, ApplyError
             from: set.from,
             to: set.to,
         })
+    } else if set.to == set.from && !set.records.is_empty() {
+        Some(RecordsWithoutVersionAdvance)
     } else {
         None
     };
@@ -91,11 +102,19 @@ pub fn apply(model: &PageModel, set: &ChangeSet) -> Result<PageModel, ApplyError
         })?;
     }
     added.clear();
+    let mut edits = HashSet::new();
+    let mut past_headers = false;
     for (index, record) in set.records.iter().enumerate() {
-        if matches!(record, Change::Meta { .. }) && index + 1 != set.records.len() {
+        check_record_placement(record, index, set.records.len(), &mut past_headers)?;
+        if let Change::Text { id, .. }
+        | Change::Value { id, .. }
+        | Change::States { id, .. }
+        | Change::Replaced { id, .. } = record
+            && !edits.insert((*id, discriminant(record)))
+        {
             return Err(ApplyError {
                 index: Some(index),
-                reason: MetaNotLast,
+                reason: DuplicateRecord(*id),
             });
         }
         apply_record(&mut model, record, &mut seen, &mut added).map_err(|reason| ApplyError {
@@ -116,8 +135,7 @@ fn apply_record(
     use ApplyErrorReason::*;
 
     match record {
-        Change::Removed { id, .. }
-        | Change::Moved { id, .. }
+        Change::Moved { id, .. }
         | Change::Text { id, .. }
         | Change::Value { id, .. }
         | Change::States { id, .. }
@@ -139,6 +157,7 @@ fn apply_record(
             if added_nodes.contains(parent) {
                 return Err(AddedOutsideSubtree(*parent));
             }
+            check_dialog_item(model, *parent, item)?;
             register(item, seen, added_nodes)?;
             let block = block_mut(model, *parent)?;
             let index = insertion_index(block, *after)?;
@@ -149,6 +168,9 @@ fn apply_record(
             if items[index] != *item {
                 return Err(ItemMismatch(*id));
             }
+            if let Some(added_id) = added_descendant(item, added_nodes) {
+                return Err(DuplicateRecord(added_id));
+            }
             items.remove(index);
         }
         Change::Moved { id, parent, after } => {
@@ -157,6 +179,7 @@ fn apply_record(
             if matches!(&item, Item::Block(block) if contains_block(block, *parent)) {
                 return Err(MoveIntoSelf(*id));
             }
+            check_dialog_item(model, *parent, &item)?;
             let block = block_mut(model, *parent)?;
             let index = insertion_index(block, *after)?;
             block.items.insert(index, item);
@@ -201,7 +224,10 @@ fn apply_record(
                         state: state.clone(),
                     });
                 }
-                control.states.push(state.clone());
+                let index = control
+                    .states
+                    .partition_point(|current| state_key(current) < state_key(state));
+                control.states.insert(index, state.clone());
             }
         }
         Change::Replaced { id, item } => {
@@ -215,6 +241,7 @@ fn apply_record(
             if item.id() != *id {
                 return Err(ItemMismatch(*id));
             }
+            check_state_order(item)?;
             existing.clone_from(item);
         }
         Change::BlockMeta {
@@ -224,6 +251,9 @@ fn apply_record(
             label,
             stable,
         } => {
+            if (*id == model.dialogs.id) != (*kind == BlockKind::Dialogs) {
+                return Err(InvalidDialogsKind(*id));
+            }
             let block = block_mut(model, *id)?;
             block.kind.clone_from(kind);
             block.key.clone_from(key);
@@ -263,6 +293,7 @@ fn register(
     if !seen.insert(item.id()) {
         return Err(ApplyErrorReason::DuplicateId(item.id()));
     }
+    check_state_order(item)?;
     nodes.insert(item.id());
     if let Item::Block(block) = item {
         for child in &block.items {
@@ -270,6 +301,42 @@ fn register(
         }
     }
     Ok(())
+}
+
+fn check_state_order(item: &Item) -> Result<(), ApplyErrorReason> {
+    if let Item::Control(control) = item
+        && !control
+            .states
+            .windows(2)
+            .all(|pair| state_key(&pair[0]) < state_key(&pair[1]))
+    {
+        return Err(ApplyErrorReason::InvalidStateOrder(control.id));
+    }
+    Ok(())
+}
+
+fn check_dialog_item(
+    model: &PageModel,
+    parent: NodeId,
+    item: &Item,
+) -> Result<(), ApplyErrorReason> {
+    if parent == model.dialogs.id && !matches!(item, Item::Block(_)) {
+        return Err(ApplyErrorReason::InvalidDialogItem(item.id()));
+    }
+    Ok(())
+}
+
+fn added_descendant(item: &Item, added: &HashSet<NodeId>) -> Option<NodeId> {
+    if added.contains(&item.id()) {
+        Some(item.id())
+    } else if let Item::Block(block) = item {
+        block
+            .items
+            .iter()
+            .find_map(|child| added_descendant(child, added))
+    } else {
+        None
+    }
 }
 
 fn insertion_index(block: &Block, after: Option<NodeId>) -> Result<usize, ApplyErrorReason> {

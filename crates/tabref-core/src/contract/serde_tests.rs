@@ -13,6 +13,9 @@ use super::legacy::{
 use super::test_model::*;
 use super::*;
 
+#[path = "change_serde_tests.rs"]
+mod change_serde_tests;
+
 fn round_trip<T: Debug + PartialEq + Serialize + DeserializeOwned>(value: T) {
     let encoded = serde_json::to_vec(&value).unwrap();
     assert_eq!(serde_json::from_slice::<T>(&encoded).unwrap(), value);
@@ -45,6 +48,14 @@ fn legacy_types_and_shared_inputs_round_trip() {
     round_trip(ScopeKind::After);
     round_trip(BlockKind::Heading(2));
     round_trip(BlockKind::Dialogs);
+    assert_eq!(
+        serde_json::to_value(ScopeKind::After).unwrap(),
+        json!("after")
+    );
+    assert_eq!(
+        serde_json::to_value(BlockKind::Heading(2)).unwrap(),
+        json!({"heading": 2})
+    );
     round_trip(FrameSkipReason::Unreadable);
     round_trip(frames().stats);
     round_trip(frames().skipped.remove(0));
@@ -310,6 +321,10 @@ fn queries_waits_and_events_round_trip() {
     });
 
     let state = ElementState::Value("value".into());
+    assert_eq!(
+        serde_json::to_value(&state).unwrap(),
+        json!({"value": "value"})
+    );
     round_trip(state.clone());
     round_trip(WaitFor::Element {
         target: Target::Id(NodeId(5)),

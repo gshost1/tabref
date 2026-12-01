@@ -33,6 +33,16 @@ fn rejects_invalid_sets() {
             },
             VersionRegressed { from: 1, to: 0 },
         ),
+        (
+            ChangeSet {
+                to: 1,
+                ..set(vec![Change::Title {
+                    old: "old".into(),
+                    new: "new".into(),
+                }])
+            },
+            RecordsWithoutVersionAdvance,
+        ),
     ] {
         assert_eq!(
             apply(&before, &set),
@@ -245,6 +255,124 @@ fn rejects_inconsistent_field_records() {
         ref_order: vec![],
     };
     assert_error(vec![meta.clone(), meta], Some(0), MetaNotLast);
+}
+
+#[test]
+fn rejects_non_net_changes() {
+    for (first, second, id) in [
+        (
+            Change::Text {
+                id: NodeId(4),
+                old: "hello".into(),
+                new: "a".into(),
+            },
+            Change::Text {
+                id: NodeId(4),
+                old: "a".into(),
+                new: "b".into(),
+            },
+            NodeId(4),
+        ),
+        (
+            Change::Value {
+                id: NodeId(5),
+                old: Some("previous".into()),
+                new: None,
+            },
+            Change::Value {
+                id: NodeId(5),
+                old: None,
+                new: Some("new".into()),
+            },
+            NodeId(5),
+        ),
+        (
+            Change::States {
+                id: NodeId(5),
+                added: vec!["disabled".into()],
+                removed: vec![],
+            },
+            Change::States {
+                id: NodeId(5),
+                added: vec![],
+                removed: vec!["disabled".into()],
+            },
+            NodeId(5),
+        ),
+        (
+            Change::Replaced {
+                id: NodeId(4),
+                item: text(4, "a"),
+            },
+            Change::Replaced {
+                id: NodeId(4),
+                item: text(4, "b"),
+            },
+            NodeId(4),
+        ),
+        (
+            Change::Added {
+                parent: NodeId(3),
+                after: None,
+                item: text(6, "new"),
+            },
+            Change::Removed {
+                id: NodeId(3),
+                item: Item::Block(block(
+                    3,
+                    BlockKind::Paragraph,
+                    vec![text(6, "new"), text(4, "hello")],
+                )),
+            },
+            NodeId(6),
+        ),
+    ] {
+        assert_error(vec![first, second], Some(1), DuplicateRecord(id));
+    }
+}
+
+#[test]
+fn rejects_edits_that_break_the_dialogs_container() {
+    for (record, reason) in [
+        (
+            Change::BlockMeta {
+                id: NodeId(2),
+                kind: BlockKind::Paragraph,
+                key: None,
+                label: None,
+                stable: None,
+            },
+            InvalidDialogsKind(NodeId(2)),
+        ),
+        (
+            Change::BlockMeta {
+                id: NodeId(3),
+                kind: BlockKind::Dialogs,
+                key: None,
+                label: None,
+                stable: None,
+            },
+            InvalidDialogsKind(NodeId(3)),
+        ),
+        (
+            Change::Added {
+                parent: NodeId(2),
+                after: None,
+                item: text(6, "new"),
+            },
+            InvalidDialogItem(NodeId(6)),
+        ),
+        (
+            Change::Moved {
+                id: NodeId(4),
+                parent: NodeId(2),
+                after: None,
+            },
+            InvalidDialogItem(NodeId(4)),
+        ),
+    ] {
+        assert_error(vec![record], Some(0), reason);
+    }
 }
 
 pub(super) fn assert_error(records: Vec<Change>, index: Option<usize>, reason: ApplyErrorReason) {

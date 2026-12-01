@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 /// (`main`, `nav`, `header`, `footer`, `aside`, `form`, `search`,
 /// `region`); a heading carries its level.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BlockKind {
     Generic,
     Paragraph,

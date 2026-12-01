@@ -3,7 +3,7 @@ use super::test_model::*;
 use super::{ApplyErrorReason::*, *};
 
 #[test]
-fn replays_fields_and_meta_in_document_order() {
+fn replays_fields_and_meta() {
     let before = model();
     let refs = vec![RefNode {
         id: NodeId(5),
@@ -60,7 +60,7 @@ fn replays_fields_and_meta_in_document_order() {
     heading.stable = Some(stable());
     let mut control = control(5);
     control.value = None;
-    control.states = vec!["editable".into(), "disabled".into()];
+    control.states = vec!["disabled".into(), "editable".into()];
     expected.body.items = vec![Item::Block(heading), Item::Control(control)];
     assert_eq!(apply(&before, &set(records)), Ok(expected));
     assert_eq!(before, model());
@@ -93,13 +93,20 @@ fn moves_before_removal_and_after_adding_destination() {
         BlockKind::Dialog,
         vec![text(4, "hello"), child],
     )));
+    let ordered = set(vec![added.clone(), moved.clone(), removed.clone()]);
+    assert_eq!(check_order(&before, &expected, &ordered), Ok(()));
     assert_eq!(
-        apply(
+        check_order(
             &before,
-            &set(vec![added.clone(), moved.clone(), removed.clone()])
+            &expected,
+            &set(vec![removed.clone(), added.clone(), moved.clone()]),
         ),
-        Ok(expected)
+        Err(ApplyError {
+            index: Some(0),
+            reason: OutOfOrder(NodeId(3)),
+        })
     );
+    assert_eq!(apply(&before, &ordered), Ok(expected));
     assert_error(
         vec![moved.clone(), added.clone(), removed],
         Some(0),
@@ -116,6 +123,101 @@ fn moves_before_removal_and_after_adding_destination() {
         ],
         Some(2),
         ItemMismatch(NodeId(3)),
+    );
+}
+
+#[test]
+fn inserts_a_state_before_an_existing_state() {
+    let mut before = model();
+    let mut control = control(5);
+    control.states = vec!["disabled".into()];
+    before.body.items[1] = Item::Control(control.clone());
+    let mut expected = before.clone();
+    expected.version = 3;
+    control.states.insert(0, "focused".into());
+    expected.body.items[1] = Item::Control(control);
+    assert_eq!(
+        apply(
+            &before,
+            &set(vec![Change::States {
+                id: NodeId(5),
+                added: vec!["focused".into()],
+                removed: vec![],
+            }])
+        ),
+        Ok(expected)
+    );
+}
+
+#[test]
+fn rejects_headers_after_other_records() {
+    let edit = Change::Text {
+        id: NodeId(4),
+        old: "hello".into(),
+        new: "new".into(),
+    };
+    for header in [
+        Change::Title {
+            old: "old".into(),
+            new: "new".into(),
+        },
+        Change::Url {
+            old: model().url,
+            new: "https://example.test/new".into(),
+        },
+    ] {
+        assert_error(vec![edit.clone(), header], Some(1), TitleOrUrlNotFirst);
+    }
+}
+
+#[test]
+fn checks_independent_order_using_old_removal_and_new_move_positions() {
+    let before = model();
+    let removal = Change::Removed {
+        id: NodeId(4),
+        item: text(4, "hello"),
+    };
+    let movement = Change::Moved {
+        id: NodeId(5),
+        parent: NodeId(1),
+        after: None,
+    };
+    let canonical = set(vec![movement.clone(), removal.clone()]);
+    let swapped = set(vec![removal, movement]);
+    let after = apply(&before, &canonical).unwrap();
+    assert_eq!(apply(&before, &swapped), Ok(after.clone()));
+    assert_eq!(check_order(&before, &after, &canonical), Ok(()));
+    assert_eq!(
+        check_order(&before, &after, &swapped),
+        Err(ApplyError {
+            index: Some(0),
+            reason: OutOfOrder(NodeId(4))
+        })
+    );
+}
+
+#[test]
+fn checks_variant_order_for_records_at_the_same_position() {
+    let before = model();
+    let value = Change::Value {
+        id: NodeId(5),
+        old: Some("previous".into()),
+        new: None,
+    };
+    let states = Change::States {
+        id: NodeId(5),
+        added: vec!["disabled".into()],
+        removed: vec![],
+    };
+    let canonical = set(vec![value.clone(), states.clone()]);
+    let after = apply(&before, &canonical).unwrap();
+    assert_eq!(check_order(&before, &after, &canonical), Ok(()));
+    assert_eq!(
+        check_order(&before, &after, &set(vec![states, value])),
+        Err(ApplyError {
+            index: Some(0),
+            reason: OutOfOrder(NodeId(5))
+        })
     );
 }
 

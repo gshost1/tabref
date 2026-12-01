@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 /// `gone` alike, removed or not), or holding a value (the field value of an
 /// input, text area or select, the text of any other element).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ElementState {
     Enabled,
     Visible,

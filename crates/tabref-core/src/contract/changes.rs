@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use super::{BlockKind, Frames, Item, NodeId, RefNode, StableKey, Truncation};
+use super::{
+    ApplyError, ApplyErrorReason, BlockKind, Frames, Item, NodeId, RefNode, StableKey, Truncation,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -82,4 +84,27 @@ pub enum Change {
         old: String,
         new: String,
     },
+}
+
+pub(super) fn check_record_placement(
+    record: &Change,
+    index: usize,
+    len: usize,
+    past_headers: &mut bool,
+) -> Result<(), ApplyError> {
+    let reason = match record {
+        Change::Title { .. } | Change::Url { .. } if *past_headers => {
+            ApplyErrorReason::TitleOrUrlNotFirst
+        }
+        Change::Title { .. } | Change::Url { .. } => return Ok(()),
+        Change::Meta { .. } if index + 1 != len => ApplyErrorReason::MetaNotLast,
+        _ => {
+            *past_headers = true;
+            return Ok(());
+        }
+    };
+    Err(ApplyError {
+        index: Some(index),
+        reason,
+    })
 }

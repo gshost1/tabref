@@ -54,7 +54,7 @@ pub(super) fn control(id: u64) -> Control {
         name: "Search".into(),
         href: None,
         value: Some("previous".into()),
-        states: vec!["editable".into(), "focused".into()],
+        states: vec!["focused".into(), "editable".into()],
         options: vec![],
         clickable: false,
         addressable: true,
