@@ -159,11 +159,12 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 
 ```
 act(tab, Target, Action, Deadline) -> Result<ActionOutcome, Refusal>
-Target   = Id(NodeId) | Locate(Locator)
+Target   = Id(NodeId) | Locate(Locator) | Page | Css(String) | Block(String)
 Action   = Click { count: u8 /* 1..=3 */ } | Fill { text } | Type { text } | Append { text }
          | Select { option: String } | SetChecked(bool) | Press { key, in_target: bool }
          | Focus | Hover | Scroll(ScrollTo) | Upload { files: Vec<PathBuf> }
-ScrollTo = Into(NodeId) | By { dx: f64, dy: f64 } | Until { text: String } | End
+ScrollTo = Into(NodeId) | By { dx: f64, dy: f64 } | Until { text: String, dx: f64, dy: f64 }
+         | End { dx: f64, dy: f64 }
 Refusal  { code: RefusalCode, details: serde_json::Value, candidates: Vec<NodeId>,
            legacy: Option<AppError> }
 ActionOutcome { target: NodeId, delivery: Delivery, settle: Settle, changes: Since,
@@ -178,6 +179,14 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
                | Upload(UploadOutcome) | Scroll(ScrollOutcome) | Focus { kept: bool }
 ```
 
+- `Target::Page`: no element (0.2 `press <key>` without a target, page-level scroll). `Target::Css(sel)`:
+  0.2 `upload --selector`, accepted only by `Upload`. An action given a target kind it doesn't accept is
+  refused with `target_kind`. `ScrollTo::Until`/`End`: the sign of `dx`/`dy` is the direction, the size
+  the per-step pixels (0.2 `scroll --until` / `--to-end`).
+- `Target::Block(label)` names a block (a list, table or region without a ref) by its label, for
+  `scroll ... in "<label>"`. The engine resolves it to the one scrollable block with that exact label
+  (`locate_not_found` if none, `locate_ambiguous` with candidates if several). Only `Scroll` accepts it;
+  other actions refuse it with `target_kind`.
 - `Err(Refusal)` = nothing was sent. `RefusalCode` and `UncertainCode` are closed enums in core;
   today's codes (`locate_not_found`, `locate_ambiguous`, `element_disabled`, `cdp_not_editable`,
   `cdp_node_gone`, `cdp_option_ambiguous`, ...) plus `stale_ref` and `deadline_before_send`. New
@@ -218,7 +227,7 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
   and result reuse `ElementState` and `StateWait`.
   `main_text` is dropped; `read` uses the model's main block, picked by the surface [N3].
 - `eval(tab, expr, deadline: Deadline) -> Result<Json, AppError>`;
-  `screenshot(tab, Option<NodeId>, deadline: Deadline) -> Result<Png, AppError>`.
+  `screenshot(tab, Option<NodeId>, deadline: Deadline) -> Result<Screenshot { png: Vec<u8>, device_scale: f64 }, AppError>`.
 - `tabs() -> Result<Vec<TabInfo>, AppError>`, with `TabInfo { id, index, url, title }`;
   `open(url, new_tab, deadline: Deadline) -> Result<OpenOutcome, AppError>`, with
   `OpenOutcome { tab, url, title, settle, events }`; `close(tab) -> Result<(), AppError>`.

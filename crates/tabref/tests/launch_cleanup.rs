@@ -15,6 +15,7 @@ use std::path::Path;
 use std::process::Output;
 
 use common::harness_home;
+use common::port_lock::lock_9222;
 use profile_home::{Dirs, tabref_command};
 use silent::{gone, kill, silent_browser};
 
@@ -44,6 +45,7 @@ fn launch_silent(home: &Path, tools: &Path, temp: &Path, extra: &[&str]) -> (Out
 
 #[test]
 fn a_launched_browser_that_never_answers_is_ended_with_its_throwaway_profile() {
+    let _port = lock_9222();
     let home = harness_home("cleanup");
     let tools = harness_home("cleanup-tools");
     let temp = harness_home("cleanup-temp");
