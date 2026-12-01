@@ -52,7 +52,20 @@ pub struct Refusal {
     pub legacy: Option<AppError>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActOptions {
+    pub follow_late_navigation: bool,
+}
+
+impl Default for ActOptions {
+    fn default() -> Self {
+        Self {
+            follow_late_navigation: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActionOutcome {
     pub target: NodeId,
     pub delivery: Delivery,

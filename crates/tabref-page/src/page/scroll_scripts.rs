@@ -63,8 +63,10 @@ pub(crate) const SCROLL: &str = r"function(dx, dy, nearViews, requestMaxAge, wat
     win[key] = { target, dx, dy, planned: true };
     return { moved: false, near: true, atEnd: false, hidden };
   }
+  const position = dy ? target.scrollTop : target.scrollLeft;
   const moved = anchor || target !== root || before >= 1 ? shift(target) : false;
-  return { moved, near: false, atEnd: left(target, dx, dy) < 2, hidden,
+  const movedPx = (dy ? target.scrollTop : target.scrollLeft) - position;
+  return { moved, movedPx, near: false, atEnd: left(target, dx, dy) < 2, hidden,
     pending: win[requests].hasPending(), agedOut: win[requests].agedOut() };
 }";
 
@@ -154,7 +156,8 @@ pub(crate) const WATCH: &str = r"function() {
   const started = win.Date.now() / 1000;
   if (el === root) win.scrollBy(dx, dy); else el.scrollBy(dx, dy);
   const moved = el.scrollLeft !== before[0] || el.scrollTop !== before[1];
-  return { moved, atEnd: left(el, dx, dy) < 2, started };
+  const movedPx = dy ? el.scrollTop - before[1] : el.scrollLeft - before[0];
+  return { moved, movedPx, atEnd: left(el, dx, dy) < 2, started };
 }";
 
 pub(crate) const FRAMES: &str = r"function() {

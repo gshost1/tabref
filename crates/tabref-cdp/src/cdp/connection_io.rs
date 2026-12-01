@@ -23,6 +23,19 @@ const CANCEL_SLICE: Duration = Duration::from_millis(50);
 const CLEANUP_SLICE: Duration = Duration::from_millis(20);
 
 impl CdpConnection {
+    /// Like `call`, but explicitly tracks a request that dispatches input
+    /// through a method also used for other purposes (e.g. a page script).
+    pub fn call_input(
+        &mut self,
+        method: &str,
+        params: Value,
+        session_id: Option<&str>,
+        deadline: Deadline,
+    ) -> Result<Value, AppError> {
+        let id = self.send_request((method, true), params, session_id, deadline)?;
+        self.reply(id, deadline)
+    }
+
     pub(super) fn read_one(&mut self, deadline: Deadline) -> Result<(), AppError> {
         let text = self.receive_text(deadline)?;
         if let Some(event) = self.route(&text, deadline)? {

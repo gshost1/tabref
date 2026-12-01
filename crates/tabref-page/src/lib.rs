@@ -6,6 +6,7 @@
 //! press another element would intercept, and read back what they changed.
 
 mod act;
+pub mod engine;
 mod locate;
 pub mod mirror;
 mod outline;
@@ -46,6 +47,7 @@ pub use act::text_change::TextChange;
 pub use act::unactionable::Unactionable;
 pub use act::upload::{upload_files, upload_input_files};
 pub use act::upload_outcome::UploadOutcome;
+pub use engine::{LegacyEngine, outline_of};
 pub use locate::locate_intent::LocateIntent;
 pub use locate::locate_node::locate;
 pub use locate::located::Located;

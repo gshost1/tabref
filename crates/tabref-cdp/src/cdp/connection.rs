@@ -32,6 +32,7 @@ const POLL_LIMIT: usize = 4096;
 pub struct CdpConnection {
     pub(super) transport: Box<dyn CdpTransport>,
     pub(super) next_id: u64,
+    input_sends: u64,
     pub(super) events: EventBuffer,
     pub(super) bindings: Option<Box<BindingQueue>>,
     pub(super) ledger: SessionLedger,
@@ -48,6 +49,7 @@ impl CdpConnection {
         Self {
             transport,
             next_id: 1,
+            input_sends: 0,
             events: EventBuffer::default(),
             bindings: None,
             ledger: SessionLedger::default(),
@@ -152,6 +154,12 @@ impl CdpConnection {
         self.reply(id, deadline)
     }
 
+    /// Number of input requests handed to the transport successfully, even
+    /// if their replies failed or never arrived.
+    pub fn input_sends(&self) -> u64 {
+        self.input_sends
+    }
+
     /// Sends every `(method, params)` on `session_id` before waiting for any
     /// reply, then returns the replies in order, so the calls cost one round
     /// trip instead of one each. The browser handles them in the order sent.
@@ -195,6 +203,18 @@ impl CdpConnection {
         session_id: Option<&str>,
         deadline: Deadline,
     ) -> Result<u64, AppError> {
+        let input =
+            method.starts_with("Input.") || matches!(method, "DOM.focus" | "DOM.setFileInputFiles");
+        self.send_request((method, input), params, session_id, deadline)
+    }
+
+    pub(super) fn send_request(
+        &mut self,
+        (method, input): (&str, bool),
+        params: Value,
+        session_id: Option<&str>,
+        deadline: Deadline,
+    ) -> Result<u64, AppError> {
         self.health.check()?;
         if session_id.is_some_and(|session| self.ledger.is_detached(session)) {
             return Err(session_detached(method));
@@ -220,6 +240,9 @@ impl CdpConnection {
         let mut request = json!({ "id": id, "method": method, "params": params });
         if let Some(session_id) = session_id {
             request["sessionId"] = Value::String(session_id.to_owned());
+        }
+        if input {
+            self.input_sends += 1;
         }
         if let Err(error) = self.send_text(&request.to_string(), deadline) {
             self.replies.abandon(id);
@@ -383,6 +406,9 @@ impl CdpConnection {
         self.events.dropped()
     }
 }
+#[cfg(test)]
+#[path = "connection_input_tests.rs"]
+mod input_tests;
 #[cfg(test)]
 #[path = "connection_tests.rs"]
 mod tests;

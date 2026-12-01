@@ -5,7 +5,7 @@ use super::element_call::ElementCall;
 use super::option_match::{
     LISTED_CHARS, OptionEntry, OptionPick, listed_name, listing, pick_option, shown,
 };
-use super::remote_element::call_on_element;
+use super::remote_element::{call_input_function, call_on_element, with_element};
 use super::select_outcome::SelectOutcome;
 use crate::{CdpConnection, ElementToken, PageSession, cut_chars};
 
@@ -67,15 +67,23 @@ pub fn select_option(
         OptionPick::Chosen(index) => index,
         other => return Err(refused(&options, choice, &other)),
     };
-    let outcome = call_on_element(
+    let outcome = with_element(
         connection,
         session,
         token,
-        ElementCall {
-            function: CHOOSE_OPTION,
-            arguments: vec![json!(index), json!(options[index].value)],
-        },
         deadline,
+        |connection, object| {
+            call_input_function(
+                connection,
+                session,
+                object,
+                ElementCall {
+                    function: CHOOSE_OPTION,
+                    arguments: vec![json!(index), json!(options[index].value)],
+                },
+                deadline,
+            )
+        },
     )?;
     if outcome.get("error").is_some() {
         return Err(AppError::new(
