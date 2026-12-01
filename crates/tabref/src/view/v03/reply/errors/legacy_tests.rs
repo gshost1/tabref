@@ -10,7 +10,7 @@ use tabref_core::{AppError, ErrorCode};
 use tabref_page::{Blocker, ElementToken, LegacyEngine, Unactionable, engine::control_id};
 
 use super::super::super::{error_json, render_error};
-use super::super::{RefBook, RefusalContext, display_refusal};
+use super::super::{RefBook, RefusalContext, display_refusal, display_target_refusal};
 
 fn reply(code: RefusalCode, message: &str, hint: &str) -> (String, Value) {
     let refusal = Refusal {
@@ -281,4 +281,33 @@ fn legacy_hidden_subject_uses_the_surface_control() {
         "error element_hidden: [e12 button Save] is not visible\nhint: tabref do scroll e12\n"
     );
     assert!(!json.to_string().contains("{subject}"));
+}
+
+#[test]
+fn locator_refusal_and_page_details_keep_literal_placeholders() {
+    let name = "Locked {ref} {fresh} {subject}";
+    let literal = format!("button \"{name}\" is disabled");
+    let refusal = Refusal {
+        code: RefusalCode::ElementDisabled,
+        details: json!({ "closest": [name], "captured": name, "live": {"name":name} }),
+        candidates: Vec::new(),
+        legacy: Some(AppError::new(ErrorCode::ActionFailed, &literal)),
+    };
+    with_context(name, 12, |context| {
+        context.target = None;
+        let mut refusal = refusal;
+        refusal.code = RefusalCode::CdpNotFocusable;
+        let display = display_target_refusal(&refusal, context, false).unwrap();
+        let reply = render_error(&display, &[], None, context.refs);
+        let json =
+            serde_json::to_value(error_json("tabref do click", &reply, &display, None, None))
+                .unwrap();
+        assert!(reply.text.contains(&literal));
+        assert_eq!(json["error"]["message"], literal);
+        assert_eq!(json["error"]["details"], refusal.details);
+        refusal.legacy.as_mut().unwrap().message = "{ref} failed{fresh}".into();
+        let by_id = display_target_refusal(&refusal, context, true).unwrap();
+        assert_eq!(by_id.text.message, "the target failed");
+        assert_eq!(by_id.details, refusal.details);
+    });
 }

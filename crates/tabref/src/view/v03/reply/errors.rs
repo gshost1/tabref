@@ -35,7 +35,14 @@ pub(crate) struct ErrorDisplay {
 impl ErrorInput<'_> {
     pub(crate) fn display(self) -> ErrorDisplay {
         let (code, text, show_update) = match self {
-            Self::Code(code, text) => (code, legacy::render(text, None, false), false),
+            Self::Code(code, text) => (
+                code,
+                ErrorText {
+                    message: legacy::rewrite_commands(&text.message),
+                    hint: text.hint.as_deref().map(legacy::rewrite_commands),
+                },
+                false,
+            ),
             Self::TabBusy => (
                 "tab_busy",
                 line(
@@ -90,8 +97,7 @@ impl ErrorInput<'_> {
 }
 
 impl ErrorDisplay {
-    pub(crate) fn with_engine_details(mut self, mut details: Value) -> Self {
-        legacy::clean_details(&mut details, None);
+    pub(crate) fn with_engine_details(mut self, details: Value) -> Self {
         self.details = details;
         self
     }
@@ -123,6 +129,14 @@ pub(crate) struct RefusalContext<'a> {
 pub(crate) fn display_refusal(
     refusal: &Refusal,
     context: &mut RefusalContext<'_>,
+) -> Option<ErrorDisplay> {
+    display_target_refusal(refusal, context, context.target.is_some())
+}
+
+pub(crate) fn display_target_refusal(
+    refusal: &Refusal,
+    context: &mut RefusalContext<'_>,
+    target_is_ref: bool,
 ) -> Option<ErrorDisplay> {
     use RefusalCode::*;
 
@@ -340,9 +354,14 @@ pub(crate) fn display_refusal(
             "the time limit ran out before anything was sent",
             Some("raise --timeout"),
         ),
-        _ => refusal_text(refusal, context)?,
+        _ => refusal_text(refusal, context, target_is_ref)?,
     };
-    legacy::clean_details(&mut details, Some(context));
+    if target_is_ref {
+        legacy::clean_details(&mut details, context);
+        if let Some(details) = details.get_mut("engine_details") {
+            legacy::clean_details(details, context);
+        }
+    }
     Some(ErrorDisplay {
         code: code.to_owned(),
         text,
@@ -351,16 +370,40 @@ pub(crate) fn display_refusal(
     })
 }
 
-pub(crate) fn refusal_text(refusal: &Refusal, context: &RefusalContext<'_>) -> Option<ErrorText> {
+pub(crate) fn refusal_text(
+    refusal: &Refusal,
+    context: &RefusalContext<'_>,
+    target_is_ref: bool,
+) -> Option<ErrorText> {
     if let Some(error) = &refusal.legacy {
-        Some(legacy::display(error, context))
+        Some(if target_is_ref {
+            legacy::display(error, context)
+        } else {
+            ErrorText {
+                message: error.message.clone(),
+                hint: error.suggestion.clone(),
+            }
+        })
     } else {
-        Some(legacy::render(
-            context.fallback?.clone(),
-            Some(context),
-            false,
-        ))
+        let fallback = context.fallback?.clone();
+        Some(if target_is_ref {
+            legacy::render(fallback, Some(context), false)
+        } else {
+            fallback
+        })
     }
+}
+
+pub(crate) fn refusal_details(
+    refusal: &Refusal,
+    context: &RefusalContext<'_>,
+    target_is_ref: bool,
+) -> Value {
+    let mut details = refusal.details.clone();
+    if target_is_ref {
+        legacy::clean_details(&mut details, context);
+    }
+    details
 }
 
 fn option_label(option: &str) -> String {

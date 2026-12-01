@@ -76,34 +76,26 @@ pub(super) fn render(
     }
 }
 
-pub(super) fn clean_details(details: &mut Value, context: Option<&RefusalContext<'_>>) {
-    match details {
-        Value::String(text)
-            if ["{fresh}", "{ref}", "{subject}"]
-                .iter()
-                .any(|key| text.contains(key)) =>
-        {
+pub(super) fn clean_details(details: &mut Value, context: &RefusalContext<'_>) {
+    let Some(fields) = details.as_object_mut() else {
+        return;
+    };
+    for key in ["message", "hint", "suggestion", "report_error"] {
+        if let Some(Value::String(text)) = fields.get_mut(key) {
             *text = render(
                 ErrorText {
                     message: std::mem::take(text),
                     hint: None,
                 },
-                context,
+                Some(context),
                 false,
             )
             .message;
         }
-        Value::Array(items) => items
-            .iter_mut()
-            .for_each(|item| clean_details(item, context)),
-        Value::Object(items) => items
-            .values_mut()
-            .for_each(|item| clean_details(item, context)),
-        _ => {}
     }
 }
 
-fn rewrite_commands(mut text: &str) -> String {
+pub(super) fn rewrite_commands(mut text: &str) -> String {
     let mut output = String::new();
     while let Some(i) = text.find("tabref ") {
         let start = i + "tabref ".len();

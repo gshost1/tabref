@@ -14,7 +14,7 @@ use crate::session::Session;
 use crate::view::v03::RefBook;
 use crate::view::v03::reply::{
     ActionReply, Delta, DownloadDisplay, ErrorDisplay, ErrorText, NewTab, RefusalContext,
-    action_json, display_refusal, error_json, refusal_text, render_action,
+    action_json, display_target_refusal, error_json, refusal_details, refusal_text, render_action,
     render_action_without_view, render_error,
 };
 
@@ -184,27 +184,29 @@ pub(super) fn refused(
         refs,
         fallback: Some(&fallback),
     };
-    let display = display_refusal(refusal, &mut context).unwrap_or_else(|| {
-        let stale = refusal.code == tabref_core::contract::RefusalCode::StaleRef;
-        let text = if stale {
-            let reference = target_id
-                .and_then(|id| context.refs.number(&context.model.tab, id))
-                .map_or_else(|| "the target".to_owned(), |number| format!("e{number}"));
-            ErrorText {
-                message: format!("{reference} is gone"),
-                hint: None,
+    let target_is_ref = target_id.is_some();
+    let display =
+        display_target_refusal(refusal, &mut context, target_is_ref).unwrap_or_else(|| {
+            let stale = refusal.code == tabref_core::contract::RefusalCode::StaleRef;
+            let text = if stale {
+                let reference = target_id
+                    .and_then(|id| context.refs.number(&context.model.tab, id))
+                    .map_or_else(|| "the target".to_owned(), |number| format!("e{number}"));
+                ErrorText {
+                    message: format!("{reference} is gone"),
+                    hint: None,
+                }
+            } else {
+                refusal_text(refusal, &context, target_is_ref).unwrap_or_else(|| fallback.clone())
+            };
+            ErrorDisplay {
+                code: code.to_owned(),
+                text,
+                details: serde_json::Value::Null,
+                show_update: stale,
             }
-        } else {
-            refusal_text(refusal, &context).unwrap_or_else(|| fallback.clone())
-        };
-        ErrorDisplay {
-            code: code.to_owned(),
-            text,
-            details: serde_json::Value::Null,
-            show_update: stale,
-        }
-        .with_engine_details(refusal.details.clone())
-    });
+            .with_engine_details(refusal_details(refusal, &context, target_is_ref))
+        });
     let delta = Delta {
         look: after,
         since: after.since.as_ref(),

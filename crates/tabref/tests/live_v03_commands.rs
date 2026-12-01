@@ -48,6 +48,33 @@ fn cold_miss_for_a_previously_shown_ref_is_stale() {
 
 #[cfg(unix)]
 #[test]
+fn locator_refusal_preserves_page_placeholders() {
+    if !live() {
+        return;
+    }
+    let name = "Locked {ref} {fresh} {subject}";
+    let page = format!("<button disabled>{name}</button>");
+    let port = serve(&[("/", &page)]);
+    let harness = harness("v03-literal-markers");
+    harness.ok(&[
+        "--format",
+        "0.3",
+        "open",
+        &format!("http://127.0.0.1:{port}/"),
+    ]);
+    let args = format!("click \"{name}\"");
+    let refused = harness.run(&["--format", "0.3", "--json", "do", &args]);
+    assert!(!refused.ok);
+    let json = refused.json();
+    assert!(json["text"].as_str().unwrap().contains(name), "{json}");
+    assert!(
+        json["error"]["message"].as_str().unwrap().contains(name),
+        "{json}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn click_that_closes_its_tab_keeps_the_receipt() {
     if !live() {
         return;
