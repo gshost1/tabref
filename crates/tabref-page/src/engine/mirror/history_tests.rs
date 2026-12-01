@@ -144,13 +144,17 @@ fn no_ops_navigation_churn_and_expiry() -> Result<(), Box<dyn std::error::Error>
         .publish("new", model(vec![]), Coverage::default())
         .ok_or("no navigation")?;
     assert!(navigation.navigated);
-    assert_eq!(history.changes_since(0), Since::Gone);
     assert_eq!(history.changes_since(99), Since::Gone);
     let Since::Changes(delta) = history.changes_since(1) else {
         return Err("missing earlier document".into());
     };
     assert!(delta.navigated);
     assert!(delta.records.is_empty());
+    let expired = history
+        .publish("new", model(vec![text(3, "five")]), Coverage::default())
+        .ok_or("missing change")?;
+    assert_eq!(expired.to, 5);
+    assert_eq!(history.changes_since(0), Since::Gone);
     Ok(())
 }
 
@@ -181,27 +185,28 @@ fn record_cap_limits_only_the_net_change_set() {
 }
 
 #[test]
-fn only_expired_or_unissued_versions_are_gone() {
+fn history_includes_the_current_version_and_all_64_prior_versions() {
     let config = EngineConfig::default();
-    let retained = config.history_versions as u64;
+    assert_eq!(config.history_versions, 64);
     let mut history = ModelHistory::new(config);
     let mut initial = model(vec![]);
     initial.version = 7 << 40;
     let start = initial.version;
     history.publish("doc", initial, Coverage::default());
-    for i in 1..=retained {
+    for i in 1..=65 {
         history.publish(
             "doc",
             model(vec![text(3, &i.to_string())]),
             Coverage::default(),
         );
     }
-    assert_eq!(history.changes_since(start), Since::Gone);
+    let current = start + 65;
+    assert!(matches!(history.changes_since(current),
+        Since::Changes(set) if !set.overflow && set.records.is_empty() && set.to == current));
+    assert!(matches!(history.changes_since(current - 64),
+        Since::Changes(set) if !set.overflow && !set.records.is_empty() && set.to == current));
+    assert_eq!(history.changes_since(current - 65), Since::Gone);
     assert_eq!(history.changes_since(start - 1), Since::Gone);
-    assert_eq!(history.changes_since(start + retained + 1), Since::Gone);
+    assert_eq!(history.changes_since(current + 1), Since::Gone);
     assert_eq!(history.changes_since(8 << 40), Since::Gone);
-    assert!(matches!(
-        history.changes_since(start + 1),
-        Since::Changes(_)
-    ));
 }

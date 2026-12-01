@@ -146,7 +146,7 @@ impl ModelHistory {
             coverage,
         });
         self.current = Some(model);
-        while self.versions.len() > self.config.history_versions.max(1) {
+        while self.versions.len() > self.config.history_versions.saturating_add(1) {
             if self.versions[1].checkpoint.is_none() {
                 self.versions[1].checkpoint = self.materialize(1);
                 self.versions[1].delta = None;
