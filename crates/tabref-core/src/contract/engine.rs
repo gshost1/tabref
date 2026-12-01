@@ -104,7 +104,7 @@ pub trait Engine {
         root: Option<NodeId>,
         deadline: Deadline,
     ) -> Result<Screenshot, AppError>;
-    fn tabs(&mut self) -> Result<Vec<TabInfo>, AppError>;
+    fn tabs(&mut self, deadline: Deadline) -> Result<Vec<TabInfo>, AppError>;
     fn open(
         &mut self,
         url: &str,

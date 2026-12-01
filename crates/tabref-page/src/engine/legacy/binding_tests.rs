@@ -314,6 +314,7 @@ fn missing_locator_does_not_get_a_fresh_marker() {
 fn adopted_session_reuses_surface_page_enable_and_never_attaches() {
     let transport = ScriptedTransport::new()
         .expect("Page.enable", json!({}))
+        .expect("Browser.setDownloadBehavior", json!({}))
         .expect("Network.enable", json!({}));
     let transport = proven(transport)
         .expect("Runtime.evaluate", json!({"result":{"value":{}}}))
