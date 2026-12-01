@@ -13,9 +13,14 @@ mod refusal_details;
 mod refusals;
 mod resolve;
 #[cfg(test)]
+mod resolve_tests;
+#[cfg(test)]
 mod review_tests;
 mod scroll;
+mod search;
 mod snapshot;
+#[cfg(test)]
+mod unsupported_target_tests;
 mod upload_css;
 mod waiting;
 
@@ -192,6 +197,23 @@ impl Engine for LegacyEngine<'_> {
                 );
                 details.enrich(refusal)
             })
+    }
+
+    fn resolve(
+        &mut self,
+        tab: &TabId,
+        target: &Target,
+        action: Option<&Action>,
+        deadline: Deadline,
+    ) -> Result<NodeId, Refusal> {
+        resolve::validate_request(action, deadline)?;
+        let mut details = action.map_or_else(
+            || refusal_details::ActionDetails::for_resolution(target),
+            |action| refusal_details::ActionDetails::new(target, action),
+        );
+        self.resolve_target(tab, target, action, deadline, &mut details.resolution)
+            .map(|prepared| prepared.target.id())
+            .map_err(|error| details.enrich(error))
     }
 
     fn search(

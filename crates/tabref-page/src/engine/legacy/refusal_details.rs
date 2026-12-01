@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde::Serialize;
 use serde_json::json;
 use tabref_core::contract::{Action, BlockKind, Locator, NodeId, Refusal, RefusalCode, Target};
-use tabref_core::{AccessibilityNode, state};
+use tabref_core::{AccessibilityNode, ErrorCode, state};
 
 use super::control_id;
 use crate::ElementToken;
@@ -53,6 +53,15 @@ pub(super) struct ActionDetails {
 }
 
 impl ActionDetails {
+    pub(super) fn for_resolution(target: &Target) -> Self {
+        Self {
+            target: target.clone(),
+            verb: "resolve",
+            option: None,
+            resolution: ResolutionDetails::default(),
+        }
+    }
+
     pub(super) fn new(target: &Target, action: &Action) -> Self {
         let verb = match action {
             Action::Click { count: 2 } => "double-click",
@@ -82,6 +91,21 @@ impl ActionDetails {
 
     pub(super) fn enrich(self, mut refusal: Refusal) -> Refusal {
         use RefusalCode::*;
+
+        if self.verb == "select"
+            && let (Some(token), Some(error)) = (&self.resolution.token, &refusal.legacy)
+            && error.code == ErrorCode::ActionNotSupported
+            && error.message == format!("DOM node {} is not a <select>", token.backend_node_id)
+        {
+            refusal.code = TargetKind;
+            refusal.candidates = vec![control_id(token)];
+            refusal.details = json!({
+                "kind": "target_kind",
+                "verb": "select",
+                "target_kind": "a control that is not a select",
+            });
+            return refusal;
+        }
 
         match refusal.code {
             LocateNotFound | LocateAmbiguous | LocateNthOutOfRange | LocateScopeNotFound

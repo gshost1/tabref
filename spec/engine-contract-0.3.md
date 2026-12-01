@@ -139,6 +139,7 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
   records: [] }`. `Gone` only for a version this instance never issued (salt mismatch, restart) or one
   older than history (`history_versions`, default 64; history is bounded by versions only, so a range
   inside history with too many net records is `overflow`, not `Gone`) [G-F2, E-F13].
+  With current version c, `changes_since(v)` answers for c - history_versions <= v <= c (v == c gives an empty set) and returns `Gone` for v < c - history_versions; with the default 64, c - 64 is the oldest answerable version.
 - **Order is fixed** so recordings replay byte for byte: dependencies first (a `Moved` out of a block
   precedes its `Removed`; a parent's `Added` precedes anything placed in it; a record placed `after` an
   anchor that is itself removed precedes that `Removed`; an anchor that survives creates no tie to it). Independent records sort
@@ -241,11 +242,15 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
 
 ## 6. Queries
 
-- Every `Engine` call except `act` returns `Result<T, AppError>`, using 0.2's existing
+- Every `Engine` call except `act` and `resolve` returns `Result<T, AppError>`, using 0.2's existing
   `tabref-core::AppError` type and codes unchanged so `--format 0.2` error lines stay byte-identical.
   This includes `changes_since` (§4) and `events_since` (§8). `act` still returns
   `Result<ActionOutcome, Refusal>`; a transport error before input was sent is a `Refusal` using
   the matching existing code.
+- `resolve(tab, target, action: Option<&Action>, deadline) -> Result<NodeId, Refusal>`: no input or settle.
+  With `Some(action)`, it uses the same intent and target-resolution refusals as `act` for that action,
+  except act-only checks (including Block on non-Scroll and checks during dispatch).
+  With `None`, it uses 0.2's read intent (`snap eN` / `read`).
 - `look(tab, root: Option<NodeId>, since: Option<u64>, deadline: Deadline) -> Result<Look, AppError>`.
   `Look { model: PageModel, since: Option<Since> }`: model and changes from the same version
   (`model.version == changes.to`) [B6].

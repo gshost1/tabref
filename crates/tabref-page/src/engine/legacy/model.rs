@@ -103,9 +103,20 @@ fn ref_token(source: &crate::Control) -> Option<ElementToken> {
         .and_then(|text| ElementToken::parse(text).ok())
 }
 
-pub(super) fn model_control(source: crate::Control, fallback: NodeId) -> Control {
-    let id = ref_token(&source).map_or(fallback, |token| element_id(&token, "control"));
-    control_with_id(source, id, false)
+pub(super) fn model_control(
+    source: crate::Control,
+    input: &OutlineInput,
+    fallback: NodeId,
+) -> Control {
+    let token = ref_token(&source);
+    let clickable = token.as_ref().is_some_and(|token| {
+        input
+            .refs
+            .get(&(token.target_id.clone(), token.backend_node_id))
+            .is_some_and(|label| label.clickable)
+    });
+    let id = token.as_ref().map_or(fallback, super::control_id);
+    control_with_id(source, id, clickable)
 }
 
 fn control_with_id(source: crate::Control, id: NodeId, clickable: bool) -> Control {

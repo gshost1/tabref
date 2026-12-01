@@ -7,11 +7,10 @@ use tabref_core::contract::{
 };
 
 use super::LegacyEngine;
-use super::resolve::Resolved;
+use crate::CdpConnection;
 use crate::act::act_fixture::{deadline, laid_out, proven, resolved, session, token};
-use crate::{ActionNeed, CdpConnection};
 
-fn start_watch(transport: ScriptedTransport) -> ScriptedTransport {
+pub(super) fn start_watch(transport: ScriptedTransport) -> ScriptedTransport {
     transport
         .expect("Page.enable", json!({}))
         .expect("Network.enable", json!({}))
@@ -23,7 +22,7 @@ fn start_watch(transport: ScriptedTransport) -> ScriptedTransport {
         .expect("Target.setDiscoverTargets", json!({}))
 }
 
-fn ready(transport: ScriptedTransport) -> ScriptedTransport {
+pub(super) fn ready(transport: ScriptedTransport) -> ScriptedTransport {
     resolved(transport)
         .expect("Runtime.callFunctionOn", json!({"result":{"value":{}}}))
         .expect("Runtime.releaseObject", json!({}))
@@ -39,7 +38,7 @@ fn focus_ready() -> ScriptedTransport {
         .expect("Runtime.releaseObject", json!({}))
 }
 
-fn engine_with_id(connection: &mut CdpConnection) -> LegacyEngine<'_> {
+pub(super) fn engine_with_id(connection: &mut CdpConnection) -> LegacyEngine<'_> {
     let mut engine = LegacyEngine::new(connection, EngineConfig::default(), None);
     let tab = session().target_id;
     engine.sessions.insert(tab.clone(), session());
@@ -211,39 +210,6 @@ fn document_replacement_after_a_scroll_step_is_not_a_refusal() {
 }
 
 #[test]
-fn a_document_replaced_before_press_focus_is_stale_for_ids() {
-    let transport = resolved(ScriptedTransport::new())
-        .expect("Runtime.callFunctionOn", json!({"result":{"value":{}}}))
-        .expect("Runtime.releaseObject", json!({}))
-        .expect(
-            "Page.getFrameTree",
-            json!({"frameTree":{"frame":{"id":"F","loaderId":"new"}}}),
-        );
-    let mut connection = CdpConnection::new(transport.boxed());
-    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
-    let target = Resolved {
-        token: token(9),
-        page: session(),
-        id: NodeId(9),
-        subject: "{subject}".into(),
-        known: Vec::new(),
-    };
-    let error = engine
-        .prepare(
-            Some(&target),
-            &Action::Press {
-                key: "Enter".into(),
-                in_target: true,
-            },
-            ActionNeed::Press,
-            deadline(),
-        )
-        .unwrap_err();
-    assert_eq!(error.code, RefusalCode::StaleRef);
-    assert_eq!(error.legacy.unwrap().kind(), Some("cdp_document_replaced"));
-}
-
-#[test]
 fn failed_settle_skips_select_readback() {
     let transport = resolved(proven(ScriptedTransport::new()))
         .expect("Runtime.callFunctionOn", json!({"result":{"value":{}}}))
@@ -311,7 +277,7 @@ fn act_on_ref(transport: ScriptedTransport, action: Action) -> Delivery {
         .delivery
 }
 
-fn click_ready() -> ScriptedTransport {
+pub(super) fn click_ready() -> ScriptedTransport {
     laid_out(
         proven(start_watch(ready(proven(ScriptedTransport::new()))))
             .expect("DOM.scrollIntoViewIfNeeded", json!({})),

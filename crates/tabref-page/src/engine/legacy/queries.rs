@@ -6,8 +6,6 @@ use tabref_core::contract::{
 };
 use tabref_core::{AppError, ErrorCode};
 
-use super::id::hash;
-use super::model::model_control;
 use super::{LegacyEngine, default_deadline};
 use crate::{LoadSettle, LoadWatch, PageInfo, SettleScope, settle_load};
 
@@ -20,7 +18,7 @@ impl LegacyEngine<'_> {
         deadline: Deadline,
     ) -> Result<Vec<Hit>, AppError> {
         let capture = self.capture(tab, deadline)?;
-        let (matches, _) = crate::search_text(&capture.input, text, usize::MAX);
+        let hits = super::search::hits(&capture.input, &capture.snapshot.tree, text, role);
         self.identities
             .entry(tab.clone())
             .or_default()
@@ -29,35 +27,7 @@ impl LegacyEngine<'_> {
             .entry(tab.clone())
             .or_default()
             .extend(capture.tokens);
-        Ok(matches
-            .into_iter()
-            .enumerate()
-            .filter(|(_, hit)| {
-                role.is_none_or(|role| {
-                    hit.control
-                        .as_ref()
-                        .is_some_and(|control| control.role.eq_ignore_ascii_case(role))
-                })
-            })
-            .map(|(index, hit)| Hit {
-                hits: hit.hits,
-                section: hit.section,
-                line: hit.line,
-                control: hit.control.map(|control| {
-                    model_control(
-                        control,
-                        hash(&format!("{tab}:search:{text}:{index}:control")),
-                    )
-                }),
-                hidden: hit.hidden,
-                expander: hit.expander.map(|control| {
-                    model_control(
-                        control,
-                        hash(&format!("{tab}:search:{text}:{index}:expander")),
-                    )
-                }),
-            })
-            .collect())
+        Ok(hits)
     }
 
     pub(super) fn list_tabs(&mut self) -> Result<Vec<TabInfo>, AppError> {

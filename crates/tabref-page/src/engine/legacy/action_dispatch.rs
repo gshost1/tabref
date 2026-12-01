@@ -5,18 +5,16 @@ use tabref_core::AppError;
 use tabref_core::contract::legacy::{LegacyChecked, LegacyReadback, LegacyReport};
 use tabref_core::contract::{
     Action, ActionOutcome, ChangeSet, Coverage, Deadline, Delivery, NodeId, Readback, Refusal,
-    Settle, SettleEnd, Since, TabId, Target,
+    Settle, SettleEnd, Since,
 };
 
 use super::LegacyEngine;
-use super::id::element_id;
 use super::queries::millis;
-use super::refusal_details::ResolutionDetails;
-use super::refusals::{delivery_after_input, input_error, refusal, target_kind};
+use super::refusals::{delivery_after_input, input_error, refusal};
 use super::resolve::Resolved;
 use crate::{
-    LocateIntent, append_text, click_times, fill, hover, press_key, select_option, set_checked,
-    upload_files, upload_input_files,
+    append_text, click_times, fill, hover, press_key, select_option, set_checked, upload_files,
+    upload_input_files,
 };
 
 impl LegacyEngine<'_> {
@@ -65,41 +63,26 @@ impl LegacyEngine<'_> {
     #[allow(clippy::result_large_err, clippy::too_many_arguments)]
     pub(super) fn upload(
         &mut self,
-        tab: &TabId,
-        target: Target,
+        target: Resolved,
+        explicit_input: bool,
         files: &[PathBuf],
         deadline: Deadline,
-        details: &mut ResolutionDetails,
+        started: Instant,
     ) -> Result<ActionOutcome, Refusal> {
-        let started = Instant::now();
         let before = self.connection.input_sends();
-        let (id, result) = match target {
-            Target::Css(selector) => {
-                let page = self.attach(tab, deadline).map_err(refusal)?;
-                let token = super::upload_css::resolve(self.connection, &page, &selector, deadline)
-                    .map_err(refusal)?;
-                (
-                    element_id(&token, "control"),
-                    upload_input_files(self.connection, &page, &token, files, deadline),
-                )
-            }
-            Target::Id(_) | Target::Locate(_) => {
-                let target = self
-                    .resolve(tab, target, LocateIntent::Click, deadline, Some(details))
-                    .map_err(refusal)?;
-                (
-                    target.id,
-                    upload_files(
-                        self.connection,
-                        &target.page,
-                        &target.token,
-                        files,
-                        deadline,
-                    ),
-                )
-            }
-            _ => return Err(refusal(target_kind())),
+        let id = target.id;
+        let upload = if explicit_input {
+            upload_input_files
+        } else {
+            upload_files
         };
+        let result = upload(
+            self.connection,
+            &target.page,
+            &target.token,
+            files,
+            deadline,
+        );
         match result {
             Ok(result) => Ok(standalone_outcome(
                 id,
