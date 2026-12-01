@@ -310,7 +310,7 @@ impl LegacyEngine<'_> {
             .as_ref()
             .map_or_else(Coverage::default, |page| Coverage {
                 unread_frames: u32::try_from(page.unread_frames).unwrap_or(u32::MAX),
-                unchecked_blocks: u32::try_from(page.unchecked_text_blocks).unwrap_or(u32::MAX),
+                unchecked_elements: u32::try_from(page.unchecked_text_blocks).unwrap_or(u32::MAX),
             });
         Ok(ActionOutcome {
             target: target

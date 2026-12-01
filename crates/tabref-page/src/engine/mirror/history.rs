@@ -185,7 +185,7 @@ impl ModelHistory {
 
 fn merge_coverage(coverage: &mut Coverage, next: &Coverage) {
     coverage.unread_frames = coverage.unread_frames.max(next.unread_frames);
-    coverage.unchecked_blocks = coverage.unchecked_blocks.max(next.unchecked_blocks);
+    coverage.unchecked_elements = coverage.unchecked_elements.max(next.unchecked_elements);
 }
 
 fn changed_ids(records: &[Change]) -> HashSet<NodeId> {

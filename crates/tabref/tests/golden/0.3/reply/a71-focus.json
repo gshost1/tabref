@@ -41,7 +41,7 @@
         "overflow": false,
         "coverage": {
           "unread_frames": 0,
-          "unchecked_blocks": 0
+          "unchecked_elements": 0
         },
         "churn": [],
         "records": []

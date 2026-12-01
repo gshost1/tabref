@@ -239,7 +239,7 @@ impl Tab {
         self.project_rows(&mut model);
         let coverage = Coverage {
             unread_frames: count(fragments.len()),
-            unchecked_blocks: self.frames.values().fold(
+            unchecked_elements: self.frames.values().fold(
                 uncovered.saturating_add(count(cuts.len())),
                 |gaps, frame| {
                     gaps.saturating_add(count(frame.dom.opaque.len()))

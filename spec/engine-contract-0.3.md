@@ -105,7 +105,7 @@ Truncation{ frames: Vec<{ frame: String, nodes_left: u32 }> }
 Since     = Changes(ChangeSet) | Gone
 ChangeSet { from: u64, to: u64, navigated: bool, overflow: bool, coverage: Coverage,
             churn: Vec<NodeId>, records: Vec<Change> }
-Coverage  { unread_frames: u32, unchecked_blocks: u32 }
+Coverage  { unread_frames: u32, unchecked_elements: u32 }
 Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
           | Removed  { id: NodeId, item: Item }              // the item at removal [B5]
           | Moved    { id: NodeId, parent: NodeId, after: Option<NodeId> }
