@@ -6,6 +6,7 @@ use tabref_page::{Control, DomTree, OutlineInput, TextMatch, squash};
 
 use super::find_room::{room_note, scroll_room};
 use crate::output::outcome::Outcome;
+use crate::output::url_secrets::redact_url;
 use crate::session::Session;
 use crate::view::find_matches::{find_matches, visit_matches};
 use crate::view::find_view::find_lines_with_ax;
@@ -93,7 +94,7 @@ pub(crate) fn search(
                 head,
                 data: json!({
                     "snapshot_id": captured.snapshot_id,
-                    "url": url,
+                    "url": redact_url(&url),
                     "count": total,
                     "matches": listed,
                 }),
@@ -368,7 +369,7 @@ fn snapshot_result(url: &str, text: &str, count: usize, shown: Vec<String>, keep
         )
     });
     let head = if count == 0 {
-        format!("0 matches for \"{text}\" on {url}")
+        format!("0 matches for \"{text}\" on {}", redact_url(url))
     } else {
         format!("{count} matches for \"{text}\"")
     };
@@ -376,7 +377,7 @@ fn snapshot_result(url: &str, text: &str, count: usize, shown: Vec<String>, keep
         count,
         covered: shown.len().min(keep),
         head,
-        data: json!({ "url": url, "count": count, "matches": shown }),
+        data: json!({ "url": redact_url(url), "count": count, "matches": shown }),
         lines: shown,
         more,
         note: None,
