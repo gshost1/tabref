@@ -384,8 +384,8 @@ def mirror(path):
     )
     lines = ["## Mirror go/no-go", "", provenance, f"Process spawn floor: {fmt(data['spawn_floor_ms'], 3)} ms", ""]
     header = [
-        "| Page | a_changed legacy / mirror ms | Ratio | a_unchanged legacy / mirror ms | Ratio | Tokens v0.2.1 | Tokens legacy | Tokens mirror | Misses | a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra (of missed) | Verify shadow gaps |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|",
+        "| Page | a_changed legacy / mirror ms | Ratio | a_unchanged legacy / mirror ms | Ratio | Tokens v0.2.1 | Tokens legacy | Tokens mirror | Misses | a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra (of missed) | Verify shadow gaps | Verify unchecked |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|---:|",
     ]
     for diagnostic in (False, True):
         rows = [row for row in data["rows"] if row["diagnostic"] == diagnostic]
@@ -422,6 +422,7 @@ def mirror(path):
             cells.append(c2)
             cells += [str(verify[key]) if verify is not None else "—"
                       for key in ("missed_total", "extra_total", "shadow_gaps_total")]
+            cells.append(str(verify.get("unchecked_total", "—")) if verify is not None else "—")
             lines.append("| " + " | ".join(cells) + " |")
     return lines
 

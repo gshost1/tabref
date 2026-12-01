@@ -317,8 +317,9 @@ def read_mirror_verify(path, *, engine, steps=(), measure_from=None):
 
     result = {"lines": 0, "per_step": [{"label": s.label, "lines": s.after - s.before} for s in steps],
               "measure_lines": 0, "missed_total": 0, "missed": [],
-              "extra_total": 0, "shadow_gaps_total": 0}
+              "extra_total": 0, "shadow_gaps_total": 0, "unchecked_total": 0}
     types = {"tab": str, "version": int, "missed": list, "extra": list, "shadow_gaps": int}
+    optional = {"unchecked": int}
     with stream as records:
         for line, raw in enumerate(records, 1):
             try:
@@ -330,6 +331,9 @@ def read_mirror_verify(path, *, engine, steps=(), measure_from=None):
                         raise ValueError(f"missing key {key!r}")
                     if type(entry[key]) is not kind or (kind is int and entry[key] < 0):
                         raise ValueError(f"invalid value for {key!r}")
+                for key, kind in optional.items():
+                    if key in entry and (type(entry[key]) is not kind or entry[key] < 0):
+                        raise ValueError(f"invalid value for {key!r}")
                 if len(entry["extra"]) > len(entry["missed"]):
                     raise ValueError("'extra' cannot contain more entries than 'missed'")
             except ValueError as error:
@@ -338,6 +342,7 @@ def read_mirror_verify(path, *, engine, steps=(), measure_from=None):
             result["missed_total"] += len(entry["missed"])
             result["extra_total"] += len(entry["extra"])
             result["shadow_gaps_total"] += entry["shadow_gaps"]
+            result["unchecked_total"] += entry.get("unchecked", 0)
             if measure_from is not None and line > measure_from:
                 result["measure_lines"] += 1
                 label = "measure_views"
@@ -606,12 +611,16 @@ def main():
             suffix = " (two legacy runs)" if args.smoke else ""
             detail = verify_failure_detail(result["verify"])
             print(f"{page}: c1 {len(result['misses'])} misses{suffix}; c2 {result['verdict']['c2']}{detail}", flush=True)
+            if result["verify"] is not None:
+                print(f"{page}: verify shadow_gaps {result['verify']['shadow_gaps_total']}, "
+                      f"unchecked {result['verify']['unchecked_total']} (reported, not gated)", flush=True)
     summary = {
         "seed": SEED, "smoke": args.smoke, "mirror_engine": None if args.smoke else args.mirror_engine,
         "legacy_vs_legacy": not args.smoke and args.mirror_engine == "legacy",
         "binary_sha256": binary_hash, "baseline_sha256": baseline_hash, "baseline_source": baseline_source,
         "spawn_floor_ms": floor, "warmups": None if args.smoke else WARMUPS,
         "samples": None if args.smoke else SAMPLES,
+        "unchecked_total": sum(r["verify"]["unchecked_total"] for r in rows if r["verify"] is not None),
         "rows": rows, "misses": [{"page": r["page"], **m} for r in rows if not r["diagnostic"] for m in r["misses"]],
     }
     out.parent.mkdir(parents=True, exist_ok=True)
