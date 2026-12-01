@@ -77,6 +77,20 @@ impl<'a> LegacyEngine<'a> {
         self.launched_by_tabref = launched;
     }
 
+    pub(in crate::engine) fn bind_mirror_token(
+        &mut self,
+        tab: &TabId,
+        id: NodeId,
+        page: PageSession,
+        token: ElementToken,
+    ) {
+        self.sessions.insert(page.target_id.clone(), page);
+        self.tokens
+            .entry(tab.clone())
+            .or_default()
+            .insert(id, token);
+    }
+
     fn known_tokens(&self, tab: &TabId) -> Vec<String> {
         let mut known: Vec<_> = self
             .identities

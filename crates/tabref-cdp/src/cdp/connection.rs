@@ -137,6 +137,14 @@ impl CdpConnection {
         self.health.guard = guard;
     }
 
+    pub fn inherit_guard(&mut self, source: &Self) {
+        self.health.guard.clone_from(&source.health.guard);
+    }
+
+    pub fn inherit_cancel(&mut self, source: &Self) {
+        self.health.cancel.clone_from(&source.health.cancel);
+    }
+
     /// Sends `method` and waits for its reply. A flattened target session is
     /// addressed with `session_id`. A CDP error reply becomes an adapter
     /// error carrying the CDP message in `platform_detail`.

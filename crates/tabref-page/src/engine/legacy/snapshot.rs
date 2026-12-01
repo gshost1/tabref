@@ -97,7 +97,41 @@ impl LegacyEngine<'_> {
         since: Option<u64>,
         deadline: Deadline,
     ) -> Result<Look, AppError> {
+        self.model_from_capture(tab, (root, since), deadline, |_| {})
+    }
+
+    pub(in crate::engine) fn verify_model(
+        &mut self,
+        tab: &TabId,
+        opaque: &HashSet<(String, i64)>,
+        deadline: Deadline,
+    ) -> Result<PageModel, AppError> {
+        self.model_from_capture(tab, (None, None), deadline, |capture| {
+            for tree in capture
+                .input
+                .trees
+                .iter_mut()
+                .chain(capture.input.frames.values_mut().flatten())
+            {
+                for node in &mut tree.nodes {
+                    if opaque.contains(&(tree.frame_id.clone(), node.backend_id)) {
+                        node.children.clear();
+                    }
+                }
+            }
+        })
+        .map(|look| look.model)
+    }
+
+    fn model_from_capture(
+        &mut self,
+        tab: &TabId,
+        (root, since): (Option<NodeId>, Option<u64>),
+        deadline: Deadline,
+        prepare: impl FnOnce(&mut Capture),
+    ) -> Result<Look, AppError> {
         let mut capture = self.capture(tab, deadline)?;
+        prepare(&mut capture);
         let info = PageInfo::read(self.connection, tab, deadline)?;
         let loaders = self.read_loaders(&capture, deadline);
         let doc = capture

@@ -1,0 +1,220 @@
+use std::collections::{BTreeMap, HashMap};
+
+use tabref_cdp::{CdpConnection, PageSession, list_frames};
+use tabref_core::{
+    AppError, Deadline,
+    contract::{BlockKind, Coverage, Frames, PageModel, TabId, TruncatedFrame, Truncation},
+};
+
+use crate::mirror::{FrameWorld, Mirror};
+
+use super::{
+    MirrorModelStore,
+    ax::AxCache,
+    live::{Frame, Tab, count, graft, read_facts},
+    project::{Input, Projection, empty_block},
+    replay::{FrameDom, Impact},
+};
+
+impl Tab {
+    pub(super) fn seed(
+        &mut self,
+        (conn, page, mirror): (&mut CdpConnection, &PageSession, &mut Mirror),
+        world: Option<FrameWorld>,
+        ids: &mut MirrorModelStore,
+        (budget, deadline): (usize, Deadline),
+    ) -> Result<(), AppError> {
+        let Some(world) = world else { return Ok(()) };
+        let dom = FrameDom::new(mirror.dump(conn, &world.frame_id, Some(budget), deadline)?);
+        if world.frame_id == page.target_id && dom.doc != self.document {
+            for frame in self.frames.keys() {
+                ids.forget_frame(&page.target_id, frame);
+            }
+            self.frames.clear();
+            self.document.clone_from(&dom.doc);
+            self.roots = None;
+        }
+        let replacement = self
+            .frames
+            .get(&world.frame_id)
+            .is_none_or(|frame| frame.dom.doc != dom.doc);
+        ids.set_frame_document(&page.target_id, &world.frame_id, &dom.doc);
+        let ax = if replacement {
+            AxCache::load(conn, mirror, &world, &dom, deadline)?
+        } else {
+            let old = self
+                .frames
+                .get_mut(&world.frame_id)
+                .ok_or_else(|| AppError::internal("Missing mirror frame"))?;
+            let mut ax = std::mem::take(&mut old.ax);
+            let impact = Impact {
+                touched: dom.nodes.keys().copied().collect(),
+                removed: old
+                    .dom
+                    .nodes
+                    .keys()
+                    .filter(|id| !dom.nodes.contains_key(id))
+                    .copied()
+                    .collect(),
+                ..Impact::default()
+            };
+            ax.refresh((conn, mirror, &world), &dom, &impact, deadline)?;
+            ax
+        };
+        let parents = list_frames(conn, page, deadline)?;
+        let mut owner = None;
+        if world.frame_id != page.target_id {
+            let listed = parents
+                .iter()
+                .find(|entry| entry.frame_id == world.frame_id)
+                .and_then(|entry| entry.parent_id.as_deref());
+            let candidates = listed.into_iter().chain(
+                mirror
+                    .frames()
+                    .filter(|candidate| candidate.frame_id != world.frame_id)
+                    .map(|candidate| candidate.frame_id.as_str()),
+            );
+            for parent in candidates {
+                if let Ok(Some(id)) = mirror.frame_owner(conn, parent, &world.frame_id, deadline) {
+                    owner = Some((parent.to_owned(), id));
+                    break;
+                }
+            }
+        }
+        let facts = read_facts(conn, mirror, &world, dom.nodes.keys().copied(), deadline)?;
+        let projection =
+            if let Some(old) = self.frames.remove(&world.frame_id).filter(|_| !replacement) {
+                let mut projection = old.projection;
+                projection.invalidate(
+                    &Input {
+                        tab: &page.target_id,
+                        frame: &world.frame_id,
+                        dom: &dom,
+                        facts: &facts,
+                        ax: &ax,
+                    },
+                    &Impact {
+                        touched: dom.nodes.keys().copied().collect(),
+                        removed: old
+                            .dom
+                            .nodes
+                            .keys()
+                            .filter(|id| !dom.nodes.contains_key(id))
+                            .copied()
+                            .collect(),
+                        ..Impact::default()
+                    },
+                    &[],
+                    ids,
+                );
+                projection
+            } else {
+                Projection::default()
+            };
+        self.frames.insert(
+            world.frame_id.clone(),
+            Frame {
+                world,
+                dom,
+                ax,
+                projection,
+                facts,
+                owner,
+                shadow_gap: false,
+            },
+        );
+        Ok(())
+    }
+
+    pub(super) fn publish(
+        &mut self,
+        tab: &TabId,
+        ids: &mut MirrorModelStore,
+        recording: &super::recording::Recording,
+        uncovered: u32,
+    ) -> Result<(), AppError> {
+        let Some(frame) = self.frames.get(tab) else {
+            return Ok(());
+        };
+        let (url, title) = (frame.dom.url.clone(), frame.dom.title.clone());
+        let (body, dialogs) = match self.roots {
+            Some(pair) => pair,
+            None => {
+                let pair = (ids.allocate_id(tab)?, ids.allocate_id(tab)?);
+                self.roots = Some(pair);
+                pair
+            }
+        };
+        let mut model = PageModel {
+            tab: tab.clone(),
+            version: 0,
+            url,
+            title,
+            body: empty_block(body, BlockKind::Generic),
+            dialogs: empty_block(dialogs, BlockKind::Dialogs),
+            ref_order: vec![],
+            frames: Frames::default(),
+            truncated: None,
+        };
+        let mut fragments = BTreeMap::new();
+        let mut cuts = Vec::new();
+        let mut owners = Vec::new();
+        for (key, frame) in &mut self.frames {
+            let input = Input {
+                tab,
+                frame: key,
+                dom: &frame.dom,
+                facts: &frame.facts,
+                ax: &frame.ax,
+            };
+            fragments.insert(key.clone(), frame.projection.project(&input, ids)?);
+            model.ref_order.extend(frame.projection.refs(&input, ids)?);
+            if frame.dom.nodes_left != 0 {
+                cuts.push(TruncatedFrame {
+                    frame: key.clone(),
+                    nodes_left: count(frame.dom.nodes_left),
+                });
+            }
+            if let Some(owner) = &frame.owner {
+                owners.push((key.clone(), owner.clone()));
+            }
+        }
+        let mounts: HashMap<_, _> = owners
+            .into_iter()
+            .filter_map(|(child, (parent, node))| {
+                Some((self.frames.get(&parent)?.projection.block_id(node)?, child))
+            })
+            .collect();
+        if let Some(main) = fragments.remove(tab) {
+            model.body.items = main.items;
+            model.dialogs.items = main.dialogs;
+        }
+        graft(
+            &mut model.body.items,
+            &mut model.dialogs.items,
+            &mounts,
+            &mut fragments,
+            &mut model.frames.stats.shown,
+        );
+        model.frames.stats.unread = fragments.len();
+        let coverage = Coverage {
+            unread_frames: count(fragments.len()),
+            unchecked_blocks: self.frames.values().fold(
+                uncovered.saturating_add(count(cuts.len())),
+                |gaps, frame| {
+                    gaps.saturating_add(count(frame.dom.opaque.len()))
+                        .saturating_add(u32::from(frame.shadow_gap))
+                },
+            ),
+        };
+        model.truncated = (!cuts.is_empty()).then_some(Truncation { frames: cuts });
+        let first = self.history.current().is_none();
+        let step = self.history.publish(&self.document, model, coverage);
+        if (first || step.is_some())
+            && let Some(model) = self.history.current()
+        {
+            recording.model(model, step.as_ref())?;
+        }
+        Ok(())
+    }
+}

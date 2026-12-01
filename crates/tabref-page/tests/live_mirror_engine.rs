@@ -1,12 +1,52 @@
 #![allow(clippy::unwrap_used)]
 
 mod common;
+#[path = "live_mirror_engine/fixtures.rs"]
+mod fixtures;
 
 use serde_json::json;
-use tabref_page::engine::MirrorConnection;
+use tabref_core::contract::{Engine, EngineConfig, Item, Since, apply};
+use tabref_page::engine::{MirrorConnection, MirrorEngine};
 use tabref_page::mirror::MirrorEventKind;
 
 use common::{connect_to, deadline, eval, launch, live, open_tab, serve};
+
+#[test]
+fn mirror_projects_and_applies_incremental_changes() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[("/", "<p>original</p><button>Go</button>")]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    let tab = &page.target_id;
+    let mut mirror = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let first = mirror.look(tab, None, None, deadline()).unwrap().model;
+    let Item::Block(paragraph) = &first.body.items[0] else {
+        panic!("expected paragraph")
+    };
+    let scoped = mirror
+        .look(tab, Some(paragraph.id), None, deadline())
+        .unwrap();
+    assert_eq!(scoped.model.body, *paragraph);
+    assert_eq!(first.ref_order[0].name.as_deref(), Some("Go"));
+    eval(
+        &mut command,
+        &page.session_id,
+        "document.querySelector('p').firstChild.data = 'changed'; document.querySelector('button').textContent = 'Done'",
+    );
+    let after = mirror
+        .look(tab, None, Some(first.version), deadline())
+        .unwrap();
+    let Some(Since::Changes(changes)) = after.since else {
+        panic!("expected change set")
+    };
+    assert_eq!(apply(&first, &changes).unwrap(), after.model);
+    assert_eq!(after.model.ref_order[0].name.as_deref(), Some("Done"));
+    assert_eq!(after.model.ref_order[0].id, first.ref_order[0].id);
+    mirror.shutdown(deadline());
+}
 
 #[test]
 fn connection_owner_pumps_independent_tabs_and_releases_them() {

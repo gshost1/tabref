@@ -31,6 +31,10 @@ impl MirrorConnection {
         &mut self.connection
     }
 
+    pub(super) fn is_closed(&self) -> bool {
+        self.tabs.is_empty() || self.connection.is_closed()
+    }
+
     pub fn hold(&mut self, tab: &TabId, deadline: Deadline) -> Result<(), AppError> {
         if self.tabs.contains_key(tab) {
             return Ok(());
