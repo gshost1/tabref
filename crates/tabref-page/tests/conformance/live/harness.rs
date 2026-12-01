@@ -2,7 +2,10 @@ use std::sync::Once;
 
 use serde_json::Value;
 use tabref_cdp::CdpConnection;
-use tabref_core::contract::{Engine, EngineConfig, PageModel, SettleConfig, Since, TabId};
+use tabref_core::contract::{
+    ActOptions, Action, ActionOutcome, Block, Engine, EngineConfig, Item, Locator, PageModel,
+    SettleConfig, Since, TabId, Target,
+};
 use tabref_page::LegacyEngine;
 
 use crate::common::{Chrome, connect_to, deadline, launch, live, open_tab, serve};
@@ -59,15 +62,37 @@ pub(super) fn config() -> EngineConfig {
 }
 
 pub(super) fn run(pages: &[(&str, &str)], config: EngineConfig, test: impl FnOnce(&mut Page<'_>)) {
+    run_at(
+        config,
+        || format!("http://127.0.0.1:{}/", serve(pages)),
+        false,
+        test,
+    );
+}
+
+pub(super) fn run_at(
+    config: EngineConfig,
+    url: impl FnOnce() -> String,
+    downloads: bool,
+    test: impl FnOnce(&mut Page<'_>),
+) {
     if !live() {
         return;
     }
     let mut session = None;
     let setup = || {
-        let port = serve(pages);
+        let url = url();
         let chrome = launch();
         let mut connection = connect_to(&chrome);
-        let tab = open_tab(&mut connection, &format!("http://127.0.0.1:{port}/")).target_id;
+        if downloads {
+            tabref_page::enable_downloads(
+                &mut connection,
+                Some(&chrome.browser.profile_dir),
+                deadline(),
+            )
+            .unwrap();
+        }
+        let tab = open_tab(&mut connection, &url).target_id;
         Session {
             connection,
             tab,
@@ -80,6 +105,16 @@ pub(super) fn run(pages: &[(&str, &str)], config: EngineConfig, test: impl FnOnc
 }
 
 impl Page<'_> {
+    pub fn act(&mut self, target: Target, action: Action) -> ActionOutcome {
+        self.engine
+            .act(&self.tab, target, action, ActOptions::default(), deadline())
+            .unwrap()
+    }
+
+    pub fn click(&mut self, name: &str) -> ActionOutcome {
+        self.act(named(name), Action::Click { count: 1 })
+    }
+
     pub fn look(&mut self) -> PageModel {
         self.engine
             .look(&self.tab, None, None, deadline())
@@ -94,4 +129,22 @@ impl Page<'_> {
     pub fn since(&mut self, version: u64) -> Since {
         self.engine.changes_since(&self.tab, version).unwrap()
     }
+}
+
+pub(super) fn named(name: &str) -> Target {
+    Target::Locate(Locator {
+        name: Some(name.into()),
+        ..Locator::default()
+    })
+}
+
+pub(super) fn items(block: &Block) -> Vec<&Item> {
+    let mut result = Vec::new();
+    for item in &block.items {
+        result.push(item);
+        if let Item::Block(block) = item {
+            result.extend(items(block));
+        }
+    }
+    result
 }

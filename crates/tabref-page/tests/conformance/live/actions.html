@@ -1,0 +1,37 @@
+<!doctype html>
+<title>Actions conformance</title>
+<style>
+  body { min-height: 2400px; }
+  section { width: 240px; height: 110px; overflow: auto; position: relative; border: 1px solid; }
+  section > div { width: 700px; height: 600px; position: relative; }
+  section p { position: absolute; margin: 0; white-space: nowrap; }
+</style>
+<button id="operate">Operate</button>
+<button disabled>Disabled</button>
+<button>Duplicate</button><button>Duplicate</button>
+<input id="field" aria-label="Field">
+<input aria-label="Readonly" readonly value="Fixed">
+<label><input type="checkbox" id="check">Check</label>
+<select id="choice" aria-label="Choice">
+  <option value="one">One</option><option value="two">Two</option>
+  <option value="dup1">Ambiguous</option><option value="dup2">Ambiguous</option>
+</select>
+<input id="upload" type="file" aria-label="Upload">
+<input id="another-upload" type="file" aria-label="Another upload">
+<a id="navigation" href="/next">Navigate</a>
+<button id="history-button">Push state</button>
+<section id="scrollbox" aria-label="Exact panel"><div>
+  <p style="top: 12px; left: 4px">Origin marker</p>
+  <p style="top: 12px; left: 530px">Horizontal marker</p>
+  <p style="top: 490px; left: 4px">Vertical marker</p>
+</div></section>
+<section aria-label="Duplicate panel"><div>First panel</div></section>
+<section aria-label="Duplicate panel"><div>Second panel</div></section>
+<script>
+  window.inputEvents = [];
+  for (const type of ['click','input','change','keydown','focusin','mousemove','scroll','wheel']) {
+    addEventListener(type, event => inputEvents.push([event.type, event.isTrusted]), true);
+  }
+  document.querySelector('#history-button').onclick = () => history.pushState({}, '', '/pushed');
+  document.querySelector('#operate').onclick = () => console.log('action-conformance-line');
+</script>
