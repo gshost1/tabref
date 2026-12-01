@@ -38,6 +38,8 @@ impl Session {
                 tab_hint: None,
                 claim: None,
                 stdin: None,
+                saved_order: None,
+                remembered_tab: None,
             },
             warning: None,
             choice: None,
