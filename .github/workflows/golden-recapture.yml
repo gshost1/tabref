@@ -1,0 +1,61 @@
+name: Golden recapture
+
+on:
+  pull_request:
+    branches: [feat/mirror-0.3, main]
+    paths:
+      - 'bench/golden/**'
+      - 'crates/tabref/tests/golden/**'
+      - 'scripts/golden-*.sh'
+      - '.github/workflows/golden-recapture.yml'
+  push:
+    branches: [feat/mirror-0.3]
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recapture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TABREF_CHROME_ARGS: "--no-sandbox"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - name: Warm up Chrome
+        run: |
+          chrome=${TABREF_CHROME:-}
+          if [[ -z "$chrome" ]]; then
+            for candidate in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge; do
+              if chrome=$(type -P "$candidate"); then
+                break
+              fi
+            done
+          fi
+          if [[ -z "$chrome" ]]; then
+            echo "No Chrome or Chromium binary found" >&2
+            exit 1
+          fi
+          printf 'Browser: %s\n' "$chrome"
+          "$chrome" --version
+          if command -v fc-cache >/dev/null; then
+            fc-cache
+          fi
+          timeout 60 "$chrome" --no-sandbox --headless=new --disable-gpu --dump-dom about:blank
+
+      - name: Recapture v0.2.1
+        run: bash scripts/golden-capture.sh
+
+      - name: Compare committed transcripts
+        run: |
+          git diff --exit-code crates/tabref/tests/golden/0.2.1/
+          test -z "$(git ls-files --others --exclude-standard crates/tabref/tests/golden/0.2.1/)"

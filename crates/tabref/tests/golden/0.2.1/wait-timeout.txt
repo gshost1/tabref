@@ -1,0 +1,23 @@
+$ tabref open --launch http://127.0.0.1:PORT/unchanged.html --profile TMP/profile
+stdout:
+page "Unchanged" http://127.0.0.1:PORT/unchanged.html · refs eN = eN
+# Unchanged
+Ready
+[e1 button Noop]
+-- 3 lines, 35 chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref --timeout 200 wait --text Missing
+stdout:
+stderr:
+error TIMEOUT (wait_timeout): waited Nms for text "Missing" to appear
+hint: The page may be busy; retry with a longer --timeout
+exit: 1
+
+$ tabref --json --timeout 200 wait --text Missing
+stdout:
+{"version":"1.0","ok":false,"command":"wait","error":{"code":"TIMEOUT","message":"waited Nms for text \"Missing\" to appear","suggestion":"The page may be busy; retry with a longer --timeout","recovery":{"strategy":"inspect_state_then_retry_original","retryable":true,"requires_fresh_snapshot":true,"retry_after_ms":250},"details":{"kind":"wait_timeout"},"disposition":{"delivery":"not_delivered","retry":"safe"}}}
+stderr:
+exit: 1
