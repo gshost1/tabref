@@ -53,6 +53,15 @@ impl Proof {
             {
                 text = format!("{prefix}ok after <elapsed> ms waiting for {suffix}");
             }
+            if let Some((prefix, rest)) = text.split_once("error TIMEOUT (wait_timeout): waited ")
+                && let Some((elapsed, suffix)) = rest.split_once(" ms for ")
+                && !elapsed.is_empty()
+                && elapsed.bytes().all(|b| b.is_ascii_digit())
+            {
+                text = format!(
+                    "{prefix}error TIMEOUT (wait_timeout): waited <elapsed> ms for {suffix}"
+                );
+            }
             text
         };
         json!({

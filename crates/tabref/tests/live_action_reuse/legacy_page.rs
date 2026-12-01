@@ -1,9 +1,8 @@
 //! Re-record direct 0.2 traces: bash scripts/record-legacy-action-fixtures.sh /path/to/direct/tabref
 
 use std::ffi::OsStr;
-use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::Output;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,39 +13,15 @@ use super::common::{harness, live, scratch, serve};
 use super::proxy::Proxy;
 use super::record::Proof;
 
+#[path = "legacy_cli.rs"]
+mod legacy_cli;
+#[path = "legacy_wait.rs"]
+mod legacy_wait;
+use legacy_cli::{call, checked};
+
 const CHURN: &str = "for(let i=0;i<360;i++){const f=document.createElement('iframe');document.body.append(f);f.remove();if(i%20===19) await new Promise(r=>setTimeout(r,0));} 'ok'";
 const HIDE_THEN_REMOVE: &str = r#"const f = document.querySelector('input[type=file]'); window.oldUpload = f; f.hidden = true; f.getAttribute = function(name) { if (name === 'aria-hidden') queueMicrotask(() => f.remove()); return Element.prototype.getAttribute.call(this, name); }; true"#;
 const RESTORE_UPLOAD: &str = r#"const f = window.oldUpload; delete f.getAttribute; f.hidden = false; f.value = ''; document.querySelectorAll('label')[1].append(f); true"#;
-
-fn call(binary: &OsStr, home: &Path, proxy: &Proxy, args: &[&str], input: &str) -> Output {
-    let mut child = Command::new(binary)
-        .args(["--cdp", &proxy.endpoint, "--timeout", "30000"])
-        .args(args)
-        .env("TABREF_HOME", home)
-        .env_remove("TABREF_REFS")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    child.wait_with_output().unwrap()
-}
-
-fn checked(result: Output, args: &[&str]) -> Output {
-    assert!(
-        result.status.success(),
-        "{args:?}: {}{}",
-        String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr)
-    );
-    result
-}
 
 fn count(proxy: &Proxy, wanted: usize) {
     let deadline = Instant::now() + Duration::from_secs(2);
