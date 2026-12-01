@@ -165,3 +165,72 @@ fn enable_before_any_context_tracks_without_emitting_empty_frame_coverage() {
     assert!(mirror.pump(&mut conn, deadline).unwrap().is_empty());
     assert!(mirror.shadow_retrack.is_empty());
 }
+
+#[test]
+fn failed_dumps_signal_each_frame_even_when_retrack_coverage_is_throttled() {
+    let mut mirror = Mirror::new();
+    mirror.report_unreadable_shadow_reply("S");
+    assert!(mirror.shadow_unreadable.is_empty());
+    let worlds = ["main", "child"].map(|frame| FrameWorld {
+        session_id: "S".to_owned(),
+        frame_id: frame.to_owned(),
+        context_id: 1,
+    });
+    for world in &worlds {
+        mirror.frames.insert(world.frame_id.clone(), world.clone());
+    }
+    mirror.report_unreadable_shadow_reply("S");
+    assert!(mirror.shadow_unreadable.contains("S"));
+    assert_eq!(mirror.pending.len(), 2);
+    mirror.pending.clear();
+    let transport = (0..4).fold(ScriptedTransport::new(), |transport, _| {
+        transport
+            .expect("Runtime.evaluate", json!({"result":{"objectId":"object"}}))
+            .expect("DOM.requestNode", json!({"nodeId":1}))
+            .expect("DOM.requestChildNodes", json!({}))
+            .expect_error("DOM.describeNode", -32000, "unreadable")
+            .expect("Runtime.releaseObject", json!({}))
+    });
+    let mut conn = CdpConnection::new(transport.boxed());
+    let sent = Deadline::after(1_000).unwrap();
+    for world in worlds.iter().cycle().take(4) {
+        let mut dump = serde_json::from_value(json!({
+            "doc":world.frame_id, "seq":3, "url":"about:blank", "roots":[], "nodes":[], "nodes_left":0
+        })).unwrap();
+        mirror.remember_dump(world, &mut dump, &mut conn, sent);
+        let events = std::mem::take(&mut mirror.pending);
+        assert!(
+            matches!(events.as_slice(), [event] if event.frame_id == world.frame_id &&
+            matches!(&event.kind, MirrorEventKind::ShadowCoverage(r)
+                if r.doc == dump.doc && r.seq == dump.seq && r.reason == "shadow_dump_unreadable"))
+        );
+    }
+}
+
+#[test]
+fn frame_context_replacement_and_remove_reset_document_state() {
+    let mut mirror = Mirror::new();
+    let context = |id| tabref_cdp::CdpEvent {
+        method: "Runtime.executionContextCreated".to_owned(),
+        params: json!({"context":{"id":id,"auxData":{"frameId":"child"}}}),
+        session_id: Some("S".to_owned()),
+    };
+    mirror.update_worlds(&context(1));
+    for next in [Some(2), None] {
+        mirror.sequences.entry("child".to_owned()).or_default();
+        mirror.report_unreadable_shadow_reply("S");
+        assert!(mirror.shadow_unreadable.contains("S"));
+        if let Some(id) = next {
+            mirror.update_worlds(&context(id));
+        } else {
+            mirror.update_worlds(&tabref_cdp::CdpEvent {
+                method: "Page.frameDetached".to_owned(),
+                params: json!({"frameId":"child","reason":"remove"}),
+                session_id: Some("S".to_owned()),
+            });
+            mirror.update_worlds(&context(3));
+        }
+        assert!(!mirror.shadow_unreadable.contains("S"));
+        assert!(!mirror.sequences.contains_key("child"));
+    }
+}

@@ -180,8 +180,13 @@ impl Mirror {
         self.shadow_retrack.insert(session.to_owned());
     }
 
-    pub(super) fn note_unreadable_shadow_reply(&mut self, session: &str) -> bool {
-        self.shadow_unreadable.insert(session.to_owned())
+    pub(super) fn report_unreadable_shadow_reply(&mut self, session: &str) {
+        if !self.shadow_unreadable.contains(session)
+            && self.frames().any(|world| world.session_id == session)
+        {
+            self.report_shadow_coverage(session, "shadow_document_unreadable");
+            self.shadow_unreadable.insert(session.to_owned());
+        }
     }
 
     pub(super) fn clear_shadow_tracking(&mut self, session: &str) {
@@ -279,10 +284,15 @@ impl Mirror {
     fn frame_gone(&mut self, frame: &str) {
         if let Some(world) = self.seen_worlds.remove(frame) {
             self.drop_context(&world.session_id, world.context_id);
-            self.sequences.remove(frame);
-            self.baselines.remove(frame);
+            self.reset_frame_document(&world.session_id, frame);
             self.pending.push(world.event(MirrorEventKind::FrameGone));
         }
+    }
+
+    fn reset_frame_document(&mut self, session: &str, frame: &str) {
+        self.sequences.remove(frame);
+        self.baselines.remove(frame);
+        self.shadow_unreadable.remove(session);
     }
 }
 

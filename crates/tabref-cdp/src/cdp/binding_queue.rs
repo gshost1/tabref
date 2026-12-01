@@ -94,6 +94,8 @@ impl BindingQueue {
 }
 
 impl CdpConnection {
+    pub const BINDING_DOM_DEPTH: u64 = 64;
+
     pub(super) fn note_dom_reset(&mut self, method: &str, session: Option<&str>) {
         if matches!(
             method,
@@ -130,7 +132,7 @@ impl CdpConnection {
         let document = self.send_request(
             (
                 "DOM.getDocument",
-                serde_json::json!({"depth":-1,"pierce":true}),
+                serde_json::json!({"depth":Self::BINDING_DOM_DEPTH,"pierce":true}),
             ),
             Some(session),
             deadline,

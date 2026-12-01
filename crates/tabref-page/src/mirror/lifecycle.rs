@@ -57,6 +57,13 @@ impl Mirror {
                         .and_then(serde_json::Value::as_str),
                     context["id"].as_u64(),
                 ) {
+                    if let Some(old) = self.seen_worlds.get(frame_id)
+                        && (old.context_id != context_id || old.session_id != session)
+                    {
+                        let old = old.clone();
+                        self.drop_context(&old.session_id, old.context_id);
+                        self.reset_frame_document(&old.session_id, frame_id);
+                    }
                     self.contexts
                         .insert((session.to_owned(), context_id), frame_id.to_owned());
                     let world = FrameWorld {

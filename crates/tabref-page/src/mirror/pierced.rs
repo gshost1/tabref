@@ -7,6 +7,7 @@ pub(super) struct Pierced {
     pub(super) open: Vec<i64>,
     pub(super) closed: Vec<i64>,
     pub(super) incomplete: bool,
+    pub(super) truncated: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -30,6 +31,9 @@ struct Node {
     kind: Option<String>,
     node_type: Option<u8>,
     visible: bool,
+    child_count: usize,
+    children_seen: usize,
+    foreign: bool,
 }
 
 #[derive(Default)]
@@ -70,6 +74,9 @@ impl Scan {
                     scan.field(&mut text, object, &key, document)?;
                 }
                 Scope::List { host, shadow } => {
+                    if !shadow {
+                        scan.nodes[host].children_seen += 1;
+                    }
                     scan.enter_node(&mut text, Some(host), shadow)?;
                 }
             }
@@ -96,6 +103,7 @@ impl Scan {
         self.nodes.push(Node {
             parent,
             shadow,
+            foreign: parent.is_some_and(|parent| self.nodes[parent].foreign),
             ..Node::default()
         });
         self.enter_object(text, Object::Node(index))
@@ -121,11 +129,14 @@ impl Scan {
                     true,
                 ));
             }
-            (Object::Node(host), "contentDocument") if document => {
+            (Object::Node(host), "contentDocument") => {
+                let index = self.nodes.len();
                 self.enter_node(text, Some(host), false)?;
+                self.nodes[index].foreign |= !document;
             }
             (Object::Node(index), "backendNodeId") => self.nodes[index].backend = Some(read(text)?),
             (Object::Node(index), "nodeType") => self.nodes[index].node_type = Some(read(text)?),
+            (Object::Node(index), "childNodeCount") => self.nodes[index].child_count = read(text)?,
             (Object::Node(index), "shadowRootType") => self.nodes[index].kind = Some(read(text)?),
             _ => {
                 read::<IgnoredAny>(text)?;
@@ -140,8 +151,18 @@ impl Scan {
             let node = &self.nodes[index];
             let parent = node.parent.map(|parent| &self.nodes[parent]);
             let visible = parent.is_none_or(|parent| parent.visible);
+            if visible
+                && (!node.shadow || node.kind.as_deref() == Some("open"))
+                && node.child_count > node.children_seen
+            {
+                hosts.truncated = true;
+            }
             if !visible || !node.shadow {
                 self.nodes[index].visible = visible;
+                continue;
+            }
+            if node.foreign {
+                self.nodes[index].visible = node.kind.as_deref() == Some("open");
                 continue;
             }
             let backend = parent.and_then(|host| host.backend);
@@ -201,5 +222,18 @@ mod tests {
         ] {
             assert!(pierced_reply(Value::String(text.into()), true).is_err());
         }
+    }
+
+    #[test]
+    fn reports_unreturned_children_in_open_trees_but_not_closed_roots() {
+        let reply = |kind| {
+            Value::String(format!(
+                r#"{{"result":{{"node":{{"backendNodeId":9,
+                "childNodeCount":1,"children":[{{"nodeType":3}}],
+                "shadowRoots":[{{"shadowRootType":"{kind}","childNodeCount":1}}]}}}}}}"#
+            ))
+        };
+        assert!(pierced_reply(reply("open"), false).unwrap().truncated);
+        assert!(!pierced_reply(reply("closed"), false).unwrap().truncated);
     }
 }

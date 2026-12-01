@@ -26,11 +26,12 @@ impl Mirror {
             .recover_binding_document(session, deadline)
             .and_then(|reply| pierced_reply(reply, true))
         else {
-            if self.note_unreadable_shadow_reply(session) {
-                self.report_shadow_coverage(session, "shadow_document_unreadable");
-            }
+            self.report_unreadable_shadow_reply(session);
             return;
         };
+        if shadows.truncated {
+            self.report_shadow_coverage(session, "shadow_subtree_coverage");
+        }
         let walk = deadline.capped(SHADOW_WALK_BUDGET);
         let mut complete = !shadows.incomplete;
         if !shadows.open.is_empty() {
@@ -172,16 +173,19 @@ impl Mirror {
         deadline: Deadline,
     ) {
         self.record_baseline(&world.frame_id, dump);
-        match opaque_hosts(conn, world, 0, deadline) {
-            Ok(ids) => dump.opaque = ids,
-            Err(_) if self.note_unreadable_shadow_reply(&world.session_id) => {
-                self.enqueue(world.event(MirrorEventKind::ShadowCoverage(Resync {
-                    doc: dump.doc.clone(),
-                    seq: dump.seq,
-                    reason: "shadow_dump_unreadable".to_owned(),
-                })));
+        let reason = match opaque_hosts(conn, world, 0, deadline) {
+            Ok((ids, truncated)) => {
+                dump.opaque = ids;
+                truncated.then_some("shadow_subtree_coverage")
             }
-            Err(_) => {}
+            Err(_) => Some("shadow_dump_unreadable"),
+        };
+        if let Some(reason) = reason {
+            self.enqueue(world.event(MirrorEventKind::ShadowCoverage(Resync {
+                doc: dump.doc.clone(),
+                seq: dump.seq,
+                reason: reason.to_owned(),
+            })));
         }
         dump.opaque
             .retain(|id| self.baseline_contains(&world.frame_id, *id));
@@ -227,7 +231,10 @@ impl Mirror {
                                 }
                                 probes -= 1;
                                 match opaque_hosts(conn, world, subtree.root, deadline) {
-                                    Ok(hosts) => ids.extend(hosts),
+                                    Ok((hosts, truncated)) => {
+                                        ids.extend(hosts);
+                                        incomplete |= truncated;
+                                    }
                                     Err(_) => incomplete = true,
                                 }
                             }
@@ -263,16 +270,16 @@ fn opaque_hosts(
     world: &FrameWorld,
     id: NodeId,
     deadline: Deadline,
-) -> Result<Vec<NodeId>, AppError> {
+) -> Result<(Vec<NodeId>, bool), AppError> {
     let Some(object_id) = world.object(conn, id, deadline)? else {
-        return Ok(Vec::new());
+        return Err(AppError::internal("Shadow scan has no node object"));
     };
     let tracking = track_subtree(conn, world, &object_id, deadline);
     let reply = conn
         .send_raw(
             "DOM.describeNode",
             json!({
-                "objectId": object_id, "depth": -1, "pierce": true
+                "objectId": object_id, "depth": CdpConnection::BINDING_DOM_DEPTH, "pierce": true
             }),
             Some(&world.session_id),
             deadline,
@@ -302,7 +309,7 @@ fn opaque_hosts(
     }
     ids.sort_unstable();
     ids.dedup();
-    Ok(ids)
+    Ok((ids, shadows.truncated))
 }
 
 fn track_subtree(
@@ -324,7 +331,7 @@ fn track_subtree(
     world.call(
         conn,
         "DOM.requestChildNodes",
-        json!({"nodeId":id,"depth":-1,"pierce":true}),
+        json!({"nodeId":id,"depth":CdpConnection::BINDING_DOM_DEPTH,"pierce":true}),
         deadline,
     )?;
     Ok(())

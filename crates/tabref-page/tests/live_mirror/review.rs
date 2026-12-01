@@ -3,6 +3,9 @@ use std::time::Duration;
 
 use super::*;
 
+#[path = "review_round5.rs"]
+mod review_round5;
+
 fn open_fixture(html: &str) -> (impl Drop, CdpConnection, PageSession) {
     let port = serve(&[("/", html)]);
     let chrome = launch();
@@ -25,33 +28,30 @@ fn deep_documents_track_plain_shadows_without_idle_coverage_retries() {
             &mut conn,
             &page.session_id,
             &format!(
-                "let host = document.querySelector('main'); for (let i = 0; i < {depth}; ++i) host = host.appendChild(document.createElement('div')); host.id = 'deep';"
+                "let host = document.querySelector('main'); for (let i = 0; i < {depth}; ++i) {{ host = host.appendChild(document.createElement('div')); if (i === 49) host.id = 'tracked'; }}"
             ),
         );
         let mut mirror = observer(&mut conn, &page);
         let dump = mirror
             .dump(&mut conn, &page.target_id, None, deadline())
             .unwrap();
-        let deep = element(&dump, "deep");
-        let mut unreadable = 0;
+        let deep = element(&dump, "tracked");
+        let events = mirror.pump(&mut conn, deadline()).unwrap();
+        assert!(events.iter().any(|event| matches!(&event.kind,
+            MirrorEventKind::ShadowCoverage(r) if r.reason == "shadow_subtree_coverage")));
         for _ in 0..8 {
             let events = mirror.pump(&mut conn, deadline()).unwrap();
-            unreadable += events
-                .iter()
-                .filter(|event| {
-                    matches!(&event.kind, MirrorEventKind::ShadowCoverage(r)
-                if r.reason == "shadow_document_unreadable" || r.reason == "shadow_dump_unreadable")
-                })
-                .count();
+            assert!(
+                !events
+                    .iter()
+                    .any(|event| matches!(event.kind, MirrorEventKind::ShadowCoverage(_))),
+                "depth {depth}: {events:?}"
+            );
         }
-        assert!(
-            unreadable <= usize::from(depth == 300),
-            "depth {depth}: {unreadable} unreadable coverage events"
-        );
         eval(
             &mut conn,
             &page.session_id,
-            "document.querySelector('#deep').attachShadow({mode:'open'}).textContent='deep shadow';",
+            "document.querySelector('#tracked').attachShadow({mode:'open'}).textContent='deep shadow';",
         );
         pump_until(&mut mirror, &mut conn, |events| {
             events.iter().any(|event| {
