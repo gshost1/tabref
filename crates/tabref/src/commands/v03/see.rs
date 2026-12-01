@@ -12,7 +12,7 @@ use crate::output::outcome::Outcome;
 use crate::session::Session;
 use crate::view::row_window::RowWindow as LegacyWindow;
 use crate::view::v03::reply::{
-    Delta, ErrorInput, ErrorText, error_json, finish_view, render_error,
+    Delta, ErrorInput, ErrorText, error_json, finish_view, render_error, stale_message,
 };
 use crate::view::v03::{
     RefBook, RefError, RowWindow, ViewOptions, find_json, heading_root, named_section, render_main,
@@ -117,7 +117,7 @@ pub(super) fn view(
     };
     let render = if main { render_main } else { render_view };
     let rendered = render(model, root, options, &mut refs);
-    refs.remember_printed(model, &rendered.printed, options.full);
+    refs.remember_printed(model, &rendered.printed);
     let update = finish_view(model, options, &cursor.notes, rendered);
     if let Some(error) = refs.take_error() {
         return Err(error);
@@ -292,14 +292,11 @@ pub(super) fn stale_display(
     reference: &str,
     refs: &RefBook,
 ) -> crate::view::v03::reply::ErrorDisplay {
-    let mut message = format!("{reference} is gone");
-    if let Some(token) = refs.printed_token(reference) {
-        message.push_str(&format!(" (was {token})"));
-    }
+    let old = refs.retired_token(reference);
     let mut display = ErrorInput::Code(
         code,
         ErrorText {
-            message,
+            message: stale_message(reference, old.as_deref()),
             hint: None,
         },
     )
@@ -341,7 +338,7 @@ mod tests {
     use tabref_core::contract::{Item, PageModel};
 
     #[test]
-    fn stale_ref_uses_the_last_printed_token_from_the_ref_book() {
+    fn stale_ref_uses_only_the_last_printed_control_identity() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../../../tests/golden/0.3/reply/a11-stale-fresh.json"
         ))
@@ -351,26 +348,32 @@ mod tests {
             std::env::temp_dir().join(format!("tabref-stale-display-{}", std::process::id()));
         let store = RefStore::new(&path);
         let mut refs = RefBook::open(store.clone(), &model.tab);
-        let first = render_view(&model, None, &ViewOptions::default(), &mut refs);
-        refs.remember_printed(&model, &first.printed, false);
         let Item::Control(control) = &mut model.body.items[0] else {
             unreachable!()
         };
-        let reference = format!("e{}", refs.number(&model.tab, control.id).unwrap());
+        control.states = vec!["focused".to_owned(), "checked".to_owned()];
+        control.value = Some("a value".to_owned());
+        let id = control.id;
+        let first = render_view(&model, None, &ViewOptions::default(), &mut refs);
+        refs.remember_printed(&model, &first.printed);
+        let reference = format!("e{}", refs.number(&model.tab, id).unwrap());
         assert_eq!(
             stale_display("stale_ref", &reference, &refs).text.message,
             format!("{reference} is gone (was [{reference} button Save])")
         );
-        control.name = "Save again".to_owned();
+        let Item::Control(control) = &mut model.body.items[0] else {
+            unreachable!()
+        };
+        control.name = "Save again (checked)".to_owned();
         let latest = render_view(&model, None, &ViewOptions::default(), &mut refs);
-        refs.remember_printed(&model, &latest.printed, false);
+        refs.remember_printed(&model, &latest.printed);
         let reloaded = RefBook::open(store, &model.tab);
         for code in ["stale_ref", "cdp_node_gone"] {
             let display = stale_display(code, &reference, &reloaded);
             assert_eq!(display.code, code);
             assert_eq!(
                 display.text.message,
-                format!("{reference} is gone (was [{reference} button Save again])")
+                format!("{reference} is gone (was [{reference} button Save again (checked)])")
             );
             assert!(display.show_update);
         }

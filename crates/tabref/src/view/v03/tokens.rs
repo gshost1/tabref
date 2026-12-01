@@ -20,17 +20,12 @@ pub(super) fn has_token(control: &Control) -> bool {
     !control.role.is_empty() || !control.name.is_empty() || control.href.is_some()
 }
 
-pub(super) fn control_token(
-    control: &Control,
-    number: Option<u32>,
-    page_url: &str,
-    full: bool,
-) -> Escaped {
+fn control_identity(control: &Control, number: Option<u32>, show_role: bool) -> Escaped {
     let mut output = Escaped::from("[".to_owned());
     if let Some(number) = number {
         output.push_str(&format!("e{number}"));
     }
-    if control.role != "link" || control.href.is_none() {
+    if show_role {
         let role = match control.role.as_str() {
             "textfield" | "searchbox" => "textbox",
             "combobox" | "listbox" => "select",
@@ -49,6 +44,26 @@ pub(super) fn control_token(
         field_space(&mut output);
         output.push_page_text(&cut_chars(&squash(&control.name), 80), false);
     }
+    output
+}
+
+pub(super) fn retired_token(control: &Control, number: Option<u32>) -> String {
+    let mut output = control_identity(control, number, true);
+    output.push_str("]");
+    output.text
+}
+
+pub(super) fn control_token(
+    control: &Control,
+    number: Option<u32>,
+    page_url: &str,
+    full: bool,
+) -> Escaped {
+    let mut output = control_identity(
+        control,
+        number,
+        control.role != "link" || control.href.is_none(),
+    );
     if let Some(href) = &control.href {
         field_space(&mut output);
         output.push_str("-> ");
