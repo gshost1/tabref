@@ -118,7 +118,7 @@ pub(crate) fn run_step(
 fn act_options(verb: &str, last: bool) -> ActOptions {
     ActOptions {
         follow_late_navigation: !last && matches!(verb, "click" | "double-click" | "press"),
-        ..ActOptions::default()
+        report_navigation_event: false,
     }
 }
 

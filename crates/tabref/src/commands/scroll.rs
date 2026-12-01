@@ -131,6 +131,7 @@ fn bound_scroll(
                 Action::Scroll(scroll(id)),
                 ActOptions {
                     follow_late_navigation: false,
+                    report_navigation_event: false,
                 },
                 deadline,
             )
