@@ -1,4 +1,5 @@
 use serde::{Deserialize, Deserializer};
+pub use tabref_core::contract::legacy::FileInputVia;
 
 const NAME_LIMIT: usize = 40;
 
@@ -49,35 +50,6 @@ pub(crate) fn safe_name(name: &str) -> String {
         return kept;
     }
     format!("{}...", &kept[..NAME_LIMIT])
-}
-
-/// Why the chosen input took the files.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FileInputVia {
-    Itself,
-    Label,
-    Nearest,
-    OnlyOnPage,
-}
-
-impl FileInputVia {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Itself => "target",
-            Self::Label => "label",
-            Self::Nearest => "nearest",
-            Self::OnlyOnPage => "only",
-        }
-    }
-
-    pub fn describe(self) -> &'static str {
-        match self {
-            Self::Itself => "the target itself",
-            Self::Label => "the input its label controls",
-            Self::Nearest => "the nearest file input",
-            Self::OnlyOnPage => "the only file input on the page",
-        }
-    }
 }
 
 /// The outcome of the search: one input and why, none, several equally
