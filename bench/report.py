@@ -413,7 +413,12 @@ def mirror(path):
             c2 = row["verdict"]["c2"]
             verify = row.get("verify")
             if verify and verify.get("reason") == "incomplete":
-                c2 += f" (incomplete: expected {verify['expected_lines']}, got {verify['lines']})"
+                if "missing_step" in verify:
+                    c2 += f" (incomplete: no verifier line for {verify['missing_step']})"
+                else:
+                    c2 += f" (incomplete: expected {verify['expected_lines']}, got {verify['lines']})"
+            elif verify and verify.get("reason"):
+                c2 += f" ({verify['reason']})"
             cells.append(c2)
             cells += [str(verify[key]) if verify is not None else "—"
                       for key in ("missed_total", "extra_total", "shadow_gaps_total")]

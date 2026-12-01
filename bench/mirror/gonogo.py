@@ -290,20 +290,37 @@ def view_misses(legacy, mirror):
     return misses
 
 
-def read_mirror_verify(path, expected):
+@dataclass
+class VerifyStep:
+    label: str
+    before: int
+    after: int
+    required: bool
+
+
+def verify_line_count(path):
+    try:
+        with path.open("rb") as stream:
+            return sum(1 for _ in stream)
+    except FileNotFoundError:
+        return 0
+
+
+def read_mirror_verify(path, *, engine, steps=(), measure_from=None):
     try:
         stream = path.open("rb")
     except FileNotFoundError:
-        return None
+        stream = contextlib.nullcontext(())
 
     def invalid_constant(value):
         raise ValueError(f"invalid JSON constant: {value}")
 
-    result = {"lines": 0, "expected_lines": expected, "missed_total": 0, "missed": [],
+    result = {"lines": 0, "per_step": [{"label": s.label, "lines": s.after - s.before} for s in steps],
+              "measure_lines": 0, "missed_total": 0, "missed": [],
               "extra_total": 0, "shadow_gaps_total": 0}
     types = {"tab": str, "version": int, "missed": list, "extra": list, "shadow_gaps": int}
-    with stream:
-        for step, raw in enumerate(stream, 1):
+    with stream as records:
+        for line, raw in enumerate(records, 1):
             try:
                 entry = json.loads(raw.decode("utf-8"), parse_constant=invalid_constant)
                 if not isinstance(entry, dict):
@@ -314,20 +331,37 @@ def read_mirror_verify(path, expected):
                     if type(entry[key]) is not kind or (kind is int and entry[key] < 0):
                         raise ValueError(f"invalid value for {key!r}")
             except ValueError as error:
-                raise ValueError(f"{path}:{step}: invalid mirror verifier record: {error}") from error
+                raise ValueError(f"{path}:{line}: invalid mirror verifier record: {error}") from error
             result["lines"] += 1
             result["missed_total"] += len(entry["missed"])
             result["extra_total"] += len(entry["extra"])
             result["shadow_gaps_total"] += entry["shadow_gaps"]
+            if measure_from is not None and line > measure_from:
+                result["measure_lines"] += 1
+                label = "measure_views"
+            else:
+                label = next((s.label for s in steps if s.before < line <= s.after), "outside measured commands")
             result["missed"].extend(
-                {"step": step, "tab": entry["tab"], "version": entry["version"], "change": change}
+                {"step": label, "line": line, "tab": entry["tab"], "version": entry["version"], "change": change}
                 for change in entry["missed"][:20 - len(result["missed"])]
             )
     if not result["lines"]:
-        return None
-    if result["lines"] < expected:
-        result["reason"] = "incomplete"
+        if engine != "mirror":
+            return None
+        result["reason"] = "verifier missing"
+    else:
+        for step in steps:
+            if step.required and step.before == step.after:
+                result.update(reason="incomplete", missing_step=step.label)
+                break
     return result
+
+
+def verify_failure_detail(verify):
+    reason = verify and verify.get("reason")
+    if reason == "incomplete":
+        return f" (incomplete: no verifier line for {verify['missing_step']})"
+    return f" ({reason})" if reason else ""
 
 
 def save_records(record, destination):
@@ -342,6 +376,8 @@ class Arm:
     engine: str = "unreported"
     pid: int | None = None
     settle_tokens: float = 0
+    verify_steps: tuple = ()
+    script_lines: int = 0
 
 
 def daemon_status(binary, env, requested, arm, *, baseline=False):
@@ -378,9 +414,16 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
     with HTTP.open(f"{origin}/__reset?seed={SEED}", timeout=5) as response:
         response.read()
     with browser(binary, temp, engine, record, baseline, verify=name == "mirror") as env:
-        def run(*args, settle=False):
+        verify_path = Path(env["TABREF_MIRROR_VERIFY"]) if "TABREF_MIRROR_VERIFY" in env else None
+        verify_steps = []
+
+        def run(label, *args, settle=False, required=False):
             nonlocal tokens, settle_tokens
+            if verify_path is not None:
+                before = verify_line_count(verify_path)
             out, err, _, _ = command(binary, args, env)
+            if verify_path is not None:
+                verify_steps.append(VerifyStep(label, before, verify_line_count(verify_path), required))
             cost = (len(out) + len(err)) / 4
             if settle:
                 settle_tokens += cost
@@ -393,22 +436,24 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
             if records is not None:
                 save_records(record, records / page / name / f"{index:02d}")
 
-        view("open", run("open", "--launch", "--profile", str(temp / "profile"), origin + route), 0)
+        view("open", run("open", "open", "--launch", "--profile", str(temp / "profile"), origin + route,
+                         required=True), 0)
         actual_engine, pid = daemon_status(binary, env, engine, f"{page} {name}", baseline=baseline)
-        run(*wait_text(OPEN_READY[page]), settle=True)
-        view("initial snap", run(snap), 1)
+        run("open-ready wait", *wait_text(OPEN_READY[page]), settle=True)
+        view("initial snap", run("initial snap", snap), 1)
         for index, (args, expect, waits, pause) in enumerate(steps, 2):
-            run(*args)
+            label = f"{index - 1}: {shlex.join(args)}"
+            run(label, *args, required=args[0] == "do")
             if pause:
                 time.sleep(pause)
-            for wait in waits:
-                run(*wait, settle=True)
-            snapshot = run(snap)
-            label = f"{index - 1}: {shlex.join(args)}"
+            for wait_index, wait in enumerate(waits, 1):
+                run(f"{label} wait {wait_index}", *wait, settle=True)
+            snapshot = run(f"{label} view", snap)
             if (name == "legacy" or baseline) and expect is not None and expect not in snapshot:
                 raise ValueError(f"{page} {label}: expected {expect!r} in snap\n{snapshot}")
             view(label, snapshot, index)
-        arm = Arm(views, tokens, actual_engine, pid, settle_tokens)
+        script_lines = verify_line_count(verify_path) if verify_path is not None else 0
+        arm = Arm(views, tokens, actual_engine, pid, settle_tokens, tuple(verify_steps), script_lines)
         yield arm, env
         check_daemon(binary, env, engine, f"{page} {name}", arm, baseline=baseline)
 
@@ -537,6 +582,10 @@ def main():
                 else:
                     mirror, mirror_env = arm("mirror", args.mirror_engine)
                     timings, timed_misses = measure_views(binary, legacy_env, mirror_env) if measure else (None, ())
+                    verifier = read_mirror_verify(
+                        Path(mirror_env["TABREF_MIRROR_VERIFY"]), engine=mirror.engine, steps=mirror.verify_steps,
+                        measure_from=mirror.script_lines if measure else None,
+                    )
                     if measure:
                         check_daemon(binary, legacy_env, "legacy", f"{page} legacy", legacy)
                         check_daemon(binary, mirror_env, args.mirror_engine, f"{page} mirror", mirror)
@@ -548,18 +597,12 @@ def main():
                               f"5x requires <= {target:.3f} ms ({note} spawn floor)", flush=True)
                     with run_arm(baseline, root, origin, page, "v0.2.1", "legacy", baseline=True) as (old, _):
                         pass
-            if not args.smoke:
-                expected = 1 + len(PAGES[page][1])
-                verifier = read_mirror_verify(Path(mirror_env["TABREF_MIRROR_VERIFY"]), expected)
-                result = row(page, legacy, mirror, old, verifier, False, timings, timed_misses)
+                    result = row(page, legacy, mirror, old, verifier, False, timings, timed_misses)
             rows.append(result)
             for miss in result["misses"]:
                 print(f"{page} {miss['step']}\n" + "\n".join(miss["diff"]), flush=True)
             suffix = " (two legacy runs)" if args.smoke else ""
-            verify = result["verify"]
-            detail = "" if not verify or not verify.get("reason") else (
-                f" (incomplete: expected {verify['expected_lines']}, got {verify['lines']})"
-            )
+            detail = verify_failure_detail(result["verify"])
             print(f"{page}: c1 {len(result['misses'])} misses{suffix}; c2 {result['verdict']['c2']}{detail}", flush=True)
     summary = {
         "seed": SEED, "smoke": args.smoke, "mirror_engine": None if args.smoke else args.mirror_engine,
