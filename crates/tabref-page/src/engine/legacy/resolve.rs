@@ -16,6 +16,7 @@ pub(super) struct Resolved {
     pub(super) id: NodeId,
     pub(super) subject: String,
     pub(super) known: Vec<String>,
+    pub(super) css_file_input: Option<bool>,
 }
 
 pub(super) enum ResolvedTarget {
@@ -63,7 +64,7 @@ impl LegacyEngine<'_> {
         tab: &TabId,
         target: &Target,
         action: Option<&Action>,
-        acting: bool,
+        wait_for_shown: bool,
         deadline: Deadline,
         details: &mut ResolutionDetails,
     ) -> Result<ResolvedTarget, Refusal> {
@@ -79,6 +80,7 @@ impl LegacyEngine<'_> {
                     token,
                     subject: label.clone(),
                     known: Vec::new(),
+                    css_file_input: None,
                 }));
             }
         }
@@ -87,7 +89,7 @@ impl LegacyEngine<'_> {
                 .resolve_control(
                     tab,
                     &Target::Id(*id),
-                    (LocateIntent::Click, acting),
+                    (LocateIntent::Click, wait_for_shown),
                     deadline,
                     Some(details),
                 )
@@ -103,11 +105,10 @@ impl LegacyEngine<'_> {
             }
             Target::Css(selector) if action.is_some() => {
                 let page = self.attach(tab, deadline).map_err(refusal)?;
-                let token = super::super::shared::upload_css::resolve(
+                let (token, file_input) = super::super::shared::upload_css::resolve(
                     self.connection,
                     &page,
                     selector,
-                    acting,
                     deadline,
                 )
                 .map_err(refusal)?;
@@ -118,12 +119,20 @@ impl LegacyEngine<'_> {
                     token,
                     subject: selector.clone(),
                     known: Vec::new(),
+                    css_file_input: Some(file_input),
                 }));
             }
             _ => {}
         }
-        let mut find =
-            |intent| self.resolve_control(tab, target, (intent, acting), deadline, Some(details));
+        let mut find = |intent| {
+            self.resolve_control(
+                tab,
+                target,
+                (intent, wait_for_shown),
+                deadline,
+                Some(details),
+            )
+        };
         let result = match action {
             Some(Action::Focus) if matches!(target, Target::Locate(_)) => field_then_control(find),
             Some(Action::Fill { .. } | Action::Type { .. } | Action::Append { .. }) => {
@@ -333,6 +342,7 @@ impl LegacyEngine<'_> {
             id,
             subject,
             known,
+            css_file_input: None,
         })
     }
 }

@@ -143,6 +143,12 @@ impl Engine for MirrorEngine {
         let sends_before = self.connection.connection().input_sends();
         let mut dispatch = None;
         let acted = (|| {
+            super::super::legacy::resolve::validate_request(Some(&action), deadline).map_err(
+                |error| Refusal {
+                    legacy: None,
+                    ..error
+                },
+            )?;
             let mut legacy = self.action_resolver(tab, &target, Some(&action), deadline)?;
             let result = legacy.act(tab, target, action, ActOptions::default(), deadline);
             dispatch = legacy.mirror_dispatch.take();

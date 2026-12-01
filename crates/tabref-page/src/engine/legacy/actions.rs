@@ -16,7 +16,7 @@ use super::super::shared::refusals::{
     after_delivery, delivery_after_input, input_error, refusal, uncertain,
 };
 use super::preflight::validate_target;
-use super::resolve::ResolvedTarget;
+use super::resolve::{ResolvedTarget, validate_request};
 use super::{LegacyEngine, refusal_details::ResolutionDetails};
 use crate::press_key;
 use crate::{
@@ -34,10 +34,17 @@ impl LegacyEngine<'_> {
         deadline: Deadline,
         details: &mut ResolutionDetails,
     ) -> Result<ActionOutcome, Refusal> {
-        validate_target(&target, Some(&action), deadline)?;
+        validate_request(Some(&action), deadline)?;
+        validate_target(&target, Some(&action))?;
         let started = Instant::now();
-        let resolved =
-            self.resolve_address(tab, &target, Some(&action), true, deadline, details)?;
+        let resolved = self.resolve_address(
+            tab,
+            &target,
+            Some(&action),
+            !self.mirror_action,
+            deadline,
+            details,
+        )?;
         match &action {
             Action::Scroll(scroll) => {
                 return self.scroll((tab, resolved), scroll, deadline, started);
@@ -46,12 +53,11 @@ impl LegacyEngine<'_> {
                 let ResolvedTarget::Element(element) = resolved else {
                     unreachable!()
                 };
-                return self.upload(
-                    (element, matches!(target, Target::Css(_))),
-                    files,
-                    deadline,
-                    started,
-                );
+                if element.css_file_input == Some(false) {
+                    return Err(refusal(super::super::shared::upload_css::not_file_input()));
+                }
+                let explicit_input = element.css_file_input.is_some();
+                return self.upload((element, explicit_input), files, deadline, started);
             }
             _ => {}
         }

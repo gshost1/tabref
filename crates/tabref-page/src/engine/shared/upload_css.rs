@@ -4,14 +4,13 @@ use tabref_cdp::{PageSession, is_protocol_error, list_frames};
 use tabref_core::{AppError, Deadline, DeliverySemantics, ErrorCode};
 
 /// Resolves one element in the current tab's main document, including
-/// hidden inputs. For dispatch, it must be a file input.
+/// hidden inputs, and reports whether it is a file input.
 pub(in crate::engine) fn resolve(
     connection: &mut CdpConnection,
     page: &PageSession,
     selector: &str,
-    require_file: bool,
     deadline: Deadline,
-) -> Result<ElementToken, AppError> {
+) -> Result<(ElementToken, bool), AppError> {
     if selector.trim().is_empty() {
         return Err(invalid_selector());
     }
@@ -81,14 +80,6 @@ pub(in crate::engine) fn resolve(
                         .is_some_and(|kind| kind.eq_ignore_ascii_case("file"))
             })
         });
-    if require_file && !is_file {
-        return Err(selector_error(
-            ErrorCode::InvalidArgs,
-            "upload_css_not_file_input",
-            "CSS must target a file input",
-            "Select an input[type=file], or use the visible upload control's name or ref without css=",
-        ));
-    }
     let token = ElementToken {
         target_id: page.target_id.clone(),
         frame_id: frame.frame_id,
@@ -97,7 +88,16 @@ pub(in crate::engine) fn resolve(
             .as_i64()
             .ok_or_else(|| AppError::internal("The selected file input has no backend node ID"))?,
     };
-    Ok(token)
+    Ok((token, is_file))
+}
+
+pub(in crate::engine) fn not_file_input() -> AppError {
+    selector_error(
+        ErrorCode::InvalidArgs,
+        "upload_css_not_file_input",
+        "CSS must target a file input",
+        "Select an input[type=file], or use the visible upload control's name or ref without css=",
+    )
 }
 
 fn invalid_selector() -> AppError {

@@ -35,6 +35,7 @@ fn mouse_release_timeout_after_mouse_press_is_uncertain_not_a_refusal() {
         id: NodeId(9),
         subject: "{subject}".into(),
         known: Vec::new(),
+        css_file_input: None,
     };
     let result = dispatch(
         engine.connection,

@@ -2,17 +2,12 @@ use tabref_core::contract::{Action, Deadline, Refusal, Target};
 
 use super::super::shared::refusals::{refusal, target_kind};
 use super::LegacyEngine;
-use super::resolve::{Resolved, ResolvedTarget, validate_request};
+use super::resolve::{Resolved, ResolvedTarget};
 use crate::act::actionable::check_actionable;
 use crate::{ActionNeed, FocusTarget, focus, focus_target, read_element};
 
 #[allow(clippy::result_large_err)]
-pub(super) fn validate_target(
-    target: &Target,
-    action: Option<&Action>,
-    deadline: Deadline,
-) -> Result<(), Refusal> {
-    validate_request(action, deadline)?;
+pub(super) fn validate_target(target: &Target, action: Option<&Action>) -> Result<(), Refusal> {
     let Some(action) = action else {
         return Ok(());
     };

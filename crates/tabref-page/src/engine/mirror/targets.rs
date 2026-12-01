@@ -24,8 +24,7 @@ impl MirrorEngine {
         action: Option<&Action>,
         deadline: Deadline,
     ) -> Result<LegacyEngine<'_>, Refusal> {
-        super::super::legacy::resolve::validate_request(action, deadline)
-            .map_err(mirror_refusal)?;
+        super::super::legacy::resolve::validate_request(None, deadline).map_err(mirror_refusal)?;
         let direct = if let Target::Id(id) = target {
             Some(*id)
         } else {

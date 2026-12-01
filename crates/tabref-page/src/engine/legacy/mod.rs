@@ -223,44 +223,27 @@ impl Engine for LegacyEngine<'_> {
         action: Option<&Action>,
         deadline: Deadline,
     ) -> Result<NodeId, Refusal> {
-        if !self.mirror_action {
-            resolve::validate_request(action, deadline)?;
-        }
+        resolve::validate_request(action.filter(|_| !self.mirror_action), deadline)?;
         let mut details = action.map_or_else(
             || refusal_details::ActionDetails::for_resolution(target),
             |action| refusal_details::ActionDetails::new(target, action),
         );
         let resolved = (|| {
             if self.mirror_action {
-                preflight::validate_target(target, action, deadline)?;
+                preflight::validate_target(target, action)?;
             }
             self.resolve_address(
                 tab,
                 target,
                 action,
-                self.mirror_action && action.is_some(),
+                false,
                 deadline,
                 &mut details.resolution,
             )
-        })()
-        .and_then(|resolved| {
-            if self.mirror_action
-                && let Some(action) = action
-            {
-                self.action_preflight(&resolved, action, deadline)?;
-            }
-            Ok(resolved)
-        });
-        resolved.map(|resolved| resolved.id()).map_err(|mut error| {
-            if self.mirror_action {
-                refusal_details::set_intercepting_control(
-                    &mut error,
-                    details.resolution.token.as_ref(),
-                    self.tokens.get(tab),
-                );
-            }
-            details.enrich(error)
-        })
+        })();
+        resolved
+            .map(|resolved| resolved.id())
+            .map_err(|error| details.enrich(error))
     }
 
     fn search(
