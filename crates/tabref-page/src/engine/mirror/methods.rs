@@ -7,14 +7,6 @@ use super::super::{
 use super::MirrorEngine;
 
 impl MirrorEngine {
-    pub(super) fn transport_lost(&self, error: &AppError) -> bool {
-        self.connection.is_closed()
-            || matches!(
-                error.kind(),
-                Some("cdp_transport_closed" | "cdp_transport_failed")
-            )
-    }
-
     pub(super) fn legacy(&mut self) -> LegacyEngine<'_> {
         let mut legacy = LegacyEngine::new(
             self.connection.connection(),
@@ -150,7 +142,7 @@ impl Engine for MirrorEngine {
             {
                 Ok(id) => result.target = id,
                 Err(error) => {
-                    if self.transport_lost(&error)
+                    if !self.keeps_delivery(&error, false)
                         && matches!(result.delivery, Delivery::Delivered { .. })
                     {
                         result.delivery = uncertain(&error);
@@ -169,11 +161,11 @@ impl Engine for MirrorEngine {
             result.target = roots.0;
         }
         #[cfg(feature = "fault-inject")]
-        let faulted = self.connection.connection().input_sends() > sends_before
+        if self.connection.connection().input_sends() > sends_before
             && matches!(result.delivery, Delivery::Delivered { .. })
-            && self.fault_after_dispatch(tab, deadline);
-        #[cfg(not(feature = "fault-inject"))]
-        let faulted = false;
+        {
+            self.fault_after_dispatch(tab, deadline);
+        }
         let synced = if let Some(start) = start {
             self.settle_action(tab, start, follow_late, deadline)
                 .map(|settle| result.settle = settle)
@@ -197,7 +189,6 @@ impl Engine for MirrorEngine {
         if clicked_closed_tab {
             self.wait_for_action_popup(&result.events, deadline);
         }
-        let synced = if clicked_closed_tab { Ok(()) } else { synced };
         if synced.is_err() {
             result.settle.end = if deadline.is_expired() {
                 SettleEnd::Deadline
@@ -205,13 +196,22 @@ impl Engine for MirrorEngine {
                 SettleEnd::Capped
             };
         }
-        if let Err(error) = synced.as_ref().and(verified.as_ref())
-            && matches!(result.delivery, Delivery::Delivered { .. })
-            && (faulted || self.transport_lost(error))
-        {
-            result.delivery = uncertain(error);
+        if matches!(result.delivery, Delivery::Delivered { .. }) {
+            let error = [synced.as_ref().err(), verified.as_ref().err()]
+                .into_iter()
+                .flatten()
+                .find(|error| !self.keeps_delivery(error, false));
+            if let Some(error) = error {
+                result.delivery = uncertain(error);
+            } else if self.connection.is_closed() {
+                result.delivery = uncertain(&tabref_cdp::transport_closed(
+                    "connection closed after input dispatch",
+                ));
+            }
         }
-        let _ = self.recording.events(&result.events);
+        if let Err(error) = self.recording.events(&result.events) {
+            eprintln!("Mirror event recording failed: {error}");
+        }
         result.changes = version
             .filter(|_| {
                 synced.is_ok() && self.tabs.get(tab).is_some_and(|state| !state.process_dirty)

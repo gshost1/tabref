@@ -74,12 +74,14 @@ impl MirrorEngine {
             && self
                 .verification_sample(tab, &legacy, before)
                 .is_ok_and(|next| sample.caught_up(&next));
-        self.recording.verify(
-            tab,
-            sample.version,
-            sample.coverage,
-            (sample.difference, caught_up),
-        )
+        self.recording
+            .verify(
+                tab,
+                sample.version,
+                sample.coverage,
+                (sample.difference, caught_up),
+            )
+            .inspect_err(|error| eprintln!("Mirror verification recording failed: {error}"))
     }
 
     fn verification_sample(
@@ -152,7 +154,9 @@ impl MirrorEngine {
                     state.visibility_unchecked,
                 )
             });
-            self.recording.verify_unavailable(tab, version, unchecked)?;
+            self.recording
+                .verify_unavailable(tab, version, unchecked)
+                .inspect_err(|error| eprintln!("Mirror verification recording failed: {error}"))?;
         }
         verified
     }

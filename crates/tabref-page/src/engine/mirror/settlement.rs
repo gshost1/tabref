@@ -15,6 +15,7 @@ use crate::settle::{
 
 use super::super::shared::outcomes::millis;
 use super::MirrorEngine;
+use super::delivery::frame_detached;
 
 const SAMPLE: Duration = Duration::from_millis(10);
 const TURN_CAP: Duration = Duration::from_millis(100);
@@ -46,10 +47,11 @@ impl ActionSettlement {
     }
 
     fn retry_child_sync(&self, error: &AppError, retrying: bool) -> bool {
-        (retrying || self.child_load_ended || !self.loading_children.is_empty())
-            && (missing_context(error)
-                || (tabref_cdp::is_protocol_error(error)
-                    && error.platform_detail.as_deref() == Some("Frame is detached.")))
+        self.child_transition(retrying) && (missing_context(error) || frame_detached(error))
+    }
+
+    fn child_transition(&self, retrying: bool) -> bool {
+        retrying || self.child_load_ended || !self.loading_children.is_empty()
     }
 }
 
@@ -115,11 +117,16 @@ impl MirrorEngine {
                 page_turn(conn, page, limit.capped(TURN_CAP))
             })
             .ok_or_else(|| AppError::stale_ref(tab))?;
-        if let Err(error) = turn
-            && !tabref_cdp::is_timeout(&error)
-            && self.connection.is_closed()
-        {
-            return Err(error);
+        if let Err(error) = turn {
+            self.collect_observations(tab);
+            let child_transition = self
+                .tabs
+                .get(tab)
+                .and_then(|state| state.settlement.as_ref())
+                .is_some_and(|settlement| settlement.child_transition(false));
+            if !self.keeps_delivery(&error, child_transition) {
+                return Err(error);
+            }
         }
         let mut dom_start = None;
         let mut late_until = None;
@@ -142,18 +149,22 @@ impl MirrorEngine {
             if sync.is_err() {
                 self.collect_observations(tab);
             }
-            if sync.as_ref().is_err_and(|error| self.transport_lost(error)) {
-                return sync.map(|()| SettleEnd::Capped);
-            }
-            if deadline.is_expired() {
-                return Ok(SettleEnd::Deadline);
-            }
             let state = self.tabs.get(tab).ok_or_else(|| AppError::stale_ref(tab))?;
             let settlement = state
                 .settlement
                 .as_ref()
                 .ok_or_else(|| AppError::internal("Missing action settlement tracker"))?;
             let tracker = &settlement.tracker;
+            let child_transition = settlement.child_transition(retrying_child_sync);
+            if sync
+                .as_ref()
+                .is_err_and(|error| !self.keeps_delivery(error, child_transition))
+            {
+                return sync.map(|()| SettleEnd::Capped);
+            }
+            if deadline.is_expired() {
+                return Ok(SettleEnd::Deadline);
+            }
             let now = Instant::now();
             let wait = if settlement.loading_children.is_empty() {
                 tracker.next_wait(now, network_quiet)

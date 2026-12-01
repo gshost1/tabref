@@ -47,7 +47,13 @@ impl FailEnvironment {
                 && message["id"].as_u64() == Some(id)
             {
                 self.reply_id = None;
-                return json!({"id": id, "error": {"code": -32000, "message": "Frame is detached."}}).to_string();
+                let message = if self.after_click {
+                    "No node with given id found"
+                } else {
+                    "Frame is detached."
+                };
+                return json!({"id": id, "error": {"code": -32000, "message": message}})
+                    .to_string();
             }
         }
         text
