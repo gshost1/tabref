@@ -1,0 +1,3 @@
+page "Control" https://fixture.test/page
+[e7 button]
+-- 1 line, 12 chars, all shown

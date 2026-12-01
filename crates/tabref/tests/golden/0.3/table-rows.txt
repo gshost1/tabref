@@ -1,0 +1,16 @@
+page "Items" http://127.0.0.1:PORT/table
+# Items
+30 records found
+table 30 rows: ID | Name | Price | Action
+  … 20 rows before these (30 in all): tabref see --rows 1-
+  #21 1021 | Item 21 | $21.00 | [e1 Edit -> /item/1021/edit]
+  #22 1022 | Item 22 | $22.00 | [e2 Edit -> /item/1022/edit]
+  #23 1023 | Item 23 | $23.00 | [e3 Edit -> /item/1023/edit]
+  #24 1024 | Item 24 | $24.00 | [e4 Edit -> /item/1024/edit]
+  #25 1025 | Item 25 | $25.00 | [e5 Edit -> /item/1025/edit]
+  #26 1026 | Item 26 | $26.00 | [e6 Edit -> /item/1026/edit]
+  #27 1027 | Item 27 | $27.00 | [e7 Edit -> /item/1027/edit]
+  #28 1028 | Item 28 | $28.00 | [e8 Edit -> /item/1028/edit]
+  #29 1029 | Item 29 | $29.00 | [e9 Edit -> /item/1029/edit]
+  #30 1030 | Item 30 | $30.00 | [e10 Edit -> /item/1030/edit]
+-- 14 lines, 737 chars; cut: 20 rows; more: tabref see --rows 1- | tabref see --find <text>

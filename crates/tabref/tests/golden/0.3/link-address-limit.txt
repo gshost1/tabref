@@ -1,0 +1,3 @@
+page "Search" https://fixture.test/page
+[e1 Search -> /search/pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp?q=aaaaaaaaaaaaaaaaaa…]
+-- 1 line, 136 chars, all shown

@@ -1,0 +1,727 @@
+{
+  "command": "see --rows",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Rows",
+    "body": {
+      "id": 17529215046072236598,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 17529215046072228301,
+            "kind": "table",
+            "items": [
+              {
+                "block": {
+                  "id": 17529215046071498165,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071489868,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071481571,"text":"row 1"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071523056,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071514759,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071506462,"text":"row 2"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071547947,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071539650,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071531353,"text":"row 3"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071572838,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071564541,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071556244,"text":"row 4"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071597729,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071589432,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071581135,"text":"row 5"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071622620,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071614323,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071606026,"text":"row 6"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071647511,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071639214,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071630917,"text":"row 7"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071672402,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071664105,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071655808,"text":"row 8"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071697293,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071688996,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071680699,"text":"row 9"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071722184,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071713887,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071705590,"text":"row 10"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071747075,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071738778,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071730481,"text":"row 11"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071771966,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071763669,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071755372,"text":"row 12"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071796857,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071788560,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071780263,"text":"row 13"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071821748,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071813451,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071805154,"text":"row 14"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071846639,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071838342,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071830045,"text":"row 15"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071871530,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071863233,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071854936,"text":"row 16"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071896421,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071888124,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071879827,"text":"row 17"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071921312,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071913015,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071904718,"text":"row 18"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071946203,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071937906,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071929609,"text":"row 19"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071971094,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071962797,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071954500,"text":"row 20"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046071995985,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046071987688,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046071979391,"text":"row 21"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046072020876,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046072012579,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046072004282,"text":"row 22"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046072045767,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046072037470,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046072029173,"text":"row 23"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046072070658,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046072062361,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046072054064,"text":"row 24"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046072095549,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046072087252,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046072078955,"text":"row 25"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046072120440,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046072112143,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046072103846,"text":"row 26"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046072145331,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046072137034,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046072128737,"text":"row 27"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046072170222,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046072161925,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046072153628,"text":"row 28"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046072195113,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046072186816,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046072178519,"text":"row 29"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 17529215046072220004,
+                  "kind": "row",
+                  "items": [
+                    {
+                      "block": {
+                        "id": 17529215046072211707,
+                        "kind": "cell",
+                        "items": [{"text":{"id":17529215046072203410,"text":"row 30"}}],
+                        "key": null,
+                        "label": null,
+                        "stable": null,
+                        "rows_below": null
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {"id":17529215046072244895,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null,"rows_below":null},
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {"rows":{"first":5,"last":null}}
+}

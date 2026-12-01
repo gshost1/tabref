@@ -1,0 +1,17 @@
+page "Page text" https://fixture.test/page
+dialog "My \[dialog\]":
+  body
+\[plain\]
+\list from the page
+> text
+| text
+\[code\]
+\list from code
+> code
+| code
+list "My \[list\]" 1 item:
+- \[item\]
+table "My \[table\]" 1 row:
+  \[one\] | \[two\]
+My \[label\]: hi
+-- 15 lines, 217 chars, all shown

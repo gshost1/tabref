@@ -1,0 +1,44 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Dialog",
+    "body": {
+      "id": 17529215046072626557,
+      "kind": "generic",
+      "items": [{"text":{"id":17529215046072601666,"text":"Body"}}],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {
+      "id": 17529215046072634854,
+      "kind": "dialogs",
+      "items": [
+        {
+          "block": {
+            "id": 17529215046072618260,
+            "kind": "dialog",
+            "items": [{"text":{"id":17529215046072609963,"text":"Message"}}],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

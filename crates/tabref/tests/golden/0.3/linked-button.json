@@ -1,0 +1,39 @@
+{
+  "command": "see",
+  "session": {"next":8,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Linked button",
+    "body": {
+      "id": 16529215046069040597,
+      "kind": "generic",
+      "items": [
+        {
+          "control": {
+            "id": 16529215046069032324,
+            "stable": {"key":"sk1:https://fixture.test/*:button:Docs","ambiguous":false},
+            "role": "button",
+            "name": "Docs",
+            "href": "/docs",
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {"id":16529215046069048870,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null,"rows_below":null},
+    "ref_order": [{"id":16529215046069032324,"role":"button","name":"Docs"}],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

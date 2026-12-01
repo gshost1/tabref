@@ -1,0 +1,5 @@
+page "Expired" https://fixture.test/page
+alert "Session expired":
+  Sign in again.
+Body
+-- 3 lines, 47 chars, all shown

@@ -9,8 +9,8 @@ use tabref_page::{ElementToken, read_node_identity};
 use super::Session;
 use crate::commands::action_report::styled;
 use crate::view::node_line::node_line;
+use crate::view::v03::counter::{next_number, write_next_number};
 
-const NEXT_NUMBER: &str = "refs-next";
 const FRESH_SHOWN: usize = 3;
 
 /// A ref resolved to a live element: the ref, what its snapshot recorded,
@@ -170,13 +170,9 @@ impl Session {
         snapshot_id: &str,
         map: &mut RefMap,
     ) -> Result<usize, AppError> {
-        let mut next = self
-            .store()
-            .read_state(NEXT_NUMBER)
-            .and_then(|text| text.trim().parse::<u32>().ok())
-            .unwrap_or(1);
+        let mut next = next_number(self.store());
         let given = allocate_stable_refs(tree, snapshot_id, map, &mut next);
-        self.store().write_state(NEXT_NUMBER, &next.to_string())?;
+        write_next_number(self.store(), next)?;
         Ok(given)
     }
 

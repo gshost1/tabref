@@ -1,0 +1,3 @@
+page "Control" https://fixture.test/page
+[disclosure More examples (collapsed)]
+-- 1 line, 39 chars, all shown
