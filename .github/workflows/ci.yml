@@ -66,7 +66,7 @@ jobs:
         env:
           TABREF_LIVE: "1"
           TABREF_CHROME_ARGS: "--no-sandbox"
-        run: cargo test --locked -p tabref-page --test live_page --test live_legacy_engine --test live_mirror && cargo test --locked -p tabref --test live_cli --test live_v03_commands --test live_password_hidden --test live_password_echo --test live_bot_check --test user_chrome_prompts --test user_chrome_stale_port --test endpoint_owner --test launch_profile && cargo test --locked -p tabref --test live_dialogs && TABREF_NO_DAEMON=1 cargo test --locked -p tabref --test live_dialogs && cargo test --locked -p tabref --test live_app_guard --test live_action_reuse -- --test-threads=1
+        run: cargo test --locked -p tabref-page --test live_page --test live_legacy_engine --test live_mirror && cargo test --locked -p tabref --test live_cli --test live_v03_commands --test live_password_hidden --test live_password_echo --test live_bot_check --test user_chrome_prompts --test user_chrome_stale_port --test endpoint_owner --test launch_profile && cargo test --locked -p tabref --test live_dialogs && TABREF_NO_DAEMON=1 cargo test --locked -p tabref --test live_dialogs && cargo test --locked -p tabref --test live_app_guard --test live_action_reuse -- --test-threads=1 && TABREF_NO_DAEMON=1 cargo test --locked -p tabref --test live_action_reuse -- --test-threads=1
 
       - name: Live Windows download tests
         if: runner.os == 'Windows'
@@ -102,7 +102,7 @@ jobs:
 
       - name: Live suites
         run: >-
-          cargo test --locked -p tabref-page --test live_page --test live_legacy_engine --test live_mirror && cargo test --locked -p tabref --test live_cli --test live_v03_commands --test live_password_hidden --test live_password_echo --test live_bot_check --test user_chrome_prompts --test user_chrome_stale_port && cargo test --locked -p tabref --test live_dialogs && TABREF_NO_DAEMON=1 cargo test --locked -p tabref --test live_dialogs && cargo test --locked -p tabref --test live_app_guard --test live_action_reuse -- --test-threads=1
+          cargo test --locked -p tabref-page --test live_page --test live_legacy_engine --test live_mirror && cargo test --locked -p tabref --test live_cli --test live_v03_commands --test live_password_hidden --test live_password_echo --test live_bot_check --test user_chrome_prompts --test user_chrome_stale_port && cargo test --locked -p tabref --test live_dialogs && TABREF_NO_DAEMON=1 cargo test --locked -p tabref --test live_dialogs && cargo test --locked -p tabref --test live_app_guard --test live_action_reuse -- --test-threads=1 && TABREF_NO_DAEMON=1 cargo test --locked -p tabref --test live_action_reuse -- --test-threads=1
           && cargo test --locked -p tabref --test live_view
 
       - name: Conformance
