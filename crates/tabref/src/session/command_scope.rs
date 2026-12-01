@@ -1,5 +1,6 @@
 use tabref_core::{AppError, Deadline};
 
+use super::Session;
 use super::session_options::SessionOptions;
 use super::tab_claim::TabClaim;
 
@@ -52,6 +53,98 @@ impl CommandScope {
         match &self.claim {
             Some(claim) => claim.claim(tab, self.deadline),
             None => Ok(()),
+        }
+    }
+}
+
+impl Session {
+    pub(crate) fn with_step_deadline<R>(
+        &mut self,
+        deadline: Deadline,
+        run: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let previous = std::mem::replace(&mut self.scope.deadline, deadline);
+        let result = run(self);
+        self.scope.deadline = previous;
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use tabref_cdp::{BrowserEndpoint, CdpConnection, CdpTransport, EndpointSource, WebSocketUrl};
+    use tabref_core::RefStore;
+
+    use super::*;
+    use crate::commands::do_batch;
+    use crate::session::reached_browser::ReachedBrowser;
+
+    struct SlowPage(Arc<Mutex<Vec<Deadline>>>);
+
+    impl CdpTransport for SlowPage {
+        fn send_text(&mut self, _text: &str, deadline: Deadline) -> Result<(), AppError> {
+            self.0.lock().unwrap().push(deadline);
+            Err(deadline.timeout_error())
+        }
+
+        fn receive_text(&mut self, deadline: Deadline) -> Result<String, AppError> {
+            Err(deadline.timeout_error())
+        }
+    }
+
+    #[test]
+    fn batch_see_uses_the_step_deadline_for_reads_and_failure_reports() {
+        for source in [
+            "see",
+            "see --full",
+            "see --find Save",
+            "see --find Save --role button",
+            "see --text",
+            "see --text --section Summary",
+        ] {
+            let used = Arc::new(Mutex::new(Vec::new()));
+            let options = SessionOptions {
+                timeout_ms: 120_000,
+                ..SessionOptions::default()
+            };
+            let scope = CommandScope::new(&options, None).unwrap();
+            let batch_deadline = scope.deadline;
+            let mut session = Session {
+                connection: CdpConnection::new(Box::new(SlowPage(Arc::clone(&used)))),
+                browser: ReachedBrowser {
+                    endpoint: BrowserEndpoint {
+                        websocket_url: WebSocketUrl::loopback(9222, "/devtools/browser/test")
+                            .unwrap(),
+                        source: EndpointSource::JsonVersion,
+                        product: None,
+                        user_agent: None,
+                    },
+                    launched: false,
+                },
+                store: RefStore::new(std::env::temp_dir().join(tabref_core::new_snapshot_id())),
+                attached: Default::default(),
+                scope,
+                warning: None,
+                choice: None,
+                captures: None,
+                started_headless_profile: false,
+            };
+            assert!(
+                do_batch::run(&mut session, Some(source), 300).is_err(),
+                "{source}"
+            );
+            let used = used.lock().unwrap();
+            assert_eq!(used.len(), 2, "{source}");
+            assert_eq!(used[0], used[1], "{source}");
+            assert_ne!(used[0], batch_deadline, "{source}");
+            assert!(
+                used[0].remaining() <= Duration::from_millis(300),
+                "{source}"
+            );
+            assert_eq!(session.deadline(), batch_deadline, "{source}");
         }
     }
 }
