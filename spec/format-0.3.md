@@ -284,9 +284,10 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 
 | Code | Line(s) |
 |---|---|
-| `locate_not_found` | `error locate_not_found: no control matches button "Sav"; closest: [e5 button Save], [e9 button Save draft]` / with nothing close: `error locate_not_found: no control matches "Sav"` + the delta or view |
-| `locate_ambiguous` | `error locate_ambiguous: 3 controls match "Edit": [e21 Edit], [e26 Edit], [e31 Edit]` + `hint: add nth N or in "<text near it>"` |
+| `locate_not_found` | `error locate_not_found: no control matches button "Sav"; closest: [e5 button Save], [e9 button Save draft]` / with nothing close: `error locate_not_found: no control matches "Sav"` + the delta or view / a block (§A14): `error locate_not_found: no scrollable block is labelled "Files"` |
+| `locate_ambiguous` | `error locate_ambiguous: 3 controls match "Edit": [e21 Edit], [e26 Edit], [e31 Edit]` + `hint: add nth N or in "<text near it>"` / blocks (§A14): `error locate_ambiguous: 2 blocks are labelled "Files": [list Files], [e40 table Files]` + `hint: scroll by ref, or {find TEXT} to tell them apart` |
 | `locate_nth_out_of_range` | `error locate_nth_out_of_range: "Edit" nth 5 asks past the 3 matches` |
+| `target_kind` | `error target_kind: click takes a control, not a block` (`<verb> takes a control, not <a block / the page / a selector>`) |
 | `locate_scope_not_found` | `error locate_scope_not_found: no text "Order 4411" to look near` |
 | `stale_ref` | `error stale_ref: e12 is gone (was [e12 button Save])` + `hint: fresh: [e40 button Save]` when one control has the same stable key, else the delta or view |
 | `ref_other_tab` | `error ref_other_tab: e12 belongs to tab 2, not the current tab` + `hint: {tool} tabs 2` (deskref: app) |
@@ -339,9 +340,11 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 - a role word and a name: `button "Save"`;
 - either of the last two followed by `nth N` (the Nth match in page order), `in "<text>"` (inside the block or row
   that holds the text) or `after "<text>"` (the first match after the text).
-- for `{scroll}` only, `in "<label>"` alone (no name): the block with that label (heading or accessible name) is
-  the container to scroll: `{scroll} down in "Files"`. No such block fails `locate_scope_not_found`; several fail
-  `locate_ambiguous` listing them.
+- for `{scroll}` only, `in "<label>"` alone (no name): the one scrollable block (list, table or region) whose label
+  is exactly `<label>` is the container to scroll: `{scroll} down in "Files"` (tabref: contract §5
+  `Target::Block(label)`). No such block fails `locate_not_found`; several fail `locate_ambiguous` listing them as
+  block tokens: `[e12 list Files]` with a ref, `[list Files]` without one. Any other verb given a bare
+  `in "<label>"` fails `target_kind`.
 
 A name that matches several controls fails `locate_ambiguous` and lists them as tokens (§A11). deskref adds the
 menu-path target in its appendix.
@@ -399,8 +402,8 @@ no role and no href prints its name alone: `[e5 gleam]`.
 - Frames not read print one line before the footer:
   `frames: 2 not shown: 1 cross-origin (ads, widgets), 1 tiny or hidden`.
 - Engine truncation [C§3 `truncated`] prints one line before the footer:
-  `not read: 1,240 nodes past the engine budget; tabref see eN reads one part` (`eN` = the largest block left out
-  that has a ref, or `tabref see --find <text>` when none has).
+  `not read: 1,240 nodes past the engine budget; tabref see --find <text> reads one part`. A block the engine left
+  out was never printed, so it never has a ref; the line never names one.
 - Coverage [C§4] in `no visible page change; not checked: <what>`: `<what>` is `1 frame from another site`,
   `2 frames from other sites`, `3 blocks too large to check`, joined by `, `.
 
@@ -467,13 +470,13 @@ Settled with deskref 2.0 (orchestrator, 2026-11-30; deskref's `spec/format-2.0.m
 (§A11), `ref_other_tab` in the core and `ref_other_app` in deskref's appendix, bracketed tokens, the 30-line /
 2,000-character cap, the 60% rule, `verified` in `--json` only, notes through `do note`, tool-neutral
 `option_unavailable` / `option_ambiguous` / `not_editable` (§A11, §B8), the scroll marker for a block with no ref
-(§A5, §A14).
+(§A5, §A14; tabref resolves it through contract §5 `Target::Block(label)`, merged 2026-11-30 in #145).
 
 Still open:
 
 1. The 60% full-view rule and the 30-line / 2,000-character cap are first values; S3 measures them on 3 dev pages
    (token check) and may move them with agent-data-gen's yes.
-2. `{scroll} down in "<label>"` (§A14) needs from tabref's engine side: a `Locator` with a scope and no role or
-   name (today `Locator::from_words` refuses it), resolved to the block whose label matches, and `Scroll(By)`
-   applied to that block's scroll container. 0.2's `scroll DIRECTION TARGET` takes one ref or name only. Until
-   the contract allows it, tabref prints the ref form or the bare `{scroll} down`.
+2. The unloaded-rows marker (§A5, `… 40 more rows below`) needs a contract field: the count of rows past the
+   scroll position on a list or table Block. Until then tabref prints no such marker (only print-budget cuts).
+3. `alert "<label>":` (§B4) needs `BlockKind::AlertDialog` or a role on Block; until then every page dialog prints
+   as `dialog "<label>":`.
