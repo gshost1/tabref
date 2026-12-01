@@ -79,7 +79,7 @@ fn cold_miss_for_a_previously_shown_ref_is_stale() {
     assert_eq!(see["error"]["message"], json["error"]["message"]);
     let unknown = run(&["do", "click e999"]).json();
     assert_eq!(unknown["error"]["message"], "e999 is gone");
-    assert_delta_or_view(&unknown);
+    assert_delta_or_view(&unknown, &["stale_ref"]);
     for marker in ["{ref}", "{subject}", "{fresh}", "@s"] {
         assert!(!refused.stdout.contains(marker));
     }
@@ -207,7 +207,7 @@ fn popup_survives_when_its_opener_closes_itself() {
     assert!(lines.any(|line| line.contains("Destination")), "{text}");
     assert_eq!(json["data"]["view"]["title"], "P1");
     let next = run(&["see", r#""Quux""#]).json();
-    if assert_delta_or_view(&next) {
+    if assert_delta_or_view(&next, &["locate_not_found"]) {
         assert!(
             next["text"].as_str().unwrap().contains("Destination"),
             "{next}"

@@ -275,7 +275,7 @@ fn view_resolves_locators_and_heading_sections() {
     );
     for args in [&["see", r#""Quux""#][..], &["do", r#"hover "Quux""#]] {
         let missing = run(args).json();
-        assert_delta_or_view(&missing);
+        assert_delta_or_view(&missing, &["locate_not_found"]);
         assert!(
             !missing["text"].as_str().unwrap().contains("first look:"),
             "{missing}"
@@ -320,7 +320,7 @@ fn ref_errors_show_the_current_view_and_press_keeps_its_key() {
         format!("{reference} belongs to tab 1, not the current tab")
     );
     assert_eq!(refused["error"]["hint"], "tabref tabs 1");
-    assert_delta_or_view(&refused);
+    assert_delta_or_view(&refused, &["ref_other_tab"]);
     let seen = run(&["see", &reference]).json();
     assert_eq!(seen["error"]["code"], "ref_other_tab");
     assert_eq!(seen["error"]["hint"], "tabref tabs 1");
@@ -351,7 +351,7 @@ fn ref_errors_show_the_current_view_and_press_keeps_its_key() {
         stale["error"]["message"],
         format!("{reference} is gone (was [{reference} button Save])")
     );
-    assert_delta_or_view(&stale);
+    assert_delta_or_view(&stale, &["stale_ref", "cdp_node_gone"]);
 }
 
 #[test]
@@ -390,6 +390,6 @@ fn wait_timeout_uses_configured_seconds_and_shows_wait_start_update() {
             reply["error"]["message"],
             format!("\"Nope\" did not appear in {secs}s")
         );
-        assert_delta_or_view(&reply);
+        assert_delta_or_view(&reply, &["wait_timeout"]);
     }
 }

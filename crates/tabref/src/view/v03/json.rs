@@ -35,7 +35,7 @@ pub(crate) fn view_json<'a>(
 
 pub(crate) fn view_data(model: &PageModel, printed: &[NodeId], refs: &RefBook) -> Value {
     let mut view = json!(model);
-    view["title"] = json!(super::redact_title(&model.title, &model.url));
+    view["title"] = json!(super::json_title(&model.title, &model.url));
     view["url"] = json!(redact_url(&model.url));
     let printed: HashSet<_> = printed.iter().copied().collect();
     annotate(&mut view["body"], &printed, &model.tab, refs);
