@@ -31,7 +31,7 @@ pub(crate) fn pre_control_text<'a>(
         subtree_text(tree, index),
     ]
     .into_iter()
-    .chain(attribute_text(&tree.target_id, &tree.nodes[index]))
+    .chain(attribute_text(tree.doc(), &tree.nodes[index]))
 }
 
 pub(crate) fn ref_near<'a>(input: &'a OutlineInput, dom: &DomTree, at: usize) -> Option<&'a str> {

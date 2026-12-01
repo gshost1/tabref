@@ -1,9 +1,10 @@
 use serde_json::{Value, json};
 use tabref_core::AppError;
-use tabref_page::{HIDDEN_VALUE, Word};
+use tabref_page::{HIDDEN_VALUE, Word, is_role_word};
 
 use super::batch_step::BatchStep;
 use super::do_step::{is_ref, split_value};
+use super::target_spec::TargetSpec;
 use crate::view::node_line::quote_text;
 
 /// The step as every result line and error of a batch echoes it, written
@@ -42,14 +43,15 @@ pub(crate) fn with_hidden_text(mut step: BatchStep) -> BatchStep {
 }
 
 /// Whether a `fill` or `type` target is written in a form that cannot hold
-/// words of the text: one ref, one quoted name, or a role and one quoted
-/// name.
+/// words of the text: one ref, one quoted name, or a known role and one
+/// quoted name, that also reads as a target.
 pub(crate) fn names_aim_plainly(aim: &[Word]) -> bool {
-    match aim {
+    let plain = match aim {
         [only] => only.quoted || is_ref(&only.text),
-        [role, name] => !role.quoted && name.quoted,
+        [role, name] => !role.quoted && is_role_word(&role.text) && name.quoted,
         _ => false,
-    }
+    };
+    plain && TargetSpec::from_words(aim).is_ok()
 }
 
 /// The failure to find the target of a `fill` or `type` step written in a

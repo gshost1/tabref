@@ -2,6 +2,7 @@ use super::dom_node::DomNode;
 use super::dom_tree::DomTree;
 use super::element_kind::matching_field;
 use super::text_runs::squash;
+use crate::secret_memory::DocKey;
 use crate::secret_value::is_secret_field;
 
 const SEARCHED_ATTRIBUTES: &[&str] = &["aria-label", "title", "alt", "placeholder", "value"];
@@ -10,10 +11,10 @@ const SEARCHED_ATTRIBUTES: &[&str] = &["aria-label", "title", "alt", "placeholde
 /// title, alt text, placeholder and `value`. The `value` of a password
 /// input is left out, so a search can neither print nor confirm it.
 pub(crate) fn attribute_text<'a>(
-    target_id: &str,
+    doc: DocKey<'_>,
     node: &'a DomNode,
 ) -> impl Iterator<Item = String> + 'a {
-    let secret = is_secret_field(target_id, node);
+    let secret = is_secret_field(doc, node);
     SEARCHED_ATTRIBUTES
         .iter()
         .filter(move |name| !(secret && **name == "value"))
@@ -29,7 +30,7 @@ pub(crate) fn matching_attribute(
     needle: &[char],
     alternative: impl FnMut(&str),
 ) -> String {
-    matching_field(attribute_text(&tree.target_id, node), needle, alternative)
+    matching_field(attribute_text(tree.doc(), node), needle, alternative)
 }
 
 #[cfg(test)]

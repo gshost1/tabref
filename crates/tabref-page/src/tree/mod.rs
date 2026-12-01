@@ -3,6 +3,7 @@ pub(crate) mod ax_nodes;
 pub(crate) mod ax_property;
 pub(crate) mod ax_text;
 pub(crate) mod ax_value;
+pub(crate) mod capture_loaders;
 pub(crate) mod cdp_ax_node;
 pub(crate) mod child_target;
 pub(crate) mod child_targets;

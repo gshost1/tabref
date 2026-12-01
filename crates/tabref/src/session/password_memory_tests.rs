@@ -15,16 +15,20 @@ fn store(name: &str) -> RefStore {
 #[test]
 fn saved_fields_load_back_in_another_command() {
     let first = store("first");
-    tabref_page::remember_password_fields(&[("memory-save-tab".to_owned(), 77)]);
+    tabref_page::remember_password_fields(&[("memory-save-tab".to_owned(), "L".to_owned(), 77)]);
     save(&first);
     let text = first.read_state(STATE_FILE).unwrap();
-    assert!(text.contains("[\"memory-save-tab\",77]"), "{text}");
+    assert!(text.contains("[\"memory-save-tab\",\"L\",77]"), "{text}");
     let second = store("second");
     second
-        .write_state(STATE_FILE, r#"[["memory-load-tab",5]]"#)
+        .write_state(STATE_FILE, r#"[["memory-load-tab","L2",5]]"#)
         .unwrap();
     load(&second);
-    assert!(tabref_page::password_fields().contains(&("memory-load-tab".to_owned(), 5)));
+    assert!(tabref_page::password_fields().contains(&(
+        "memory-load-tab".to_owned(),
+        "L2".to_owned(),
+        5
+    )));
 }
 
 #[test]
@@ -32,7 +36,7 @@ fn a_broken_state_file_is_ignored() {
     let broken = store("broken");
     broken.write_state(STATE_FILE, "not json").unwrap();
     load(&broken);
-    tabref_page::remember_password_fields(&[("memory-broken-tab".to_owned(), 3)]);
+    tabref_page::remember_password_fields(&[("memory-broken-tab".to_owned(), "L".to_owned(), 3)]);
     save(&broken);
     assert_ne!(broken.read_state(STATE_FILE).as_deref(), Some("not json"));
 }

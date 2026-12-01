@@ -20,12 +20,20 @@ fn input(kind: &str) -> DomNode {
 
 #[test]
 fn a_password_value_attribute_is_never_searched() {
-    let texts: Vec<String> = attribute_text("attribute-secret-tab", &input("password")).collect();
+    let texts: Vec<String> = attribute_text(
+        DocKey::new("attribute-secret-tab", Some("L")),
+        &input("password"),
+    )
+    .collect();
     assert_eq!(texts, ["Your password"]);
 }
 
 #[test]
 fn other_inputs_keep_their_value_attribute() {
-    let texts: Vec<String> = attribute_text("attribute-plain-tab", &input("text")).collect();
+    let texts: Vec<String> = attribute_text(
+        DocKey::new("attribute-plain-tab", Some("L")),
+        &input("text"),
+    )
+    .collect();
     assert_eq!(texts, ["Your password", "attrsecret9"]);
 }

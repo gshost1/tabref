@@ -31,6 +31,14 @@ fn a_target_that_may_hold_the_text_is_not_echoed() {
         "fill ••••••••"
     );
     assert_eq!(hidden("type hunter2"), "type ••••••••");
+    assert_eq!(
+        hidden(r#"fill Nope "correct horse" battery"#),
+        "fill ••••••••"
+    );
+    assert_eq!(
+        hidden(r#"fill textbox "Password" battery"#),
+        r#"fill textbox "Password" ••••••••"#
+    );
 }
 
 #[test]

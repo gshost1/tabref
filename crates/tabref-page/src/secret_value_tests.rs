@@ -45,13 +45,32 @@ fn only_password_inputs_are_secret_by_type() {
     }
 }
 
+fn doc<'a>(tab: &'a str, loader: &'a str) -> DocKey<'a> {
+    DocKey::new(tab, Some(loader))
+}
+
 #[test]
 fn a_field_seen_as_a_password_stays_secret_after_a_toggle() {
-    assert!(input_of("password").is_secret_in("facts-tab", 9));
-    assert!(input_of("text").is_secret_in("facts-tab", 9));
-    assert!(!input_of("text").is_secret_in("facts-tab", 10));
-    assert!(!input_of("text").is_secret_in("facts-other-tab", 9));
-    assert!(!SecretFacts::default().is_secret_in("facts-tab", 9));
+    assert!(input_of("password").is_secret_in(doc("facts-tab", "L"), 9));
+    assert!(input_of("text").is_secret_in(doc("facts-tab", "L"), 9));
+    assert!(!input_of("text").is_secret_in(doc("facts-tab", "L"), 10));
+    assert!(!input_of("text").is_secret_in(doc("facts-other-tab", "L"), 9));
+    assert!(!input_of("text").is_secret_in(doc("facts-tab", "next-page"), 9));
+    assert!(!SecretFacts::default().is_secret_in(doc("facts-tab", "L"), 9));
+}
+
+#[test]
+fn only_a_current_password_autocomplete_makes_an_input_secret() {
+    let completed = |kind, autocomplete| SecretFacts {
+        input_type: kind,
+        autocomplete: Some(autocomplete),
+        ..SecretFacts::default()
+    };
+    assert!(completed(Some("text"), "current-password").is_secret());
+    assert!(completed(Some("text"), "username CURRENT-PASSWORD").is_secret());
+    assert!(!completed(Some("text"), "new-password").is_secret());
+    assert!(!completed(Some("text"), "current-passwords").is_secret());
+    assert!(!completed(None, "current-password").is_secret());
 }
 
 #[test]
@@ -74,7 +93,7 @@ fn any_masked_text_style_but_none_is_secret() {
 
 #[test]
 fn a_dom_node_is_secret_by_its_facts() {
-    let tab = "dom-node-tab";
+    let tab = doc("dom-node-tab", "L");
     assert!(is_secret_field(
         tab,
         &element("INPUT", &[("type", "password")])
@@ -85,7 +104,16 @@ fn a_dom_node_is_secret_by_its_facts() {
     );
     city.backend_id = 2;
     assert!(!is_secret_field(tab, &city));
-    assert!(!is_secret_field("other-dom-tab", &element("INPUT", &[])));
+    assert!(!is_secret_field(
+        doc("other-dom-tab", "L"),
+        &element("INPUT", &[])
+    ));
+    let mut revealed = element(
+        "INPUT",
+        &[("type", "text"), ("autocomplete", "current-password")],
+    );
+    revealed.backend_id = 3;
+    assert!(is_secret_field(tab, &revealed));
     assert!(!is_secret_field(
         tab,
         &element("TEXTAREA", &[("type", "password")])
@@ -113,6 +141,11 @@ fn a_script_reply_is_secret_by_the_facts_it_reports() {
     let toggled = json!({ "secret": { "inputType": "text" } });
     assert!(reported_secret(&toggled, &token(3)));
     assert!(reported_secret(&json!({}), &token(3)));
+    let mut elsewhere = token(3);
+    elsewhere.loader_id = "next-page".to_owned();
+    assert!(!reported_secret(&toggled, &elsewhere));
+    let revealed = json!({ "secret": { "inputType": "text", "autocomplete": "current-password" } });
+    assert!(reported_secret(&revealed, &token(4)));
 }
 
 #[test]
@@ -123,12 +156,18 @@ fn the_facts_function_goes_into_a_page_script() {
 }
 
 #[test]
-fn every_run_of_bullets_becomes_the_fixed_mask() {
-    assert_eq!(hide_bullet_runs("•"), HIDDEN_VALUE);
+fn every_run_of_two_or_more_bullets_becomes_the_fixed_mask() {
+    assert_eq!(hide_bullet_runs("••"), HIDDEN_VALUE);
     assert_eq!(hide_bullet_runs("••••••••••"), HIDDEN_VALUE);
     assert_eq!(
         hide_bullet_runs("PIN ••• and ••"),
         format!("PIN {HIDDEN_VALUE} and {HIDDEN_VALUE}")
+    );
+    assert_eq!(hide_bullet_runs("•"), "•");
+    assert_eq!(hide_bullet_runs("Rate • 4.5"), "Rate • 4.5");
+    assert_eq!(
+        hide_bullet_runs("a • b ••• c•"),
+        format!("a • b {HIDDEN_VALUE} c•")
     );
     assert_eq!(hide_bullet_runs(""), "");
     assert_eq!(hide_bullet_runs("****"), "****");

@@ -1,16 +1,16 @@
 use tabref_core::RefStore;
-use tabref_page::{password_fields, remember_password_fields};
+use tabref_page::{PasswordField, password_fields, remember_password_fields};
 
 const STATE_FILE: &str = "password_fields.json";
 
-/// Loads the password fields earlier commands saw (tab and backend node
-/// id, never a value) into this process, so a field a show-password toggle
+/// Loads the password fields earlier commands saw (tab, loader and backend
+/// node id, never a value) into this process, so a field a show-password toggle
 /// turned into a text field stays hidden in a later command.
 pub(crate) fn load(store: &RefStore) {
     let Some(text) = store.read_state(STATE_FILE) else {
         return;
     };
-    if let Ok(fields) = serde_json::from_str::<Vec<(String, i64)>>(&text) {
+    if let Ok(fields) = serde_json::from_str::<Vec<PasswordField>>(&text) {
         remember_password_fields(&fields);
     }
 }

@@ -215,3 +215,42 @@ fn a_value_with_spaces_must_be_quoted() {
         located.message
     );
 }
+
+#[test]
+fn a_value_check_on_what_is_not_an_element_is_refused_without_its_words() {
+    for words in [
+        mixed(&[
+            ("Pw", false),
+            ("is", false),
+            ("value=zebra", false),
+            ("quartz", false),
+        ]),
+        mixed(&[("Pw", false), ("is", false), ("value=zebra quartz", true)]),
+        mixed(&[("Pw is value=zebra quartz", true)]),
+    ] {
+        let error = Condition::from_words(&words).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidArgs);
+        assert!(
+            error.message.contains("needs an element"),
+            "{}",
+            error.message
+        );
+        assert!(!error.message.contains("zebra"), "{}", error.message);
+        assert!(!error.message.contains("Pw"), "{}", error.message);
+    }
+}
+
+#[test]
+fn a_text_wait_never_describes_a_value() {
+    let text =
+        Condition::from_words(&mixed(&[("text", false), ("Pw VALUE=zebra quartz", true)])).unwrap();
+    assert_eq!(text.describe(), "text \"Pw value=••••••••\" to appear");
+    assert_eq!(
+        Condition::Gone("value=x y".into()).describe(),
+        "text \"value=••••••••\" to go"
+    );
+    assert_eq!(
+        Condition::Text("Saved".into()).describe(),
+        "text \"Saved\" to appear"
+    );
+}

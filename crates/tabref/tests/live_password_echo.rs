@@ -1,8 +1,9 @@
 //! Live runs proving a `do` batch never echoes a passphrase it types or a
 //! value it waits for, a password field stays hidden after a toggle with
 //! no `autocomplete`, an ordinary field marked `autocomplete=new-password`
-//! keeps its value, and a change report never tells the length of masked
-//! text. Opt-in:
+//! keeps its value, a change report never tells the length of masked
+//! text, a lone `•` in a name stays as the page shows it, and a password
+//! field of one page leaves the fields of the next site readable. Opt-in:
 //! `TABREF_LIVE=1 cargo test -p tabref --test live_password_echo`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -25,7 +26,28 @@ const FORM: &str = r#"<!doctype html><title>Account</title><h1>Account</h1>
 <div contenteditable role=textbox aria-label="Nested" style="-webkit-text-security:disc">nested22</div>
 </form>"#;
 
-const WORDS: &[&str] = &["zebra", "quartz", "violin", "toggledsecret4", "nested22"];
+const WORDS: &[&str] = &[
+    "zebra",
+    "quartz",
+    "violin",
+    "toggledsecret4",
+    "nested22",
+    "correct",
+    "horse",
+    "battery",
+];
+
+const RATE: &str = r#"<!doctype html><title>Rate</title>
+<button onclick="this.textContent='Rated'">Rate • 4.5</button>
+<a href="/about">Home • About</a>"#;
+
+const LOGIN: &str = r#"<!doctype html><title>Login</title>
+<label>U1 <input type=password value=a1></label>
+<label>U2 <input type=password value=b2></label>"#;
+
+const PLAIN: &str = r#"<!doctype html><title>Plain</title>
+<label>F1 <input type=text value=v1></label>
+<label>F2 <input type=text value=v2></label>"#;
 
 fn site() -> Harness {
     let port = serve(&[("/account", FORM)]);
@@ -212,4 +234,97 @@ fn a_change_report_never_tells_the_length_of_masked_text() {
         let snap = tabref.ok(&["snap"]);
         assert_hidden("masked snap", &snap);
     }
+}
+
+#[test]
+fn a_waited_value_with_a_target_that_is_not_an_element_is_refused() {
+    if !live() {
+        return;
+    }
+    let tabref = site();
+    for steps in [
+        "expect Password is value=zebra quartz\n",
+        "expect Password is \"value=zebra quartz\"\n",
+        "wait Password is value=zebra\n",
+    ] {
+        let run = batch(&tabref, &["--json", "--timeout", "4000"], steps);
+        assert!(!run.ok, "{}", printed(&run));
+        assert_hidden(steps, &run);
+        let error = &run.json()["error"];
+        assert_eq!(error["code"], "INVALID_ARGS", "{error}");
+        assert!(
+            error["message"]
+                .as_str()
+                .unwrap()
+                .contains("needs an element"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn partly_quoted_text_is_never_echoed_as_the_target() {
+    if !live() {
+        return;
+    }
+    let tabref = site();
+    for flags in [&[][..], &["--json"][..]] {
+        let run = batch(&tabref, flags, "fill Nope \"correct horse\" battery\n");
+        assert!(!run.ok, "{}", printed(&run));
+        assert_hidden("partly quoted", &run);
+    }
+}
+
+#[test]
+fn a_lone_bullet_in_a_name_stays_and_can_be_clicked() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[("/rate", RATE)]);
+    let tabref = harness("password-echo-rate");
+    tabref.ok(&["open", &format!("http://127.0.0.1:{port}/rate")]);
+    let snap = tabref.ok(&["snap"]);
+    assert!(snap.stdout.contains("button Rate • 4.5"), "{}", snap.stdout);
+    assert!(snap.stdout.contains("Home • About"), "{}", snap.stdout);
+    assert!(!snap.stdout.contains(HIDDEN), "{}", snap.stdout);
+    tabref.ok(&["click", "Rate • 4.5"]);
+    let after = tabref.ok(&["snap"]);
+    assert!(after.stdout.contains("button Rated"), "{}", after.stdout);
+}
+
+#[test]
+fn a_password_page_leaves_the_fields_of_the_next_site_readable() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[("/login", LOGIN), ("/plain", PLAIN)]);
+    let tabref = harness("password-echo-next-site");
+    tabref.ok(&["open", &format!("http://127.0.0.1:{port}/login")]);
+    let login = tabref.ok(&["snap"]);
+    assert!(
+        login.stdout.contains(&format!("textbox U1 = \"{HIDDEN}\"")),
+        "{}",
+        login.stdout
+    );
+    tabref.ok(&["open", &format!("http://localhost:{port}/plain")]);
+    let snap = tabref.ok(&["snap"]);
+    assert!(
+        snap.stdout.contains("textbox F1 = \"v1\""),
+        "{}",
+        snap.stdout
+    );
+    assert!(
+        snap.stdout.contains("textbox F2 = \"v2\""),
+        "{}",
+        snap.stdout
+    );
+    let filled = tabref.ok(&["fill", "F2", "hello"]);
+    assert!(
+        filled
+            .stdout
+            .starts_with("filled \"F2\" \"v2\" -> \"hello\""),
+        "{}",
+        filled.stdout
+    );
+    tabref.ok(&["wait", "--ref", "F1", "--state", "value=v1"]);
 }

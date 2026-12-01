@@ -164,10 +164,17 @@ pub(crate) fn convert(node: &CdpAxNode, raw_role: &str, context: &FrameContext<'
     let secret = node
         .backend_dom_node_id
         .is_some_and(|backend| context.dom.secret.contains(&backend));
+    let masked = |text: String| {
+        if secret || !context.dom.captured {
+            hide_bullet_runs(&text)
+        } else {
+            text
+        }
+    };
     let identity = NodeIdentity {
         retained_object,
-        name: text(&node.text.name).map(|name| hide_bullet_runs(&name)),
-        value: text(&node.text.value).map(|value| hide_bullet_runs(&shown_value(secret, &value))),
+        name: text(&node.text.name).map(masked),
+        value: text(&node.text.value).map(|value| masked(shown_value(secret, &value))),
         description: text(&node.text.description),
         dom_id,
     };
@@ -182,7 +189,7 @@ pub(crate) fn convert(node: &CdpAxNode, raw_role: &str, context: &FrameContext<'
                 .name
                 .as_ref()
                 .and_then(AxValue::as_untrimmed_text)
-                .map(|name| hide_bullet_runs(&name))
+                .map(masked)
                 .unwrap_or_default(),
         )
     });

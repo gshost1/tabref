@@ -115,6 +115,7 @@ impl FrameReader {
             .map(|frame| frame.frame_id.clone())
             .collect();
         self.targets[target].frames = Some(frames);
+        self.targets[target].tag_loaders();
         for frame_id in inner {
             if self.budget.is_spent(self.page_done) {
                 let url = self.targets[target].frame_url(&frame_id);
@@ -154,6 +155,7 @@ impl FrameReader {
             }
         };
         self.targets[target].dom = Some(dom);
+        self.targets[target].tag_loaders();
         let owned: Vec<String> = self.targets[target].owners.keys().cloned().collect();
         for frame_id in owned {
             self.classify(connection, target, &frame_id);

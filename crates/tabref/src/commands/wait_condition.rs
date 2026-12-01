@@ -1,5 +1,5 @@
 use tabref_core::AppError;
-use tabref_page::{ElementState, Word};
+use tabref_page::{ElementState, HIDDEN_VALUE, Word};
 
 use super::target_spec::{TargetSpec, looks_like_ref};
 use super::wait_flags::WaitFlags;
@@ -81,6 +81,14 @@ impl Condition {
                     "quote a value with spaces, as in: expect \"Total\" is \"value=62 00\"",
                 ));
             }
+            rest if rest.iter().any(|word| is_value(&word.text)) => {
+                return Err(AppError::invalid_args(
+                    "a value= check needs an element as its target; the step's words are not repeated, since they may hold a password",
+                )
+                .with_suggestion(
+                    "quote the target's name, or give its ref, as in: expect \"Password\" is value=...",
+                ));
+            }
             rest => Self::Text(joined(rest)),
         };
         match &condition {
@@ -95,8 +103,8 @@ impl Condition {
 
     pub(crate) fn describe(&self) -> String {
         match self {
-            Self::Text(text) => format!("text {text:?} to appear"),
-            Self::Gone(text) => format!("text {text:?} to go"),
+            Self::Text(text) => format!("text {:?} to appear", hide_value_words(text)),
+            Self::Gone(text) => format!("text {:?} to go", hide_value_words(text)),
             Self::Url(url) => format!("the address to contain {url:?}"),
             Self::Idle => "the network to go quiet".to_owned(),
             Self::Download => "a download to finish".to_owned(),
@@ -132,6 +140,21 @@ fn names_element(target: &[Word]) -> bool {
 
 /// Whether `words` are an element condition whose `value=` was split at a
 /// space: `T is value=a b`.
+/// `text` with everything from its first `value=` word on as
+/// `value=••••••••`, since what follows may be a password.
+fn hide_value_words(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    match words.iter().position(|word| is_value(word)) {
+        Some(at) => {
+            let mut shown: Vec<String> =
+                words[..at].iter().map(|word| (*word).to_owned()).collect();
+            shown.push(format!("value={HIDDEN_VALUE}"));
+            shown.join(" ")
+        }
+        None => text.to_owned(),
+    }
+}
+
 fn unquoted_value(words: &[Word]) -> bool {
     (1..words.len().saturating_sub(2)).any(|at| {
         words[at].is_keyword("is") && names_element(&words[..at]) && is_value(&words[at + 1].text)
