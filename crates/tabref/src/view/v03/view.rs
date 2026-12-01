@@ -150,8 +150,8 @@ fn render(
 }
 
 #[derive(Default)]
-struct Fitted {
-    lines: Vec<Output>,
+pub(super) struct Fitted {
+    pub(super) lines: Vec<Output>,
     rows: usize,
     items: usize,
     hints: Vec<String>,
@@ -161,7 +161,7 @@ struct Fitted {
     paragraph_cut: usize,
 }
 
-fn fit(
+pub(super) fn fit(
     lines: &[Line<'_>],
     numbers: &mut Numbering<'_>,
     url: &str,

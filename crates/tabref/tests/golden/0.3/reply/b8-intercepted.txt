@@ -1,0 +1,2 @@
+error cdp_click_intercepted: another element covers [e5 button Save]: [e88 button Accept all]
+hint: close it first: tabref do click e88

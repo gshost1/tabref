@@ -367,6 +367,12 @@ fn batch_see_preserves_quoted_target_words() {
 
 #[test]
 fn help_lists_only_the_five_commands_and_the_setup_line() {
+    assert!(
+        !parse(&["see", "--help"])
+            .unwrap_err()
+            .to_string()
+            .contains("[REF]...")
+    );
     let help = parse(&["--help"]).unwrap_err();
     assert_eq!(help.kind(), ErrorKind::DisplayHelp);
     let text = help.to_string();

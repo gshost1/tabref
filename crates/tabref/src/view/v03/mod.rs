@@ -7,6 +7,7 @@ mod json;
 mod lines;
 mod metadata;
 mod ref_book;
+pub(crate) mod reply;
 mod rows;
 mod tokens;
 mod view;

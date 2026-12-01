@@ -1,0 +1,310 @@
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
+use std::fs;
+use std::path::Path;
+
+use serde::Deserialize;
+use tabref_core::contract::{
+    Action, ActionOutcome, Block, Control, Item, Look, NodeId, PageModel, Refusal, TabInfo,
+};
+
+#[path = "../src/view/v03/mod.rs"]
+mod v03;
+
+#[path = "../src/daemon/caller_state/notes.rs"]
+mod caller_notes;
+
+use v03::reply::{
+    ActionReply, Cursor, Delta, DownloadDisplay, ErrorInput, ErrorText, NewTab, RefusalContext,
+    Reply, action_json, display_refusal, error_json, note_receipt, render_action, render_delta,
+    render_error, render_view_reply,
+};
+use v03::{RefBook, ViewOptions};
+
+#[derive(Deserialize)]
+struct Replay {
+    command: String,
+    session: Session,
+    #[serde(flatten)]
+    case: Case,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Session {
+    next: u32,
+    refs: HashMap<String, HashMap<u64, u32>>,
+    tab: String,
+    cursor: Option<Cursor>,
+    notes: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Case {
+    View {
+        model: PageModel,
+        #[serde(default)]
+        options: ViewOptions,
+    },
+    Delta {
+        look: Look,
+        before: Option<PageModel>,
+    },
+    Action {
+        action: Action,
+        outcome: Box<ActionOutcome>,
+        look: Look,
+        before: Option<PageModel>,
+        new_tab: Option<Box<RecordedTab>>,
+        #[serde(default)]
+        downloads: BTreeMap<String, DownloadDisplay>,
+    },
+    Refusal {
+        refusal: Refusal,
+        look: Look,
+        before: Option<PageModel>,
+        target: Option<NodeId>,
+        fallback: Option<ErrorText>,
+    },
+    Error {
+        error: RecordedError,
+        look: Option<Look>,
+    },
+    Note {
+        pin: Option<String>,
+        #[serde(default)]
+        clear: bool,
+    },
+}
+
+#[derive(Deserialize)]
+struct RecordedTab {
+    tab: TabInfo,
+    look: Look,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum RecordedError {
+    Code { code: String, text: ErrorText },
+    TabBusy,
+    MalformedRef { reference: String },
+    WaitTimeout { text: String, seconds: u64 },
+    NoteTooLong,
+    Usage { text: String },
+}
+
+impl RecordedError {
+    fn input(&self) -> ErrorInput<'_> {
+        match self {
+            Self::Code { code, text } => ErrorInput::Code(code, text.clone()),
+            Self::TabBusy => ErrorInput::TabBusy,
+            Self::MalformedRef { reference } => ErrorInput::MalformedRef(reference),
+            Self::WaitTimeout { text, seconds } => ErrorInput::WaitTimeout {
+                text,
+                seconds: *seconds,
+            },
+            Self::NoteTooLong => ErrorInput::NoteTooLong,
+            Self::Usage { text } => ErrorInput::Usage(text),
+        }
+    }
+}
+
+fn replay(replay: Replay) -> Reply {
+    let session = replay.session;
+    let refs = session
+        .refs
+        .into_iter()
+        .map(|(tab, refs)| {
+            (
+                tab,
+                refs.into_iter()
+                    .map(|(id, number)| (NodeId(id), number))
+                    .collect(),
+            )
+        })
+        .collect();
+    let mut refs = RefBook::memory(&session.tab, session.next, refs);
+    let delta = |look, before| Delta {
+        look,
+        before,
+        since: None,
+        cursor: session.cursor.as_ref(),
+        receipt_target: None,
+        full_notes: &[],
+    };
+    match replay.case {
+        Case::View { model, options } => {
+            let view = render_view_reply(&model, &options, &session.notes, &mut refs);
+            Reply::text(view.lines, String::new(), Some((model.tab, view.cursor)))
+        }
+        Case::Delta { look, before } => {
+            let rendered = render_delta(delta(&look, before.as_ref()), &mut refs);
+            Reply::text(
+                rendered.lines,
+                String::new(),
+                Some((look.model.tab, rendered.cursor)),
+            )
+        }
+        Case::Action {
+            action,
+            outcome,
+            look,
+            before,
+            new_tab,
+            downloads,
+        } => {
+            let input = ActionReply {
+                action: &action,
+                outcome: &outcome,
+                look: &look,
+                before: before.as_ref(),
+                cursor: session.cursor.as_ref(),
+                notes: &session.notes,
+                new_tab: new_tab.as_deref().map(|tab| NewTab {
+                    tab: &tab.tab,
+                    look: &tab.look,
+                }),
+                downloads: &downloads,
+            };
+            let reply = render_action(&input, &mut refs);
+            let json = action_json(&replay.command, &reply, &input, &refs);
+            assert_eq!(serde_json::to_value(&json).unwrap()["digest"], reply.digest);
+            let wire = serde_json::to_string(&json).unwrap();
+            assert!(wire.find("\"digest\":").unwrap() < wire.find("\"data\":").unwrap());
+            reply
+        }
+        Case::Refusal {
+            refusal,
+            look,
+            before,
+            target,
+            fallback,
+        } => {
+            let control = target.and_then(|id| {
+                before.iter().chain([&look.model]).find_map(|model| {
+                    control_at(&model.body, id).or_else(|| control_at(&model.dialogs, id))
+                })
+            });
+            let display = display_refusal(
+                &refusal,
+                &mut RefusalContext {
+                    model: &look.model,
+                    target: control,
+                    refs: &mut refs,
+                    fallback: fallback.as_ref(),
+                },
+            )
+            .unwrap_or_else(|| panic!("missing refusal detail for {:?}", refusal.code));
+            if matches!(
+                refusal.code,
+                tabref_core::contract::RefusalCode::CdpOptionUnavailable
+                    | tabref_core::contract::RefusalCode::CdpOptionAmbiguous
+                    | tabref_core::contract::RefusalCode::CdpNotEditable
+            ) {
+                assert_eq!(
+                    display.details["engine_code"],
+                    serde_json::to_value(refusal.code).unwrap()
+                );
+            }
+            let reply = render_error(
+                &display,
+                &session.notes,
+                Some(delta(&look, before.as_ref())),
+                &mut refs,
+            );
+            assert!(reply.cursor.is_none(), "refusals cannot advance the cursor");
+            let json = serde_json::to_value(error_json(&replay.command, &reply, &display)).unwrap();
+            assert_eq!(json["error"]["code"], display.code);
+            assert_eq!(json["error"]["details"], display.details);
+            reply
+        }
+        Case::Error { error, look } => render_error(
+            &error.input().display(),
+            &session.notes,
+            look.as_ref().map(|look| delta(look, None)),
+            &mut refs,
+        ),
+        Case::Note { pin, clear } => {
+            let step = if clear {
+                caller_notes::NoteStep::Clear
+            } else {
+                caller_notes::NoteStep::Pin(pin.unwrap())
+            };
+            match step.apply(&mut session.notes.clone()) {
+                Ok(result) => {
+                    let receipt = note_receipt(result.count, result.dropped.as_deref());
+                    Reply::text(vec![receipt.clone()], receipt, None)
+                }
+                Err(_) => render_error(
+                    &ErrorInput::NoteTooLong.display(),
+                    &session.notes,
+                    None,
+                    &mut refs,
+                ),
+            }
+        }
+    }
+}
+
+fn control_at(block: &Block, id: NodeId) -> Option<&Control> {
+    block.items.iter().find_map(|item| match item {
+        Item::Control(control) if control.id == id => Some(control),
+        Item::Block(block) => control_at(block, id),
+        _ => None,
+    })
+}
+
+#[test]
+fn reply_goldens_match() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/0.3/reply");
+    let mut files: Vec<_> = fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|file| file.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    files.sort();
+    assert!(files.len() >= 45, "only {} reply goldens", files.len());
+    let mut differences = String::new();
+    for path in files {
+        let fixture: Replay = serde_json::from_slice(&fs::read(&path).unwrap())
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        assert!(!fixture.command.is_empty(), "{}", path.display());
+        let reply = replay(fixture);
+        diff(&path.with_extension("txt"), &reply.text, &mut differences);
+        let digest = path.with_extension("digest");
+        if digest.exists() || !reply.digest.is_empty() {
+            diff(&digest, &format!("{}\n", reply.digest), &mut differences);
+        }
+    }
+    assert!(differences.is_empty(), "{differences}");
+}
+
+fn diff(path: &Path, actual: &str, output: &mut String) {
+    let expected =
+        fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    if expected == actual {
+        return;
+    }
+    let _ = writeln!(output, "--- {}\n+++ replay", path.display());
+    for (index, (expect, actual)) in expected
+        .split_inclusive('\n')
+        .map(Some)
+        .chain(std::iter::repeat(None))
+        .zip(
+            actual
+                .split_inclusive('\n')
+                .map(Some)
+                .chain(std::iter::repeat(None)),
+        )
+        .take_while(|(expect, actual)| expect.is_some() || actual.is_some())
+        .enumerate()
+    {
+        if expect != actual {
+            let _ = writeln!(output, "@@ {} @@\n-{:?}\n+{:?}", index + 1, expect, actual);
+        }
+    }
+}

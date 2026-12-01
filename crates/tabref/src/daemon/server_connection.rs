@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use tabref_core::AppError;
 
+use super::caller_state::CallerId;
 use super::private_dir::effective_uid;
 use super::run_request::run_request;
 use super::server_state::ServerState;
@@ -110,10 +111,13 @@ fn answer(
         return (WireReply::replaced(), true);
     }
     match request.op.as_str() {
-        "run" => (
-            WireReply::from_result(&run_request(state, request, cancel)),
-            false,
-        ),
+        "run" => {
+            let caller = request.caller.as_ref().map(|id| CallerId(id.clone()));
+            (
+                WireReply::from_result(&run_request(state, request, caller, cancel)),
+                false,
+            )
+        }
         "stop" => {
             state.shut_down();
             let stopped = Outcome::new("daemon stopped", serde_json::json!({ "stopped": true }));

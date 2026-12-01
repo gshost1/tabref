@@ -1,0 +1,5 @@
+ok click [e5 button Save]
+dialog confirm "Sure?" dismissed
+dialog alert "Hi" accepted ×2
+dialog prompt "Name?" answered "Ada"
+no visible page change

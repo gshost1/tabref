@@ -22,6 +22,8 @@ pub(crate) struct WireRequest {
     pub(crate) paths: Option<Vec<String>>,
     #[serde(default)]
     pub(crate) stdin: Option<String>,
+    #[serde(default)]
+    pub(crate) caller: Option<String>,
 }
 
 impl WireRequest {
@@ -34,6 +36,20 @@ impl WireRequest {
             cdp: None,
             paths: None,
             stdin: None,
+            caller: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WireRequest;
+
+    #[test]
+    fn requests_from_old_clients_have_no_caller() -> Result<(), serde_json::Error> {
+        let request: WireRequest =
+            serde_json::from_str(r#"{"op":"run","build":"old","argv":["see"]}"#)?;
+        assert_eq!(request.caller, None);
+        Ok(())
     }
 }

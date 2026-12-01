@@ -94,7 +94,7 @@ pub(super) fn escape_brackets(text: &str) -> String {
     text.replace('[', "\\[").replace(']', "\\]")
 }
 
-fn short_address(page_url: &str, href: &str) -> String {
+pub(super) fn short_address(page_url: &str, href: &str) -> String {
     let short = if href.starts_with('#') {
         href.to_owned()
     } else {

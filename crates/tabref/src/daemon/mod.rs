@@ -5,6 +5,7 @@
 #![cfg_attr(not(unix), allow(dead_code))]
 
 pub(crate) mod build_id;
+pub(crate) mod caller_state;
 pub(crate) mod control;
 pub(crate) mod daemon_address;
 pub(crate) mod request_paths;
