@@ -412,17 +412,20 @@ def mirror(path):
                 "look_after_every_action": {"v0.2.1": row.get("tokens_v0_2_1"), "legacy": row.get("tokens_legacy"),
                                             "mirror": row.get("tokens_mirror")},
             }
+            old_run = "tokens" not in row
             for reading in ("as_designed", "look_after_every_action"):
                 values = readings.get(reading)
                 cell = "—" if values is None else " / ".join(
-                    fmt(values.get(name), 2) for name in ("v0.2.1", "legacy", "mirror"))
-                verdict = row["verdict"].get("b_look_after_every_action")
+                    fmt(values.get(name, values.get("legacy_repeat") if name == "mirror" else None), 2)
+                    for name in ("v0.2.1", "legacy", "mirror"))
+                # Old runs had one reading, look after every action, and their (b) verdict was for it.
+                verdict = row["verdict"].get("b" if old_run else "b_look_after_every_action")
                 if reading == "look_after_every_action" and values is not None and verdict:
                     cell += f" ({verdict})"
                 cells.append(cell)
             cells.append(str(len(row["misses"])))
             cells.append(row["verdict"].get("a_changed", "not measured"))
-            cells += [row["verdict"][gate] for gate in ("b", "c1")]
+            cells += ["— (old run)" if old_run else row["verdict"]["b"], row["verdict"]["c1"]]
             c2 = row["verdict"]["c2"]
             verify = row.get("verify")
             if verify and verify.get("reason") == "incomplete":

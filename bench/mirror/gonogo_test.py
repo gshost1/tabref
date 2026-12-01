@@ -234,11 +234,13 @@ class GoNoGoTest(unittest.TestCase):
         mirror = gonogo.Arm({}, 11, designed_tokens=5)
         baseline = gonogo.Arm({}, 10, format="0.2")
         rows = [gonogo.row("desk", legacy, mirror, baseline, None, False)]
-        old = {**rows[0], "tokens_v0_2_1": 10, "tokens_legacy": 12, "tokens_mirror": 11}
-        del old["tokens"]
+        old = {**rows[0], "tokens_v0_2_1": 10, "tokens_legacy": 12, "tokens_mirror": 11,
+               "verdict": {"a_changed": "not measured", "b": "fail", "c1": "pass", "c2": "not measured"}}
+        for key in ("tokens", "as_designed_skipped_views", "as_designed_mirror_run"):
+            del old[key]
         with tempfile.TemporaryDirectory() as directory:
-            for row, cells in ((rows[0], "| 10.00 / 9.00 / 5.00 | 10.00 / 12.00 / 11.00 (fail) |"),
-                               (old, "| — | 10.00 / 12.00 / 11.00 (fail) |")):
+            for row, cells in ((rows[0], "| 10.00 / 9.00 / 5.00 | 10.00 / 12.00 / 11.00 (fail) | 0 | not measured | pass |"),
+                               (old, "| — | 10.00 / 12.00 / 11.00 (fail) | 0 | not measured | — (old run) |")):
                 result_path = Path(directory) / "result.json"
                 result_path.write_text(json.dumps({"rows": [row], "spawn_floor_ms": None}), encoding="utf-8")
                 report = subprocess.check_output(
@@ -246,7 +248,6 @@ class GoNoGoTest(unittest.TestCase):
                 )
                 self.assertIn("| Tokens as designed v0.2.1 / legacy / mirror | Tokens look after every action", report)
                 self.assertIn(cells, report)
-                self.assertIn("| pass | pass |", report)
 
     def test_verifier_rejects_malformed_lines(self):
         valid = '{"tab":"t1","version":1,"missed":[],"extra":[],"shadow_gaps":0}'
@@ -440,13 +441,58 @@ class GoNoGoTest(unittest.TestCase):
             self.assertEqual(gonogo.engine_problems("p mirror", "mirror", path, (look, silent_js)), [])
 
     def test_timed_arm_views_must_match_the_verified_arm(self):
-        verified = gonogo.Arm({"open": "a", "1: view": "b"}, 1, "mirror")
-        self.assertEqual(gonogo.timed_arm_problems("t", gonogo.Arm(dict(verified.views), 1, "mirror"), verified), [])
-        for views, first in (({"open": "a", "1: view": "legacy"}, "1: view"), ({"open": "a"}, "1: view"),
-                             ({"open": "a", "1: view": "b", "2": "c"}, "the step list")):
+        verified = gonogo.Arm({"open": "a", "initial snap": "b", "1: view": "c", "2: view": "d"}, 1, "mirror")
+        for views in (dict(verified.views), {"open": "a", "initial snap": "b", "2: view": "d"}):
+            self.assertEqual(gonogo.timed_arm_problems("t", gonogo.Arm(views, 1, "mirror"), verified), [])
+        for views, first in (({"open": "a", "initial snap": "b", "1: view": "legacy"}, "1: view"),
+                             ({"open": "a", "initial snap": "b", "3: view": "e"}, "3: view"),
+                             ({"open": "a"}, "the step list")):
             problems = gonogo.timed_arm_problems("t", gonogo.Arm(views, 1, "mirror"), verified)
             self.assertEqual(len(problems), 1)
             self.assertIn(f"(first at {first})", problems[0])
+
+    def test_a_0_3_agent_looks_only_where_the_reply_cannot_carry_what_it_reads(self):
+        do, js = ("do", 'click "Submit"'), ("js", "go()")
+        self.assertFalse(gonogo.needs_look(do, "ok click\n+ Saved.", "Saved.", (), 0))
+        self.assertFalse(gonogo.needs_look(do, "ok click", None, (), 0))
+        self.assertFalse(gonogo.needs_look(do, "ok click", "Saved.", (gonogo.wait_text("Saved."),), 0))
+        self.assertTrue(gonogo.needs_look(do, "ok click", "Saved.", (), 0))
+        self.assertTrue(gonogo.needs_look(do, "ok click", "Saved.", (gonogo.wait_composer("Saved."),), 0))
+        self.assertTrue(gonogo.needs_look(do, "ok click\n+ Saved.", "Saved.", (), 1))
+        self.assertTrue(gonogo.needs_look(js, "true", None, (), 0))
+
+    def test_an_as_designed_run_skips_only_the_looks_it_does_not_need(self):
+        steps = (
+            gonogo.action('click "Carried"', "Carried"),
+            gonogo.action('click "Missing"', "Missing"),
+            gonogo.action('click "Late"', None, pause=0.001),
+            gonogo.js("go()", None),
+        )
+        for as_designed in (False, True):
+            calls = []
+
+            def command(_binary, args, env=None, check=True):
+                args = verb_args(args)
+                calls.append(args)
+                return ("ok Carried" if args == ("do", 'click "Carried"') else "ok"), "", 1, 0
+
+            with (
+                tempfile.TemporaryDirectory() as directory,
+                patch.dict(gonogo.PAGES, {"ops/shipments": ("/fixture", steps)}),
+                patch.object(gonogo.HTTP, "open"),
+                patch.object(gonogo, "browser", return_value=nullcontext({})),
+                patch.object(gonogo, "daemon_status", return_value=("mirror", 9)),
+                patch.object(gonogo, "command", side_effect=command),
+                gonogo.run_arm("bin", Path(directory), "http://o", "ops/shipments", "mirror-timed", "mirror",
+                               as_designed=as_designed) as (arm, _),
+            ):
+                pass
+            self.assertEqual(arm.designed_skips, ("""1: do 'click "Carried"' view""",))
+            looks = sum(args == ("see",) for args in calls)
+            self.assertEqual(looks, 4 if as_designed else 5)
+            self.assertEqual("""1: do 'click "Carried"'""" in arm.views, not as_designed)
+            self.assertIn("""2: do 'click "Missing"'""", arm.views)
+            self.assertEqual(arm.tokens_as_designed, arm.tokens - (0 if as_designed else len("ok") / 4))
 
     def test_engine_problems_fail_the_row_and_keep_its_data(self):
         legacy = gonogo.Arm({}, 1, "legacy", engine_problems=["p legacy: requested legacy but MirrorEngine wrote 2"])

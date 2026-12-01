@@ -440,9 +440,10 @@ def engine_problems(name, engine, verify_path, steps=()):
 
 
 def timed_arm_problems(name, timed, verified):
-    """The timed mirror arm runs without the verifier, so its scripted views must match the verified arm's."""
-    differing = [step for step in verified.views if timed.views.get(step) != verified.views[step]]
-    if not differing and timed.views.keys() == verified.views.keys():
+    """The timed mirror arm runs without the verifier (and as designed, so with fewer looks): every view it took must
+    match the verified arm's."""
+    differing = [step for step in timed.views if verified.views.get(step) != timed.views[step]]
+    if not differing and {"open", "initial snap"} <= timed.views.keys():
         return []
     first = differing[0] if differing else "the step list"
     return [f"{name}: scripted views differ from the verified mirror arm's (first at {first}); "
@@ -481,7 +482,9 @@ def check_daemon(binary, env, requested, name, arm, *, baseline=False):
 
 @contextlib.contextmanager
 def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=False, count_nodes=False,
-            verify=None):
+            verify=None, as_designed=False):
+    """Runs the page's script on one arm. Every step is followed by a look, except in an `as_designed` run, which
+    skips the looks the format makes unnecessary (see needs_look)."""
     route, steps = PAGES[page]
     temp = root / f"{page.replace('/', '-')}-{name}"
     record = temp / "record" if records is not None else None
@@ -530,14 +533,16 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
         nodes = {"after_open": page_nodes(binary, env, form)} if count_nodes else None
         for index, (args, expect, waits, pause) in enumerate(steps, 2):
             label = f"{index - 1}: {shlex.join(args)}"
-            run(label, *args)
+            reply = run(label, *args)
             if pause:
                 time.sleep(pause)
             for wait_index, wait in enumerate(waits, 1):
                 run(f"{label} wait {wait_index}", *wait, settle=True)
-            # 0.3 carries a `do` step's change in its reply. A `js` reply carries no view, and a deliberately
-            # late change (pause) lands after the reply, so those steps still need a look.
-            snapshot = run(f"{label} view", snap, designed=baseline or args[0] != "do" or bool(pause))
+            look = baseline or needs_look(args, reply, expect, waits, pause)
+            if as_designed and not look:
+                designed_skips.append(f"{label} view")
+                continue
+            snapshot = run(f"{label} view", snap, designed=look)
             if (name == "legacy" or baseline) and expect is not None and expect not in snapshot:
                 raise ValueError(f"{page} {label}: expected {expect!r} in snap\n{snapshot}")
             view(label, snapshot, index)
@@ -547,6 +552,15 @@ def run_arm(binary, root, origin, page, name, engine, *, records=None, baseline=
                   problems, designed_tokens, tuple(designed_skips))
         yield arm, env
         check_daemon(binary, env, engine, f"{page} {name}", arm, baseline=baseline)
+
+
+def needs_look(args, reply, expect, waits, pause):
+    """Whether a 0.3 agent has to look after this step: a `do` reply carries the change, but a `js` reply carries no
+    view, a deliberately late change (pause) lands after the reply, and text the script reads next must be in the reply
+    or proven by a held `wait text` for it."""
+    if args[0] != "do" or pause:
+        return True
+    return expect is not None and expect not in reply and wait_text(expect) not in waits
 
 
 def sample_stats(samples):
@@ -608,11 +622,13 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_mis
     ratio = changed["ratio"] if changed else None
     token_arms = {"legacy": legacy, "legacy_repeat" if smoke else "mirror": mirror,
                   **({"v0.2.1": baseline} if baseline else {})}
+    # The as-designed mirror reading comes from the run that skipped its looks (mirror-timed) when there is one.
+    designed_arms = {**token_arms, **({"mirror": timed} if timed else {})}
 
-    def tokens_verdict(reading):
+    def tokens_verdict(arms, reading):
         if diagnostic or baseline is None:
             return "not measured"
-        return "pass" if reading(mirror) <= reading(baseline) else "fail"
+        return "pass" if reading(arms["mirror"]) <= reading(baseline) else "fail"
 
     c2 = "not measured" if verifier is None else (
         "fail" if verifier.get("reason") or verifier["missed_total"] else "pass"
@@ -629,10 +645,11 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_mis
         "engine_check": [problem for arm in (legacy, mirror, timed) if arm for problem in arm.engine_problems],
         "a_changed": changed, "a_unchanged": timings.get("a_unchanged"),
         "tokens": {
-            "as_designed": {name: arm.tokens_as_designed for name, arm in token_arms.items()},
+            "as_designed": {name: arm.tokens_as_designed for name, arm in designed_arms.items()},
             "look_after_every_action": {name: arm.tokens for name, arm in token_arms.items()},
         },
-        "as_designed_skipped_views": list(mirror.designed_skips),
+        "as_designed_skipped_views": list((timed or mirror).designed_skips),
+        "as_designed_mirror_run": None if smoke else ("mirror_timed" if timed else "mirror (inferred)"),
         "settle_tokens": {
             "legacy": legacy.settle_tokens,
             "legacy_repeat" if smoke else "mirror": mirror.settle_tokens,
@@ -641,8 +658,8 @@ def row(page, legacy, mirror, baseline, verifier, smoke, timings=None, timed_mis
         "misses": misses, "verify": verifier,
         "verdict": {
             "a_changed": "not measured" if ratio is None else ("pass" if ratio >= 5 else "fail"),
-            "b": tokens_verdict(lambda arm: arm.tokens_as_designed),
-            "b_look_after_every_action": tokens_verdict(lambda arm: arm.tokens),
+            "b": tokens_verdict(designed_arms, lambda arm: arm.tokens_as_designed),
+            "b_look_after_every_action": tokens_verdict(token_arms, lambda arm: arm.tokens),
             "c1": "fail" if misses else "pass",
             "c2": c2,
             "engine": "fail" if any(arm.engine_problems for arm in (legacy, mirror, timed) if arm) else "pass",
@@ -715,8 +732,10 @@ def main():
                     timed_misses = ()
                     if measure:
                         # No verifier and no engine records here: both write files inside the timed looks.
+                        # It also runs the script as designed, so (b)'s mirror reading is a real run, not an inference.
                         timed, timed_env = stack.enter_context(run_arm(
                             binary, root, origin, page, "mirror-timed", args.mirror_engine, verify=False,
+                            as_designed=True,
                         ))
                         timed.engine_problems += timed_arm_problems(f"{page} mirror-timed", timed, mirror)
                         timings, timed_misses = measure_views(binary, legacy_env, timed_env)
