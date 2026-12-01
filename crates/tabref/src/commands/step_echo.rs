@@ -17,7 +17,7 @@ use crate::view::node_line::quote_text;
 /// name, since a bare target may hold words of the text. A `wait` or
 /// `expect` step shows `value=••••••••` for the value it waits for and
 /// nothing after it, since the field may be a password field. An `open`
-/// step shows its address with secret query values redacted. The step
+/// or `goto` step shows its address with its secrets redacted. The step
 /// still runs with its own words.
 pub(crate) fn with_hidden_text(mut step: BatchStep) -> BatchStep {
     let verb_word = step.words.first().map(echo_word).unwrap_or_default();
@@ -40,7 +40,7 @@ pub(crate) fn with_hidden_text(mut step: BatchStep) -> BatchStep {
             }
             None => return step,
         },
-        "open" if step.words.iter().any(holds_url_secret) => {
+        "open" | "goto" if step.words.iter().any(holds_url_secret) => {
             step.words.iter().map(echo_redacted_word).collect()
         }
         _ => return step,

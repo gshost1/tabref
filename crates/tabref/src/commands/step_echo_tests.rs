@@ -118,6 +118,10 @@ fn an_open_step_echoes_its_address_with_secret_values_redacted() {
         r#"OPEN "https://a.test/?Token=REDACTED" --new-tab"#
     );
     assert_eq!(
+        hidden("goto https://a.test/cb?code=abc"),
+        "goto https://a.test/cb?code=REDACTED"
+    );
+    assert_eq!(
         hidden("open https://a.test/?q=rust#top"),
         "open https://a.test/?q=rust#top"
     );

@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use tabref_core::redact_url;
 
 use crate::{CdpConnection, CdpEvent};
 
@@ -6,7 +7,7 @@ use crate::{CdpConnection, CdpEvent};
 pub const DIALOG_OPENING: &str = "Page.javascriptDialogOpening";
 
 /// A dialog as reports show it: its `type`, `message`, the `url` of the
-/// frame that opened it, the `tab` (target id) it opened in when the
+/// frame that opened it (its secrets redacted), the `tab` (target id) it opened in when the
 /// connection knows it, the `answer` the connection gave it (`{accept,
 /// text}`; null when the connection did not answer it), and whether it
 /// opened while no command was running (`late`).
@@ -15,7 +16,7 @@ pub fn dialog_json(event: &CdpEvent) -> Value {
     json!({
         "type": field("type"),
         "message": field("message"),
-        "url": field("url"),
+        "url": event.params.get("url").and_then(Value::as_str).map(redact_url),
         "answer": field("answer"),
         "tab": field("tab"),
         "late": event.params.get("late").and_then(Value::as_bool).unwrap_or(false),
