@@ -157,7 +157,9 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
   `WireRequest.caller: Option<String>` = `TABREF_CALLER` if set, else the client's controlling tty, else one
   default caller per tabref session (never a process or session id: agent harnesses start each command in a
   new process session, which made every command a first look). Parallel agents sharing one tabref session set
-  `TABREF_CALLER`. Caller state is stored per caller and bounded (cursors for at most 16 tabs per caller, at
+  `TABREF_CALLER`. A cursor unused for more than 10 minutes, or whose tab or document no longer matches, gives a
+  first look (full view) instead of a delta, so an agent that inherits a reused tty or the default caller never
+  gets a delta against a page it did not see. Caller state is stored per caller and bounded (cursors for at most 16 tabs per caller, at
   most 32 callers, least recently used evicted), so a command reads and writes only its own caller's state. A
   cursor moves to `to` only when that view or delta went out in a successful reply [N7].
 - Output rules agreed with agent-data-gen: a delta never replaces the view; first look at a document
