@@ -72,6 +72,39 @@ fn unrendered_scroll(transport: ScriptedTransport) -> ScriptedTransport {
         .expect("Runtime.releaseObject", json!({}))
 }
 
+#[test]
+fn click_without_a_rendered_box_keeps_the_backend_id_only_in_the_legacy_error() {
+    use super::super::action_tests::{engine_with_id, ready, start_watch};
+
+    let transport = unrendered_scroll(start_watch(ready(proven(ScriptedTransport::new()))));
+    let sent = transport.sent_log();
+    let mut connection = CdpConnection::new(transport.boxed());
+    let error = engine_with_id(&mut connection)
+        .act(
+            &session().target_id,
+            Target::Id(NodeId(9)),
+            Action::Click { count: 1 },
+            ActOptions::default(),
+            deadline(),
+        )
+        .unwrap_err();
+    assert_eq!(error.code, RefusalCode::CdpNodeNotRendered);
+    assert_eq!(error.details, json!({"kind":"cdp_node_not_rendered"}));
+    let legacy = error.legacy.unwrap();
+    assert_eq!(legacy.disposition, DeliverySemantics::not_delivered());
+    assert_eq!(
+        legacy.details.unwrap(),
+        json!({"kind":"cdp_node_not_rendered","backend_node_id":9})
+    );
+    assert!(
+        !sent
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|request| request["method"] == "Input.dispatchMouseEvent")
+    );
+}
+
 fn element_reply(transport: ScriptedTransport, value: Value) -> ScriptedTransport {
     resolved(transport)
         .expect("Runtime.callFunctionOn", json!({"result":{"value":value}}))
@@ -79,23 +112,37 @@ fn element_reply(transport: ScriptedTransport, value: Value) -> ScriptedTranspor
 }
 
 #[test]
-fn expiry_after_two_until_steps_wins_over_a_stationary_end() {
+fn expiry_after_two_until_steps_caps_an_unfinished_scroll() {
     for expire_before_probe in [true, false] {
-        assert_two_steps_cap(expire_before_probe);
+        assert_two_steps(expire_before_probe, false);
     }
 }
 
-fn assert_two_steps_cap(expire_before_probe: bool) {
-    let transport = element_reply(proven(ScriptedTransport::new()), json!(false));
+#[test]
+fn confirmed_bottom_wins_over_deadline_expiry() {
+    assert_two_steps(true, true);
+}
+
+fn assert_two_steps(expire_before_probe: bool, stopped: bool) {
+    let transport = proven(ScriptedTransport::new());
+    let transport = if stopped {
+        transport
+    } else {
+        element_reply(transport, json!(false))
+    };
     let transport = element_reply(transport, json!({"moved":true,"movedPx":600}));
-    let transport = element_reply(transport, json!(false));
-    let transport = element_reply(transport, json!({"near":true,"atEnd":true}))
+    let transport = if stopped {
+        transport
+    } else {
+        element_reply(transport, json!(false))
+    };
+    let transport = element_reply(transport, json!({"near":true,"atEnd":stopped}))
         .expect("Network.enable", json!({}));
-    let transport = element_reply(transport, json!({"started":1,"atEnd":true}));
+    let transport = element_reply(transport, json!({"started":1,"atEnd":stopped}));
     let transport = element_reply(transport, json!(true));
     let transport = element_reply(transport, Value::Null);
     let transport =
-        element_reply(transport, json!({"atEnd":true})).expect("Network.disable", json!({}));
+        element_reply(transport, json!({"atEnd":stopped})).expect("Network.disable", json!({}));
     let sent = transport.sent_log();
     let transport = if expire_before_probe {
         transport
@@ -118,15 +165,20 @@ fn assert_two_steps_cap(expire_before_probe: bool) {
         .entry(tab.clone())
         .or_default()
         .insert(id, token(21));
+    let action = if stopped {
+        ScrollTo::End { dx: 0.0, dy: 600.0 }
+    } else {
+        ScrollTo::Until {
+            text: "Never present".into(),
+            dx: 0.0,
+            dy: 600.0,
+        }
+    };
     let outcome = engine
         .act(
             &tab,
             Target::Id(id),
-            Action::Scroll(ScrollTo::Until {
-                text: "Never present".into(),
-                dx: 0.0,
-                dy: 600.0,
-            }),
+            Action::Scroll(action),
             ActOptions::default(),
             action_deadline,
         )
@@ -136,15 +188,15 @@ fn assert_two_steps_cap(expire_before_probe: bool) {
         outcome.readback,
         Some(Readback::Scroll {
             moved_px: 600,
-            at_end: true,
+            at_end: stopped,
             site: "element".into()
         })
     );
     let head = outcome.legacy.unwrap().scroll_head.unwrap();
     assert_eq!(head.steps, 2);
-    assert!(head.capped);
+    assert_eq!(head.capped, !stopped);
     assert!(!head.found);
-    assert!(!head.end_confirmed);
+    assert_eq!(head.end_confirmed, stopped);
     if expire_before_probe {
         assert_eq!(
             sent.lock().unwrap().last().unwrap()["method"],

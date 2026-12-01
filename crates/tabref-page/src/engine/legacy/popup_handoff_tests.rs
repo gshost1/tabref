@@ -1,5 +1,4 @@
 use super::*;
-use crate::PageInfo;
 use crate::engine::legacy::binding_tests::capture_after;
 
 #[test]
@@ -25,11 +24,23 @@ fn ref_click_then_popup_handoff_matches_the_direct_target_sequence() {
     .expect("Runtime.runIfWaitingForDebugger", json!({}))
     .expect("Page.enable", json!({}))
     .expect("Page.setLifecycleEventsEnabled", json!({}))
-    .expect("Runtime.evaluate", json!({"result":{"value":"complete"}}));
-    let transport = capture_after(transport).expect(
-        "Target.getTargetInfo",
-        json!({"targetInfo":{"url":"about:blank","title":""}}),
+    .expect("Runtime.evaluate", json!({"result":{"value":"loading"}}))
+    .expect_with_events(
+        "Page.getFrameTree",
+        vec![json!({"method":"Page.lifecycleEvent","sessionId":"popup-session","params":{
+            "frameId":"F","loaderId":"L","name":"load"
+        }})],
+        json!({"result":{"frameTree":{"frame":{"id":"F","loaderId":"L"}}}}),
     );
+    let transport = capture_after(transport)
+        .expect(
+            "Page.getLayoutMetrics",
+            json!({"cssLayoutViewport":{"clientWidth":800,"clientHeight":600}}),
+        )
+        .expect(
+            "Target.getTargetInfo",
+            json!({"targetInfo":{"url":"https://example.test/popup","title":"Loaded popup"}}),
+        );
     let sent = transport.sent_log();
     let mut connection = CdpConnection::new(transport.boxed());
     let deadline = deadline();
@@ -59,11 +70,30 @@ fn ref_click_then_popup_handoff_matches_the_direct_target_sequence() {
     assert!(
         matches!(&outcome.events[..], [tabref_core::contract::Event::TabOpened { tab, .. }] if tab == &popup)
     );
-    let page = tabref_cdp::attach_to_target(&mut connection, &popup, deadline).unwrap();
-    tabref_cdp::wait_for_load(&mut connection, &page, deadline).unwrap();
-    crate::snapshot_page(&mut connection, &page, deadline).unwrap();
-    PageInfo::read(&mut connection, &popup, deadline).unwrap();
+    assert_eq!(
+        sent.lock()
+            .unwrap()
+            .iter()
+            .filter(|request| request["method"] == "Target.attachToTarget")
+            .count(),
+        1
+    );
+    let look = engine.look(&popup, None, None, deadline).unwrap();
+    assert_eq!(look.model.url, "https://example.test/popup");
+    assert_eq!(look.model.title, "Loaded popup");
+    assert!(
+        engine
+            .connection
+            .drain_events(|event| event.method == "Page.lifecycleEvent")
+            .is_empty()
+    );
     let sent = sent.lock().unwrap();
+    assert!(
+        sent.iter()
+            .any(|request| request["sessionId"] == "popup-session"
+                && request["method"] == "Runtime.evaluate"
+                && request["params"]["expression"] == "document.readyState")
+    );
     let methods: Vec<_> = sent
         .iter()
         .filter_map(|request| request["method"].as_str())

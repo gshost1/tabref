@@ -25,6 +25,9 @@ impl LegacyEngine<'_> {
             self.record_event(&owner, dialog_event(dialog));
         }
         report.new_tab = self.capture_target_events(tab);
+        if let Some(opened) = &report.new_tab {
+            self.pending_popup_loads.insert(opened.clone());
+        }
         let mut navigated = report.settle.navigated;
         if follow_late && !navigated && report.new_tab.is_none() && !watched.main_frame.is_empty() {
             report.late = match follow_late_navigation(

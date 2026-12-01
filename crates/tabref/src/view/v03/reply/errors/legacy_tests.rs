@@ -28,7 +28,7 @@ fn reply(code: RefusalCode, message: &str, hint: &str) -> (String, Value) {
     (text, json)
 }
 
-pub(super) fn render(refusal: &Refusal, target_name: &str) -> (String, Value) {
+fn render(refusal: &Refusal, target_name: &str) -> (String, Value) {
     with_context(target_name, 12, |context| {
         let display = display_refusal(refusal, context).unwrap();
         let reply = render_error(&display, &[], None, context.refs);
@@ -44,7 +44,7 @@ pub(super) fn render(refusal: &Refusal, target_name: &str) -> (String, Value) {
     })
 }
 
-fn with_context<T>(
+pub(super) fn with_context<T>(
     target_name: &str,
     number: u32,
     render: impl FnOnce(&mut RefusalContext<'_>) -> T,

@@ -57,13 +57,7 @@ impl LegacyEngine<'_> {
                         None,
                     ),
                 )),
-                Err(error) if error.kind() == Some(NOT_RENDERED) => {
-                    let mut refusal = refusal(error);
-                    if let Some(details) = refusal.details.as_object_mut() {
-                        details.remove("backend_node_id");
-                    }
-                    Err(refusal)
-                }
+                Err(error) if error.kind() == Some(NOT_RENDERED) => Err(refusal(error)),
                 Err(error) => standalone_error(
                     id,
                     self.version,
@@ -177,7 +171,7 @@ impl LegacyEngine<'_> {
                     Err(error) => return Err(scroll_error(error, true)),
                 }
             }
-            if !head.found && deadline.is_expired() {
+            if !stopped && !head.found && deadline.is_expired() {
                 head.capped = true;
                 head.end_confirmed = false;
                 break;

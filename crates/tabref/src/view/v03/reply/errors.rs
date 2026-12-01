@@ -306,10 +306,16 @@ pub(crate) fn display_target_refusal(
                 _ => return None,
             }
         }
-        CdpNodeNotRendered => line(
-            "The target has no rendered box to act on",
-            Some("The element may be hidden or detached from layout; refresh the snapshot"),
-        ),
+        CdpNodeNotRendered => {
+            let subject = context.target.map_or_else(
+                || "that element".to_owned(),
+                |target| token(context, target).0,
+            );
+            line(
+                format!("{subject} has no rendered box to act on"),
+                Some("tabref see"),
+            )
+        }
         DeadlineBeforeSend => line(
             "the time limit ran out before anything was sent",
             Some("raise --timeout"),
