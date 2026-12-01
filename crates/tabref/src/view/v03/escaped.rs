@@ -1,5 +1,30 @@
 use tabref_page::escape_line;
 
+pub(super) fn printed_text_width(text: &str) -> usize {
+    text.chars()
+        .map(|ch| 1 + usize::from(matches!(ch, '[' | ']')))
+        .sum()
+}
+
+pub(super) fn starts_like_structure(text: &str) -> bool {
+    [
+        "#",
+        "--",
+        "- ",
+        "…",
+        "page ",
+        "table ",
+        "list ",
+        "dialog ",
+        "alert ",
+        "frame ",
+        "frames:",
+        "not read:",
+    ]
+    .iter()
+    .any(|start| text.starts_with(start))
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Escaped {
     pub text: String,

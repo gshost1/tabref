@@ -167,13 +167,18 @@ fn labelled_block_inlines_a_single_unlabelled_nested_line() {
 #[test]
 fn flow_packs_110_characters_but_splits_111() {
     let mut page = model(MAIN);
-    let first = "a".repeat(42);
-    for (width, second) in [(110, "b".repeat(43)), (111, "b".repeat(44))] {
-        page.body.items = vec![control(101, "select", &first), button(102, &second)];
+    let first = "a".repeat(24);
+    let second = "b".repeat(24);
+    for (width, third) in [(110, "c".repeat(24)), (111, "c".repeat(25))] {
+        page.body.items = vec![
+            control(101, "select", &first),
+            button(102, &second),
+            button(103, &third),
+        ];
         let mut refs = RefBook::memory(&page.tab, 1, HashMap::new());
         let rendered = render_main(&page, None, &ViewOptions::default(), &mut refs);
-        let left = format!("[e1 select {first}]");
-        let right = format!("[e2 button {second}]");
+        let left = format!("[e1 select {first}] [e2 button {second}]");
+        let right = format!("[e3 button {third}]");
         let packed = format!("{left} {right}");
         assert_eq!(packed.chars().count(), width);
         let expected = if width == 110 {
@@ -190,6 +195,54 @@ fn flow_packs_110_characters_but_splits_111() {
                 .collect::<Vec<_>>(),
             expected
         );
+    }
+}
+
+#[test]
+fn controls_pack_at_40_printed_characters_but_stand_alone_at_41() {
+    let mut page = model(MAIN);
+    for role in ["button", "select"] {
+        for (width, name, printed) in [
+            (40, "é".repeat(28), "é".repeat(28)),
+            (
+                41,
+                format!("{}[", "é".repeat(27)),
+                format!("{}\\[", "é".repeat(27)),
+            ),
+        ] {
+            page.body.items = vec![
+                button(101, "Before"),
+                text(102, "Label"),
+                control(103, role, &name),
+                button(104, "After"),
+            ];
+            let token = format!("[e2 {role} {printed}]");
+            assert_eq!(token.chars().count(), width);
+            let mut refs = RefBook::memory(&page.tab, 1, HashMap::new());
+            let rendered = render_main(&page, None, &ViewOptions::default(), &mut refs);
+            let expected = match (width, role) {
+                (40, "select") => vec![format!(
+                    "[e1 button Before] · Label · {token} [e3 button After]"
+                )],
+                (40, _) => vec![format!(
+                    "[e1 button Before] Label {token} [e3 button After]"
+                )],
+                _ => vec![
+                    "[e1 button Before] Label".into(),
+                    token,
+                    "[e3 button After]".into(),
+                ],
+            };
+            assert_eq!(
+                rendered
+                    .text
+                    .lines()
+                    .skip(1)
+                    .take_while(|line| !line.starts_with("-- "))
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
     }
 }
 

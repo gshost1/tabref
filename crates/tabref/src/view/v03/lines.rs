@@ -1,11 +1,11 @@
 use tabref_core::contract::{Control, NodeId};
 
-use super::escaped::Escaped;
+use super::escaped::{Escaped, printed_text_width, starts_like_structure};
 use super::ref_book::Numbering;
 use super::tokens::{ControlOptions, format_control};
 
 pub(super) const PACK_MAX: usize = 110;
-const SHORT_TEXT_MAX: usize = 40;
+const ITEM_MAX: usize = 40;
 
 pub(super) enum Part<'a> {
     Text(NodeId, String),
@@ -25,7 +25,7 @@ impl Part<'_> {
 
     pub(super) fn form_item(&self) -> bool {
         match self {
-            Self::Text(_, text) => text.chars().count() <= SHORT_TEXT_MAX,
+            Self::Text(_, text) => printed_text_width(text) <= ITEM_MAX,
             Self::Control(control, _) => control.role == "button" || self.form_control(),
             Self::Separator(_) => false,
         }
@@ -197,7 +197,12 @@ impl Line<'_> {
             join(&mut proposed, &self.prefix);
             for (index, part) in self.parts.iter().enumerate() {
                 let (text, _, _) = part.render(numbers, url, options);
-                append(&mut proposed, part, &text, self.flow_separator(index));
+                append(
+                    &mut proposed,
+                    part,
+                    &text,
+                    self.flow_separator(index, self.form),
+                );
             }
             numbers.rewind(mark);
             if depth * 2 + proposed.text.chars().count() <= PACK_MAX {
@@ -223,6 +228,9 @@ impl Line<'_> {
             prefix.append(&self.prefix);
         }
         let mut spans = Vec::new();
+        let mut previous_standalone = false;
+        let mut form_end = 0;
+        let mut form = false;
         for (index, part) in self.parts.iter().enumerate() {
             let mark = numbers.mark();
             let (mut text, mut id, mut reference) = part.render(numbers, url, options);
@@ -230,17 +238,23 @@ impl Line<'_> {
                 Part::Control(_, labels) => Some(labels),
                 _ => None,
             };
-            let separator = self.flow_separator(index);
+            let standalone = labels.is_some() && text.text.chars().count() > ITEM_MAX;
+            if standalone {
+                form_end = index + 1;
+                form = false;
+            } else if self.form && index >= form_end {
+                let (len, contains_form) = form_run(&self.parts[index..], numbers, url, options);
+                form_end = index + len;
+                form = contains_form;
+            }
+            let separator = self.flow_separator(index, form);
             if self.wrap
                 && !spans.is_empty()
-                && if self.form {
-                    packed_width(depth, &prefix, part, &text, separator) > PACK_MAX
-                } else {
-                    labels.is_some()
-                        && matches!(self.parts[index - 1], Part::Control(..))
-                        && depth * 2 + prefix.text.chars().count() + 1 + text.text.chars().count()
-                            > PACK_MAX
-                }
+                && (standalone
+                    || previous_standalone
+                    || ((form
+                        || labels.is_some() && matches!(self.parts[index - 1], Part::Control(..)))
+                        && packed_width(depth, &prefix, part, &text, separator) > PACK_MAX))
             {
                 numbers.rewind(emit(
                     output(
@@ -261,6 +275,8 @@ impl Line<'_> {
             }
             let separator = if spans.is_empty() { "" } else { separator };
             let start = append(&mut prefix, part, &text, separator);
+            previous_standalone =
+                (labels.is_some() || form) && prefix.text[start..].chars().count() > ITEM_MAX;
             if let Some(id) = id {
                 let end = depth * 2 + prefix.text.len();
                 spans.push(Span {
@@ -282,8 +298,8 @@ impl Line<'_> {
         }
     }
 
-    fn flow_separator(&self, index: usize) -> &'static str {
-        if self.form
+    fn flow_separator(&self, index: usize, form: bool) -> &'static str {
+        if form
             && index > 0
             && (matches!(self.parts[index - 1], Part::Text(..))
                 || matches!(self.parts[index], Part::Text(..)))
@@ -295,23 +311,28 @@ impl Line<'_> {
     }
 }
 
-fn starts_like_structure(text: &str) -> bool {
-    [
-        "#",
-        "--",
-        "- ",
-        "…",
-        "page ",
-        "table ",
-        "list ",
-        "dialog ",
-        "alert ",
-        "frame ",
-        "frames:",
-        "not read:",
-    ]
-    .iter()
-    .any(|start| text.starts_with(start))
+fn form_run(
+    parts: &[Part<'_>],
+    numbers: &mut Numbering<'_>,
+    url: &str,
+    options: ControlOptions,
+) -> (usize, bool) {
+    let mark = numbers.mark();
+    let mut contains_form = false;
+    let len = parts
+        .iter()
+        .take_while(|part| {
+            if matches!(part, Part::Control(..))
+                && part.render(numbers, url, options).0.text.chars().count() > ITEM_MAX
+            {
+                return false;
+            }
+            contains_form |= part.form_control();
+            true
+        })
+        .count();
+    numbers.rewind(mark);
+    (len, contains_form)
 }
 
 fn output(depth: usize, text: Escaped, ids: Vec<NodeId>, spans: Vec<Span>, after: u32) -> Output {
