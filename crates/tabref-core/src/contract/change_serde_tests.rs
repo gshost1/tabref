@@ -56,6 +56,7 @@ fn every_change_and_item_variant_round_trips() {
             key: None,
             label: None,
             stable: Some(stable()),
+            rows_below: None,
         },
         Change::Meta {
             frames: frames(),
