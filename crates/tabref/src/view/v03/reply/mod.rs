@@ -16,7 +16,7 @@ pub(crate) use delta::{
 };
 pub(crate) use errors::{
     ErrorDisplay, ErrorInput, ErrorText, RefusalContext, display_refusal, display_target_refusal,
-    refusal_details, refusal_text,
+    refusal_details, refusal_text, stale_message,
 };
 pub(crate) use json::{action_json, error_json};
 pub(crate) use notes::{note_receipt, notes_line};

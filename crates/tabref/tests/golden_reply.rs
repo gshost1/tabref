@@ -248,6 +248,9 @@ fn replay(replay: Replay, json_golden: &Path, differences: &mut String) -> Reply
                 },
             )
             .unwrap_or_else(|| panic!("missing refusal detail for {:?}", refusal.code));
+            if refusal.code == tabref_core::contract::RefusalCode::CdpNodeGone {
+                assert_eq!(display.code, "cdp_node_gone");
+            }
             if matches!(
                 refusal.code,
                 tabref_core::contract::RefusalCode::CdpOptionUnavailable

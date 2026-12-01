@@ -4,7 +4,7 @@ use tabref_page::{cut_chars, escape_line, squash};
 
 use super::super::RefBook;
 use super::super::body::{Node, find};
-use super::super::tokens::{escape_brackets, quote_label};
+use super::super::tokens::{escape_brackets, quote_label, retired_token};
 use super::page_text::token as control_token;
 mod legacy;
 mod locate;
@@ -201,9 +201,10 @@ pub(crate) fn display_target_refusal(
             ),
             None,
         ),
-        StaleRef => {
+        StaleRef | CdpNodeGone if refusal.code == StaleRef || target_is_ref => {
             let target = context.target?;
-            let (old, number) = token(context, target);
+            let number = remember_subject(context, target);
+            let old = retired_token(target, number);
             let reference =
                 number.map_or_else(|| "the target".to_owned(), |number| format!("e{number}"));
             let mut matching = context.model.ref_order.iter().filter_map(|entry| {
@@ -224,7 +225,7 @@ pub(crate) fn display_target_refusal(
                 .map(|control| format!("fresh: {}", token(context, control).0));
             show_update = hint.is_none();
             ErrorText {
-                message: format!("{reference} is gone (was {old})"),
+                message: stale_message(&reference, Some(&old)),
                 hint,
             }
         }
@@ -348,7 +349,19 @@ fn line(message: impl Into<String>, hint: Option<&str>) -> ErrorText {
     }
 }
 
+pub(crate) fn stale_message(reference: &str, old: Option<&str>) -> String {
+    match old {
+        Some(old) => format!("{reference} is gone (was {old})"),
+        None => format!("{reference} is gone"),
+    }
+}
+
 fn token(context: &mut RefusalContext<'_>, control: &Control) -> (String, Option<u32>) {
+    let number = remember_subject(context, control);
+    (control_token(control, number, &context.model.url), number)
+}
+
+fn remember_subject(context: &mut RefusalContext<'_>, control: &Control) -> Option<u32> {
     context.refs.select_tab(&context.model.tab);
     let mut numbers = context.refs.numbering();
     let number = if control.addressable {
@@ -357,15 +370,17 @@ fn token(context: &mut RefusalContext<'_>, control: &Control) -> (String, Option
         None
     };
     numbers.finish();
-    context
-        .refs
-        .remember_control(control, &context.model.tab, &context.model.url, false);
-    (control_token(control, number, &context.model.url), number)
+    context.refs.remember_control(control, &context.model.tab);
+    number
 }
 
 #[cfg(test)]
 #[path = "errors/target_kind_tests.rs"]
 mod target_kind_tests;
+
+#[cfg(test)]
+#[path = "errors/node_gone_tests.rs"]
+mod node_gone_tests;
 
 #[cfg(test)]
 mod timeout_tests {

@@ -94,25 +94,19 @@ impl RefBook {
         Ok((owner.to_owned(), id))
     }
 
-    pub(crate) fn printed_token(&self, reference: &str) -> Option<String> {
+    pub(crate) fn retired_token(&self, reference: &str) -> Option<String> {
         self.store
             .as_ref()?
-            .read_state(&token_key(parse_number(reference)?))
+            .read_state(&identity_key(parse_number(reference)?))
     }
 
-    pub(crate) fn remember_printed(&self, model: &PageModel, ids: &[NodeId], full: bool) {
-        fn visit(
-            book: &RefBook,
-            model: &PageModel,
-            block: &Block,
-            ids: &HashSet<NodeId>,
-            full: bool,
-        ) {
+    pub(crate) fn remember_printed(&self, model: &PageModel, ids: &[NodeId]) {
+        fn visit(book: &RefBook, model: &PageModel, block: &Block, ids: &HashSet<NodeId>) {
             for item in &block.items {
                 match item {
-                    Item::Block(child) => visit(book, model, child, ids, full),
+                    Item::Block(child) => visit(book, model, child, ids),
                     Item::Control(control) if ids.contains(&control.id) => {
-                        book.remember_control(control, &model.tab, &model.url, full);
+                        book.remember_control(control, &model.tab);
                     }
                     _ => {}
                 }
@@ -121,19 +115,19 @@ impl RefBook {
         if self.store.is_some() {
             let ids = ids.iter().copied().collect();
             for block in [&model.dialogs, &model.body] {
-                visit(self, model, block, &ids, full);
+                visit(self, model, block, &ids);
             }
         }
     }
 
-    pub(crate) fn remember_control(&self, control: &Control, tab: &str, url: &str, full: bool) {
+    pub(crate) fn remember_control(&self, control: &Control, tab: &str) {
         if let Some(store) = &self.store
             && let Some(number) = self.number(tab, control.id)
         {
-            let key = token_key(number);
-            let token = super::tokens::control_token(control, Some(number), url, full);
-            if store.read_state(&key).as_deref() != Some(token.text.as_str()) {
-                let _ = store.write_state(&key, &token.text);
+            let key = identity_key(number);
+            let token = super::tokens::retired_token(control, Some(number));
+            if store.read_state(&key).as_deref() != Some(token.as_str()) {
+                let _ = store.write_state(&key, &token);
             }
         }
     }
@@ -261,8 +255,8 @@ fn parse_number(reference: &str) -> Option<u32> {
         .ok()
 }
 
-fn token_key(number: u32) -> String {
-    format!("refs-v03-token-{number}")
+fn identity_key(number: u32) -> String {
+    format!("refs-v03-identity-{number}")
 }
 
 fn node_key(tab: &str, id: NodeId) -> String {
