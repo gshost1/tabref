@@ -1,6 +1,13 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><title>Browser dialogs</title>
-<style>button { width: 100px; height: 28px }</style>
+<link rel="stylesheet" href="receipt-layout.css">
+<style>
+  body { font-size: 0; }
+  h1 { font-size: 32px; }
+  p { font-size: 16px; }
+  button { width: 100px; font-size: 13px; vertical-align: top; }
+  button + button { margin-left: 4px; }
+</style>
 <h1>Browser dialogs</h1>
 <button onclick="result.textContent = confirm('Keep this order?') ? 'Kept' : 'Discarded'">Confirm</button>
 <button onclick="alert('Review this order'); result.textContent = 'Reviewed'">Alert</button>

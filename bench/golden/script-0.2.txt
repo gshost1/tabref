@@ -203,7 +203,6 @@ open --launch --download-dir TMP/downloads URL/download.html
 --json click Export
 
 # views-json-with-snapshot-ids
-#! excluded: JSON data.snapshot_id
 open --launch URL/view/definitions.html
 --json open URL/view/definitions.html
 --json snap
@@ -219,23 +218,19 @@ open URL/view/hidden.html
 --json tab 0
 
 # change-navigation-json
-#! excluded: JSON data.page.snapshot_id
 open --launch URL/change_report_form_error.html
 --json click 'Save ticket'
 
 # dialogs-json
-#! excluded: JSON data.dialogs[].tab
 open --launch URL/dialogs.html
 --json --dialog dismiss click Confirm
 --json click Alert
 --json --dialog accept=Ada click Prompt
 
 # disabled-refusal-json
-#! excluded: JSON error.details.waited_ms
 open --launch URL/controls.html
 --json click Locked
 
 # unsupported-type-json
-#! excluded: JSON error.details.backend_node_id
 open --launch URL/controls.html
 --json type Quantity 2

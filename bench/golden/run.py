@@ -15,6 +15,8 @@ REF = r"(?:@s[A-Za-z0-9]+:)?e[0-9]+"
 PATH_USE = re.compile(r"(?<![\w-])(URL|TMP|FIXTURES)(?=/|$)")
 GLOBAL_VALUE_OPTIONS = {"--cdp", "--tab", "--timeout", "--dialog"}
 TARGET_ID = rb"(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8})"
+JSON_TOKEN = re.compile(rb'"(?:[^"\\]|\\.)*"|[{}\[\]:,]|[^\s"{}\[\]:,]+')
+SNAPSHOT_PATHS = {(b'"data"', b'"snapshot_id"'), (b'"data"', b'"page"', b'"snapshot_id"')}
 
 
 def sections():
@@ -75,12 +77,50 @@ def command_args(args):
     return []
 
 
+def json_leaves(tokens, path=(), token=None):
+    token = next(tokens) if token is None else token
+    if token[0] == b"{":
+        while (key := next(tokens))[0] != b"}":
+            next(tokens)
+            yield from json_leaves(tokens, (*path, key[0]))
+            if next(tokens)[0] == b"}":
+                break
+    elif token[0] == b"[":
+        while (item := next(tokens))[0] != b"]":
+            yield from json_leaves(tokens, (*path, None), item)
+            if next(tokens)[0] == b"]":
+                break
+    else:
+        yield path, token
+
+
+def normalize_json_ids(data):
+    start = 0
+    output = bytearray()
+    for path, token in json_leaves(JSON_TOKEN.finditer(data)):
+        if path in SNAPSHOT_PATHS and token[0].startswith(b'"'):
+            replacement = b'"SNAP"'
+        elif path[:1] == (b'"data"',) and path[-3:] == (b'"dialogs"', None, b'"tab"') and re.fullmatch(
+            rb'"' + TARGET_ID + rb'"', token[0]
+        ):
+            replacement = b'"TARGET"'
+        else:
+            continue
+        output.extend(data[start:token.start()])
+        output.extend(replacement)
+        start = token.end()
+    output.extend(data[start:])
+    return bytes(output)
+
+
 def normalize_receipt(data, args, exit_code, is_stdout):
-    data = re.sub(rb'("elapsed_ms":)[0-9]+', rb"\g<1>N", data)
+    is_json = "--json" in args
+    if is_json and is_stdout and data.startswith(b"{"):
+        data = normalize_json_ids(data)
+    data = re.sub(rb'("(?:elapsed_ms|waited_ms|backend_node_id)":)[0-9]+', rb"\g<1>N", data)
     if exit_code or not is_stdout:
         return data
     command = command_args(args)
-    is_json = "--json" in args
     if command[:1] == ["close"] and "--browser" in command[1:]:
         if is_json:
             return re.sub(rb'("(?:pid|stopped_daemon)":)[0-9]+', rb"\g<1>PID", data)
