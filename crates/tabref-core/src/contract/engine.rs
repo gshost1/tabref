@@ -56,6 +56,14 @@ pub trait Engine {
         deadline: Deadline,
     ) -> Result<Look, AppError>;
     fn changes_since(&mut self, tab: &TabId, since: u64) -> Result<Since, AppError>;
+    #[allow(clippy::result_large_err)]
+    fn resolve(
+        &mut self,
+        tab: &TabId,
+        target: &Target,
+        action: Option<&Action>,
+        deadline: Deadline,
+    ) -> Result<NodeId, Refusal>;
     /// A transport failure before input was sent is a refusal.
     #[allow(
         clippy::result_large_err,

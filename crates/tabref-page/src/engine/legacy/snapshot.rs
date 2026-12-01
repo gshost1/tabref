@@ -149,7 +149,7 @@ impl LegacyEngine<'_> {
         })
     }
 
-    fn read_loaders(&mut self, capture: &Capture, deadline: Deadline) -> Loaders {
+    pub(super) fn read_loaders(&mut self, capture: &Capture, deadline: Deadline) -> Loaders {
         let mut loaders: Loaders = capture
             .snapshot
             .origins

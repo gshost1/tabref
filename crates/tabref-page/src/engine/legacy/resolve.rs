@@ -1,11 +1,11 @@
-use tabref_core::contract::{Deadline, NodeId, TabId, Target};
+use tabref_core::contract::{Action, Deadline, NodeId, Refusal, ScrollTo, TabId, Target};
 use tabref_core::{AppError, ErrorCode};
 
 use super::{
     LegacyEngine,
     id::element_id,
     refusal_details::{ControlDetails, ResolutionDetails},
-    refusals::{target_kind, with_fresh_marker},
+    refusals::{refusal, target_kind, with_fresh_marker},
 };
 use crate::locate::locate_node::locate_with_candidates;
 use crate::{ElementToken, LocateIntent, PageSession, locate, snapshot_page_within_budget};
@@ -18,13 +18,116 @@ pub(super) struct Resolved {
     pub(super) known: Vec<String>,
 }
 
+pub(super) enum ResolvedTarget {
+    Page(NodeId, PageSession),
+    Element(Resolved),
+}
+
+impl ResolvedTarget {
+    pub(super) fn id(&self) -> NodeId {
+        match self {
+            Self::Page(id, _) => *id,
+            Self::Element(element) => element.id,
+        }
+    }
+}
+
 pub(super) enum RefResolution {
     Read,
     AllowHidden,
     WaitUntilShown,
 }
 
+#[allow(clippy::result_large_err)]
+pub(super) fn validate_request(action: Option<&Action>, deadline: Deadline) -> Result<(), Refusal> {
+    if deadline.is_expired() {
+        return Err(refusal(deadline.timeout_error()));
+    }
+    if let Some(Action::Click { count }) = action
+        && !(1..=3).contains(count)
+    {
+        return Err(refusal(AppError::invalid_args(
+            "click count must be between 1 and 3",
+        )));
+    }
+    Ok(())
+}
+
 impl LegacyEngine<'_> {
+    #[allow(clippy::result_large_err, clippy::too_many_arguments)]
+    pub(super) fn resolve_address(
+        &mut self,
+        tab: &TabId,
+        target: &Target,
+        action: Option<&Action>,
+        acting: bool,
+        deadline: Deadline,
+        details: &mut ResolutionDetails,
+    ) -> Result<ResolvedTarget, Refusal> {
+        if let Target::Block(label) = target
+            && action.is_some()
+        {
+            let (id, page, token) = self.scroll_block(tab, label, deadline)?;
+            if !matches!(action, Some(Action::Scroll(ScrollTo::Into(_)))) {
+                return Ok(ResolvedTarget::Element(Resolved {
+                    id,
+                    page,
+                    token,
+                    subject: label.clone(),
+                    known: Vec::new(),
+                }));
+            }
+        }
+        if let Some(Action::Scroll(ScrollTo::Into(id))) = action {
+            return self
+                .resolve_control(
+                    tab,
+                    &Target::Id(*id),
+                    (LocateIntent::Click, acting),
+                    deadline,
+                    Some(details),
+                )
+                .map(ResolvedTarget::Element)
+                .map_err(refusal);
+        }
+        match target {
+            Target::Page if action.is_some() => {
+                return Ok(ResolvedTarget::Page(
+                    super::id::hash(tab),
+                    self.attach(tab, deadline).map_err(refusal)?,
+                ));
+            }
+            Target::Css(selector) if action.is_some() => {
+                let page = self.attach(tab, deadline).map_err(refusal)?;
+                let token =
+                    super::upload_css::resolve(self.connection, &page, selector, acting, deadline)
+                        .map_err(refusal)?;
+                return Ok(ResolvedTarget::Element(Resolved {
+                    id: super::control_id(&token),
+                    page,
+                    token,
+                    subject: selector.clone(),
+                    known: Vec::new(),
+                }));
+            }
+            _ => {}
+        }
+        let mut find =
+            |intent| self.resolve_control(tab, target, (intent, acting), deadline, Some(details));
+        let result = match action {
+            Some(Action::Focus) if matches!(target, Target::Locate(_)) => field_then_control(find),
+            Some(Action::Fill { .. } | Action::Type { .. } | Action::Append { .. }) => {
+                find(LocateIntent::Fill)
+            }
+            Some(Action::Select { .. }) => find(LocateIntent::Select),
+            Some(Action::SetChecked(_)) => find(LocateIntent::Check),
+            Some(Action::Hover) => find(LocateIntent::Hover),
+            Some(_) => find(LocateIntent::Click),
+            None => find(LocateIntent::Read),
+        };
+        result.map(ResolvedTarget::Element).map_err(refusal)
+    }
+
     pub(super) fn element(
         &mut self,
         tab: &TabId,
@@ -136,22 +239,25 @@ impl LegacyEngine<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn resolve(
+    pub(super) fn resolve_control(
         &mut self,
         tab: &TabId,
-        target: Target,
-        intent: LocateIntent,
+        target: &Target,
+        (intent, acting): (LocateIntent, bool),
         deadline: Deadline,
         mut details: Option<&mut ResolutionDetails>,
     ) -> Result<Resolved, AppError> {
         let (id, token, subject, known) = match target {
             Target::Id(id) => {
-                let resolution = resolution_for(intent);
+                let resolution = match resolution_for(intent) {
+                    RefResolution::WaitUntilShown if !acting => RefResolution::AllowHidden,
+                    resolution => resolution,
+                };
                 (
-                    id,
+                    *id,
                     self.resolve_id(
                         tab,
-                        id,
+                        *id,
                         resolution,
                         deadline,
                         details.as_deref_mut().map(|details| &mut details.control),
@@ -165,15 +271,15 @@ impl LegacyEngine<'_> {
                 let snapshot = snapshot_page_within_budget(self.connection, &page, deadline)?;
                 let found = if let Some(details) = &mut details {
                     let mut candidates = Vec::new();
-                    locate_with_candidates(&snapshot.tree, &locator, intent, Some(&mut candidates))
+                    locate_with_candidates(&snapshot.tree, locator, intent, Some(&mut candidates))
                         .inspect_err(|_| {
-                            details.candidates = candidates
-                                .into_iter()
-                                .filter_map(ControlDetails::candidate)
-                                .collect();
-                        })?
+                        details.candidates = candidates
+                            .into_iter()
+                            .filter_map(ControlDetails::candidate)
+                            .collect();
+                    })?
                 } else {
-                    locate(&snapshot.tree, &locator, intent)?
+                    locate(&snapshot.tree, locator, intent)?
                 };
                 let mut subject = found.name.map_or_else(
                     || found.role.clone(),
@@ -207,6 +313,7 @@ impl LegacyEngine<'_> {
         };
         if let Some(details) = details {
             details.token = Some(token.clone());
+            details.addressed = Some(id);
         }
         let page = self.attach(&token.target_id, deadline)?;
         Ok(Resolved {

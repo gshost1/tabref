@@ -3,12 +3,13 @@ use serde_json::{Value, json};
 use tabref_cdp::{PageSession, is_protocol_error, list_frames};
 use tabref_core::{AppError, Deadline, DeliverySemantics, ErrorCode};
 
-/// Resolves one file input in the current tab's main document, including
-/// hidden inputs. Explicit CSS never falls back to a nearby input.
+/// Resolves one element in the current tab's main document, including
+/// hidden inputs. For dispatch, it must be a file input.
 pub(super) fn resolve(
     connection: &mut CdpConnection,
     page: &PageSession,
     selector: &str,
+    require_file: bool,
     deadline: Deadline,
 ) -> Result<ElementToken, AppError> {
     if selector.trim().is_empty() {
@@ -80,7 +81,7 @@ pub(super) fn resolve(
                         .is_some_and(|kind| kind.eq_ignore_ascii_case("file"))
             })
         });
-    if !is_file {
+    if require_file && !is_file {
         return Err(selector_error(
             ErrorCode::InvalidArgs,
             "upload_css_not_file_input",
