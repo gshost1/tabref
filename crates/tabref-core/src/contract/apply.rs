@@ -3,6 +3,7 @@ use std::{collections::HashSet, error::Error, fmt};
 use serde::{Deserialize, Serialize};
 
 use super::changes::{HeaderStage, RecordEdits, check_record_placement};
+use super::nested_removal::Removals;
 use super::state_order::state_key;
 use super::{Block, BlockKind, Change, ChangeSet, Item, NodeId, PageModel};
 
@@ -40,6 +41,7 @@ pub enum ApplyErrorReason {
     StateAbsent { id: NodeId, state: String },
     StateAlreadyPresent { id: NodeId, state: String },
     InvalidStateOrder(NodeId),
+    NestedRemoval(NodeId),
     TitleMismatch,
     UrlMismatch,
 }
@@ -86,6 +88,7 @@ pub fn apply(model: &PageModel, set: &ChangeSet) -> Result<PageModel, ApplyError
         });
     }
 
+    let mut removals = Removals::new(model);
     let mut model = model.clone();
     let mut seen = HashSet::from([model.body.id]);
     if !seen.insert(model.dialogs.id) {
@@ -108,6 +111,10 @@ pub fn apply(model: &PageModel, set: &ChangeSet) -> Result<PageModel, ApplyError
         check_record_placement(record, index, set.records.len(), &mut stage)?;
         edits
             .check(record)
+            .and_then(|()| match record {
+                Change::Removed { id, .. } => removals.check(*id),
+                _ => Ok(()),
+            })
             .and_then(|()| apply_record(&mut model, record, &mut seen, &mut added))
             .map_err(|reason| ApplyError {
                 index: Some(index),
