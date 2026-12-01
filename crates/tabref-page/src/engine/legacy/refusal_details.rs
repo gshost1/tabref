@@ -119,23 +119,23 @@ impl ActionDetails {
     pub(super) fn enrich(self, mut refusal: Refusal) -> Refusal {
         use RefusalCode::*;
 
-        if self.verb == "select"
-            && let (Some(token), Some(error)) = (&self.resolution.token, &refusal.legacy)
+        if let Some(error) = &refusal.legacy
             && let Some(id) = self.resolution.addressed
-            && error.code == ErrorCode::ActionNotSupported
-            && error.message == format!("DOM node {} is not a <select>", token.backend_node_id)
+            && let Some((expected, actual)) = self.element_kind(error)
         {
             refusal.code = TargetKind;
             refusal.candidates = vec![id];
-            let kind = self.resolution.control.as_ref().map_or_else(
-                || "an element".to_owned(),
-                |control| with_indefinite_article(&control.role),
-            );
+            let kind = actual.unwrap_or_else(|| {
+                self.resolution.control.as_ref().map_or_else(
+                    || "an element".to_owned(),
+                    |control| with_indefinite_article(&control.role),
+                )
+            });
             refusal.details = json!({
                 "kind": "target_kind",
-                "verb": "select",
+                "verb": self.verb,
                 "target_kind": kind,
-                "expected": "a select",
+                "expected": expected,
             });
             return refusal;
         }
@@ -234,6 +234,51 @@ impl ActionDetails {
             refusal.details["target"] = json!(control);
         }
         refusal
+    }
+
+    fn element_kind(
+        &self,
+        error: &tabref_core::AppError,
+    ) -> Option<(&'static str, Option<String>)> {
+        if error.code != ErrorCode::ActionNotSupported {
+            return None;
+        }
+        let backend = || {
+            self.resolution
+                .token
+                .as_ref()
+                .map(|token| token.backend_node_id)
+        };
+        let input_kind = || error.details.as_ref()?.get("input_type")?.as_str();
+        match self.verb {
+            "select"
+                if backend().is_some_and(|id| {
+                    error.message == format!("DOM node {id} is not a <select>")
+                }) =>
+            {
+                Some(("a select", None))
+            }
+            "check" | "uncheck"
+                if backend().is_some_and(|id| {
+                    error.message == format!("DOM node {id} has no checked state")
+                }) =>
+            {
+                Some(("a checkbox", None))
+            }
+            "upload" if error.kind() == Some("no_file_input") => Some(("a file input", None)),
+            "type" | "append" if error.kind() == Some("cdp_whole_value_input") => Some((
+                "a text field",
+                Some(with_indefinite_article(&format!("{} input", input_kind()?))),
+            )),
+            "fill" if error.kind() == Some("cdp_input_part") => Some((
+                "a whole input",
+                Some(format!(
+                    "a part of {}",
+                    with_indefinite_article(&format!("{} input", input_kind()?))
+                )),
+            )),
+            _ => None,
+        }
     }
 }
 

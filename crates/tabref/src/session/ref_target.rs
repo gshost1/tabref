@@ -82,11 +82,8 @@ impl Session {
     }
 
     fn resolve(&mut self, text: &str, allow_hidden: bool) -> Result<(RefTarget, bool), AppError> {
-        let ref_id = match short_element(text) {
-            Some(element) => self.expand_short_ref(element)?,
-            None => RefId::parse(text)?,
-        };
-        let (map, entry) = self.store().entry(&ref_id)?;
+        let short_tab = is_short_ref(text).then(|| self.tab_id()).transpose()?;
+        let (ref_id, map, entry) = self.lookup_ref(text, short_tab.as_deref())?;
         if entry.token.is_empty() {
             return Err(self.in_another_tab(ref_id.element));
         }
@@ -135,18 +132,27 @@ impl Session {
         Ok((target, false))
     }
 
-    fn expand_short_ref(&mut self, element: u32) -> Result<RefId, AppError> {
-        let tab = self.tab_id()?;
-        let latest = self
-            .store()
-            .read_state(&latest_name(&tab))
-            .map(|id| id.trim().to_owned())
-            .ok_or_else(|| {
-                AppError::invalid_args(format!(
-                    "e{element} needs a snapshot of this tab; run 'tabref snap' first"
-                ))
-            })?;
-        Ok(RefId::new(latest, element))
+    /// Reads the entry and the snapshot it belongs to without changing tabs
+    /// or asking the browser. The caller supplies the tab for a short ref.
+    pub(crate) fn lookup_ref(
+        &self,
+        text: &str,
+        short_tab: Option<&str>,
+    ) -> Result<(RefId, RefMap, RefEntry), AppError> {
+        let ref_id = if let Some(element) = short_element(text) {
+            let latest = short_tab
+                .and_then(|tab| self.store().read_state(&latest_name(tab)))
+                .ok_or_else(|| {
+                    AppError::invalid_args(format!(
+                        "e{element} needs a snapshot of this tab; run 'tabref snap' first"
+                    ))
+                })?;
+            RefId::new(latest.trim(), element)
+        } else {
+            RefId::parse(text)?
+        };
+        let (map, entry) = self.store().entry(&ref_id)?;
+        Ok((ref_id, map, entry))
     }
 
     /// The refs a new snapshot of `tab_id` starts from: the tab's latest
@@ -206,7 +212,7 @@ impl Session {
 
     /// `error` with the elements of a fresh snapshot that carry the stale
     /// ref's role and name, so one more step can use the fresh ref.
-    fn with_fresh_candidate(
+    pub(crate) fn with_fresh_candidate(
         &mut self,
         error: AppError,
         ref_id: &RefId,

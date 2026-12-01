@@ -239,6 +239,13 @@ impl Engine for LegacyEngine<'_> {
             || refusal_details::ActionDetails::for_resolution(target),
             |action| refusal_details::ActionDetails::new(target, action),
         );
+        if let Target::Block(label) = target
+            && !matches!(action, Some(Action::Scroll(_)))
+        {
+            return self
+                .resolve_block_id(tab, label, deadline)
+                .map_err(|error| details.enrich(error));
+        }
         self.resolve_address(
             tab,
             target,

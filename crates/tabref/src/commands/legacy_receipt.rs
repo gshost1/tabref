@@ -2,37 +2,37 @@ use std::collections::HashSet;
 
 use serde_json::{Value, json};
 use tabref_core::contract::legacy::{LegacyLate, LegacyReadback, LegacyReport, LegacyScrollHead};
-use tabref_core::{AccessibilityNode, AppError, ErrorCode, Point, RefEntry, RefId};
+use tabref_core::{AppError, Point, RefEntry, RefId};
 use tabref_page::DownloadRecord;
 
 use super::{click::click_data, focus::focus_receipt, hover::hover_data};
 use crate::session::action_effects::ActionEffects;
-use crate::session::ref_target::append_fresh_candidate;
 
 #[derive(Clone, Copy)]
 pub(super) struct RefWords<'a> {
     pub(super) subject: &'a str,
     pub(super) ref_id: &'a RefId,
     pub(super) entry: &'a RefEntry,
-    pub(super) fresh_tree: Option<&'a AccessibilityNode>,
 }
 
-pub(super) fn error_for_target(mut error: AppError, words: Option<RefWords<'_>>) -> AppError {
+pub(super) fn error_for_target(
+    mut error: AppError,
+    words: Option<RefWords<'_>>,
+    with_fresh_candidate: impl FnOnce(AppError, &RefId, &RefEntry) -> AppError,
+) -> AppError {
     let Some(RefWords {
         subject,
         ref_id,
         entry,
-        fresh_tree,
     }) = words
     else {
         return error;
     };
-    let stale = error.code == ErrorCode::StaleRef && error.message.contains("{ref}");
+    let fresh = error.message.strip_suffix("{fresh}");
     let reference = ref_id.to_string();
-    error.message = error
-        .message
-        .split_inclusive('}')
-        .fold(String::new(), |mut message, part| {
+    let message = fresh.unwrap_or(&error.message).split_inclusive('}').fold(
+        String::new(),
+        |mut message, part| {
             if let Some(prefix) = part.strip_suffix("{subject}") {
                 message.push_str(prefix);
                 message.push_str(subject);
@@ -43,10 +43,14 @@ pub(super) fn error_for_target(mut error: AppError, words: Option<RefWords<'_>>)
                 message.push_str(part);
             }
             message
-        });
-    match fresh_tree {
-        Some(tree) if stale => append_fresh_candidate(error, ref_id, entry, tree),
-        _ => error,
+        },
+    );
+    let marked = fresh.is_some();
+    error.message = message;
+    if marked {
+        with_fresh_candidate(error, ref_id, entry)
+    } else {
+        error
     }
 }
 
@@ -61,10 +65,10 @@ pub(super) struct WatchedReceipt {
 pub(super) fn watched_receipt(
     mut report: LegacyReport,
     downloads: Vec<DownloadRecord>,
-    words: Option<RefWords<'_>>,
+    map_error: impl FnOnce(AppError) -> AppError,
 ) -> Result<WatchedReceipt, AppError> {
     if let Some(error) = report.error.take() {
-        return Err(error_for_target(error, words));
+        return Err(map_error(error));
     }
     Ok(WatchedReceipt {
         effects: ActionEffects {

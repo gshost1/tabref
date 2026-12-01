@@ -1,10 +1,12 @@
 use std::path::Path;
 
 use serde_json::json;
+use tabref_core::contract::Engine;
 use tabref_core::{AppError, resolve_state_root, write_atomic};
 use tabref_page::{ActionNeed, CapturedImage, LocateIntent, capture_screenshot, png_size};
 
 use super::act_target::resolve_target;
+use super::legacy_engine_call::{BoundRef, on_current_page};
 use super::screenshot_path::{default_out, screenshot_path};
 use super::target_spec::TargetSpec;
 use crate::output::outcome::Outcome;
@@ -28,21 +30,42 @@ pub(crate) fn run(
     let (image, of) = match target {
         Some(text) => {
             let spec = TargetSpec::from_arg(text)?;
-            let element = resolve_target(session, &spec, LocateIntent::Read, deadline)?;
-            element.ensure_ready(session, ActionNeed::Shown, deadline)?;
-            let image = capture_screenshot(
-                session.connection(),
-                &element.session,
-                Some(&element.token),
-                deadline,
-            )
-            .map_err(|error| hidden_hint(session, error))?;
-            (image, Some(element.label))
+            if let Some(bound) = BoundRef::lookup(session, &spec, |_| true)? {
+                let label = bound.label();
+                let shot = bound
+                    .call(session, |engine, tab, id| {
+                        engine.screenshot(tab, Some(id), deadline)
+                    })
+                    .map_err(|error| hidden_hint(session, error))?;
+                (
+                    CapturedImage {
+                        png: shot.png,
+                        device_scale: shot.device_scale,
+                    },
+                    Some(label),
+                )
+            } else {
+                let element = resolve_target(session, &spec, LocateIntent::Read, deadline)?;
+                element.ensure_ready(session, ActionNeed::Shown, deadline)?;
+                let image = capture_screenshot(
+                    session.connection(),
+                    &element.session,
+                    Some(&element.token),
+                    deadline,
+                )
+                .map_err(|error| hidden_hint(session, error))?;
+                (image, Some(element.label))
+            }
         }
         None => {
-            let page = session.page()?;
-            let image = capture_screenshot(session.connection(), &page, None, deadline)
-                .map_err(|error| hidden_hint(session, error))?;
+            let shot = on_current_page(session, |engine, tab| {
+                engine.screenshot(tab, None, deadline)
+            })
+            .map_err(|error| hidden_hint(session, error))?;
+            let image = CapturedImage {
+                png: shot.png,
+                device_scale: shot.device_scale,
+            };
             (image, None)
         }
     };

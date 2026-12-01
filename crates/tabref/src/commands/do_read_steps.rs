@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tabref_cdp::{PageSession, navigate};
+use tabref_core::contract::Engine;
 use tabref_core::{AppError, Deadline};
-use tabref_page::{LoadWatch, LocateIntent, PageInfo, Word, evaluate, page_text, read_element};
+use tabref_page::{LoadWatch, LocateIntent, PageInfo, Word, page_text, read_element};
 
 use super::act_target::resolve_target;
 use super::action_report::dialog_lines;
@@ -16,6 +17,8 @@ use super::dialog_report::{error_with_dialogs, kept_page, navigation_dialogs};
 use super::download_lines::{download_json, download_line};
 use super::downloads;
 use super::find;
+use super::js;
+use super::legacy_engine_call::BoundRef;
 use super::new_tab::{in_new_tab, new_tab_address, open_tab};
 use super::open::normalize_url;
 use super::open_settle::settle_after;
@@ -209,19 +212,29 @@ pub(crate) fn read_step(
         });
     }
     let spec = TargetSpec::from_words(args)?;
-    let target = resolve_target(session, &spec, LocateIntent::Read, deadline)?;
-    let reading = read_element(
-        session.connection(),
-        &target.session,
-        &target.token,
-        deadline,
-    )?;
+    let (label, reading) =
+        if let Some(bound) = BoundRef::lookup(session, &spec, super::read::is_field)? {
+            let label = bound.label();
+            let reading = bound.call(session, |engine, tab, id| {
+                engine.read_element(tab, id, deadline)
+            })?;
+            (label, reading)
+        } else {
+            let target = resolve_target(session, &spec, LocateIntent::Read, deadline)?;
+            let reading = read_element(
+                session.connection(),
+                &target.session,
+                &target.token,
+                deadline,
+            )?;
+            (target.label, reading)
+        };
     let shown = match (&reading.value, &reading.text) {
         (Some(value), _) => format!("= {}", quote_text(value)),
         (None, Some(text)) => quote_text(text.trim()),
         (None, None) => "(empty)".to_owned(),
     };
-    let mut text = format!("ok read {} {shown}", target.label);
+    let mut text = format!("ok read {label} {shown}");
     if let Some(checked) = reading.checked {
         text.push_str(if checked {
             " [checked]"
@@ -233,7 +246,7 @@ pub(crate) fn read_step(
         text,
         data: json!({
             "action": "read",
-            "target": target.label,
+            "target": label,
             "value": reading.value,
             "text": reading.text,
             "checked": reading.checked,
@@ -289,8 +302,7 @@ pub(crate) fn js_step(
             .split_once(char::is_whitespace)
             .map_or_else(String::new, |(_, rest)| rest.trim().to_owned()),
     };
-    let page = session.page()?;
-    let value = evaluate(session.connection(), &page, &expression, deadline)?;
+    let value = js::evaluate(session, &expression, deadline)?;
     let shown = match &value {
         Value::String(text) => text.clone(),
         other => other.to_string(),
