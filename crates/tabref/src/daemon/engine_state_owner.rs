@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tabref_cdp::{
     BrowserEndpoint, EndpointSource, ListenerVerdict, check_listener, connect, connect_held,
@@ -18,8 +18,10 @@ static STATE: Mutex<Option<EngineState>> = Mutex::new(None);
 
 pub(crate) struct EngineState {
     config: EngineConfig,
-    browsers: Vec<(BrowserEndpoint, MirrorEngine)>,
+    browsers: Vec<(BrowserEndpoint, BrowserOwner)>,
 }
+
+type BrowserOwner = Arc<Mutex<Option<MirrorEngine>>>;
 
 impl EngineState {
     pub(crate) fn start(config: EngineConfig) {
@@ -35,8 +37,20 @@ impl EngineState {
     }
 
     pub(super) fn installed() -> bool {
-        STATE
-            .lock()
+        STATE.lock().is_ok_and(|state| {
+            state.as_ref().is_some_and(|state| {
+                state.browsers.iter().any(|(_, owner)| {
+                    owner.try_lock().map_or(true, |engine| {
+                        engine.as_ref().is_some_and(MirrorEngine::is_alive)
+                    })
+                })
+            })
+        })
+    }
+
+    pub(crate) fn tick() {
+        let owners = STATE
+            .try_lock()
             .ok()
             .and_then(|state| {
                 Some(
@@ -44,22 +58,18 @@ impl EngineState {
                         .as_ref()?
                         .browsers
                         .iter()
-                        .any(|(_, engine)| engine.is_alive()),
+                        .map(|(_, owner)| owner.clone())
+                        .collect::<Vec<_>>(),
                 )
             })
-            .unwrap_or(false)
-    }
-
-    pub(crate) fn tick() {
-        if let Ok(mut lock) = STATE.try_lock()
-            && let Some(state) = lock.as_mut()
-        {
-            state.browsers.retain_mut(|(_, engine)| {
-                if let Ok(deadline) = Deadline::after(50) {
-                    engine.tick(deadline);
-                }
-                engine.is_alive()
-            });
+            .unwrap_or_default();
+        for owner in owners {
+            if let Ok(mut engine) = owner.try_lock()
+                && let Some(engine) = engine.as_mut()
+                && let Ok(deadline) = Deadline::after(50)
+            {
+                engine.tick(deadline);
+            }
         }
     }
 
@@ -67,55 +77,68 @@ impl EngineState {
         if let Some(state) = STATE.lock().ok().and_then(|mut lock| lock.take())
             && let Ok(deadline) = Deadline::after(250)
         {
-            for (_, engine) in state.browsers {
-                engine.shutdown(deadline);
+            for (_, owner) in state.browsers {
+                if let Ok(mut engine) = owner.lock()
+                    && let Some(engine) = engine.take()
+                {
+                    engine.shutdown(deadline);
+                }
             }
         }
     }
 
-    fn engine(&mut self, session: &mut Session) -> Result<&mut MirrorEngine, AppError> {
-        let endpoint = session.endpoint().clone();
-        let deadline = session.deadline();
-        let tab = session.tab_id()?;
-        let existing = self.browsers.iter().position(|(known, engine)| {
-            known.websocket_url == endpoint.websocket_url
-                && known.source == endpoint.source
-                && engine.is_alive()
-        });
-        let engine = if let Some(index) = existing {
-            &mut self.browsers[index].1
-        } else {
-            let mut connection = match check_listener(endpoint.port(), &is_chrome_family) {
-                ListenerVerdict::Trusted(held) => connect_held(&endpoint, &held, deadline)?,
-                _ if endpoint.source != EndpointSource::DevToolsActivePort => {
-                    connect(&endpoint, deadline)?
-                }
-                _ => {
-                    return Err(AppError::internal(
-                        "Cannot open a verified mirror connection",
-                    ));
-                }
-            };
-            connection.inherit_guard(session.connection());
-            connection.inherit_cancel(session.connection());
-            let mut engine = MirrorEngine::new(connection, self.config.clone());
-            engine.hold(&tab, deadline)?;
-            self.browsers.push((endpoint, engine));
-            &mut self
-                .browsers
-                .last_mut()
-                .ok_or_else(|| AppError::internal("Missing mirror owner"))?
-                .1
-        };
-        engine.connection().inherit_guard(session.connection());
-        engine.connection().inherit_cancel(session.connection());
-        if let Err(error) = engine.hold(&tab, deadline) {
-            engine.connection().set_cancel(None);
-            return Err(error);
-        }
-        engine.set_current_tab(Some(tab));
-        Ok(engine)
+    fn owner(endpoint: &BrowserEndpoint) -> Option<(BrowserOwner, EngineConfig)> {
+        let mut lock = STATE.lock().ok()?;
+        let state = lock.as_mut()?;
+        Some((state.browser_slot(endpoint), state.config.clone()))
     }
+
+    fn browser_slot(&mut self, endpoint: &BrowserEndpoint) -> BrowserOwner {
+        if let Some((_, owner)) = self.browsers.iter().find(|(known, _)| {
+            known.websocket_url == endpoint.websocket_url && known.source == endpoint.source
+        }) {
+            owner.clone()
+        } else {
+            let owner = Arc::new(Mutex::new(None));
+            self.browsers.push((endpoint.clone(), owner.clone()));
+            owner
+        }
+    }
+}
+
+fn engine<'a>(
+    owner: &'a mut Option<MirrorEngine>,
+    config: EngineConfig,
+    session: &mut Session,
+) -> Result<&'a mut MirrorEngine, AppError> {
+    let deadline = session.deadline();
+    let tab = session.tab_id()?;
+    if owner.as_ref().is_none_or(|engine| !engine.is_alive()) {
+        let endpoint = session.endpoint();
+        let connection = match check_listener(endpoint.port(), &is_chrome_family) {
+            ListenerVerdict::Trusted(held) => connect_held(endpoint, &held, deadline)?,
+            _ if endpoint.source != EndpointSource::DevToolsActivePort => {
+                connect(endpoint, deadline)?
+            }
+            _ => {
+                return Err(AppError::internal(
+                    "Cannot open a verified mirror connection",
+                ));
+            }
+        };
+        *owner = Some(MirrorEngine::new(connection, config));
+    }
+    let engine = owner
+        .as_mut()
+        .ok_or_else(|| AppError::internal("Missing mirror owner"))?;
+    engine.connection().inherit_guard(session.connection());
+    engine.connection().inherit_cancel(session.connection());
+    if let Err(error) = engine.hold(&tab, deadline) {
+        engine.connection().set_cancel(None);
+        return Err(error);
+    }
+    engine.set_current_tab(Some(tab));
+    Ok(engine)
 }
 
 #[allow(dead_code)]
@@ -123,13 +146,46 @@ pub(crate) fn with_engine<R>(
     session: &mut Session,
     operation: impl FnOnce(&mut dyn Engine) -> R,
 ) -> R {
-    if let Ok(mut lock) = STATE.lock()
-        && let Some(state) = lock.as_mut()
-        && let Ok(engine) = state.engine(session)
+    if let Some((owner, config)) = EngineState::owner(session.endpoint())
+        && let Ok(mut slot) = owner.lock()
+        && let Ok(engine) = engine(&mut slot, config, session)
     {
         let result = operation(engine);
         engine.connection().set_cancel(None);
         return result;
     }
     super::legacy(session, operation)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_in_flight_browser_does_not_lock_another_browser() -> Result<(), AppError> {
+        let mut state = EngineState {
+            config: EngineConfig::default(),
+            browsers: Vec::new(),
+        };
+        let endpoint = |port| -> Result<BrowserEndpoint, AppError> {
+            Ok(BrowserEndpoint {
+                websocket_url: tabref_cdp::WebSocketUrl::parse(&format!(
+                    "ws://127.0.0.1:{port}/devtools/browser/test"
+                ))?,
+                source: EndpointSource::WebSocketUrl,
+                product: None,
+                user_agent: None,
+            })
+        };
+        let first_endpoint = endpoint(9222)?;
+        let first = state.browser_slot(&first_endpoint);
+        let _in_flight = first
+            .lock()
+            .map_err(|_| AppError::internal("Poisoned browser owner"))?;
+        let same = state.browser_slot(&first_endpoint);
+        let other = state.browser_slot(&endpoint(9223)?);
+        assert!(same.try_lock().is_err());
+        assert!(other.try_lock().is_ok());
+        Ok(())
+    }
 }

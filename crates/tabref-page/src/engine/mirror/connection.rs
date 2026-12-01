@@ -32,7 +32,7 @@ impl MirrorConnection {
     }
 
     pub(super) fn is_closed(&self) -> bool {
-        self.tabs.is_empty() || self.connection.is_closed()
+        self.connection.is_closed()
     }
 
     pub fn hold(&mut self, tab: &TabId, deadline: Deadline) -> Result<(), AppError> {

@@ -5,6 +5,39 @@ use crate::common::{connect_to, deadline, eval, launch, live, open_tab, serve};
 
 type Step<'a> = (&'a str, &'a dyn Fn(&PageModel));
 
+#[test]
+fn versions_belong_to_the_engine_instance() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[("/", "<button>Keep</button>")]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    let mut first = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let mut second = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    assert!(first.is_alive());
+    let first_version = first
+        .look(&page.target_id, None, None, deadline())
+        .unwrap()
+        .model
+        .version;
+    let second_version = second
+        .look(&page.target_id, None, None, deadline())
+        .unwrap()
+        .model
+        .version;
+    assert_ne!(first_version, second_version);
+    assert!(matches!(
+        second
+            .changes_since(&page.target_id, first_version)
+            .unwrap(),
+        tabref_core::contract::Since::Gone
+    ));
+    first.shutdown(deadline());
+    second.shutdown(deadline());
+}
+
 fn check(html: &str, steps: &[Step<'_>]) {
     if !live() {
         return;
@@ -221,7 +254,7 @@ fn slots() {
             }),
             (
                 "h.querySelector('span').removeAttribute('slot')",
-                &|model| assert!(text(&model.body).contains("shadow edited words not assigned")),
+                &|model| assert!(text(&model.body).contains("shadow edited wordsnot assigned")),
             ),
         ],
     );
@@ -233,7 +266,9 @@ fn checkbox() {
         "<label><input type=checkbox>Consent</label>",
         &[
             ("true", &|model| {
-                assert_eq!(control(&model.body).unwrap().role, "checkbox")
+                let checkbox = control(&model.body).unwrap();
+                assert_eq!(checkbox.role, "checkbox");
+                assert!(checkbox.value.is_none());
             }),
             ("document.querySelector('input').checked = true", &|model| {
                 assert!(
@@ -243,6 +278,69 @@ fn checkbox() {
                         .iter()
                         .any(|state| state == "checked")
                 )
+            }),
+        ],
+    );
+}
+
+#[test]
+fn locator_and_search_return_reusable_ids() {
+    use tabref_core::contract::{ActOptions, Action, Locator, Target};
+    if !live() {
+        return;
+    }
+    let port = serve(&[(
+        "/",
+        "<button onclick='this.dataset.clicked=1'>Find me</button>",
+    )]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    let tab = &page.target_id;
+    let mut engine = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let hits = engine
+        .search(tab, "Find me", Some("button"), deadline())
+        .unwrap();
+    let hit = hits.iter().find_map(|hit| hit.control.as_ref()).unwrap();
+    let clicked = engine
+        .act(
+            tab,
+            Target::Locate(Locator {
+                role: Some("button".into()),
+                name: Some("Find me".into()),
+                ..Locator::default()
+            }),
+            Action::Click { count: 1 },
+            ActOptions::default(),
+            deadline(),
+        )
+        .unwrap();
+    assert_eq!(clicked.target, hit.id);
+    let repeated = engine
+        .act(
+            tab,
+            Target::Id(clicked.target),
+            Action::Click { count: 1 },
+            ActOptions::default(),
+            deadline(),
+        )
+        .unwrap();
+    assert_eq!(repeated.target, hit.id);
+    engine.shutdown(deadline());
+}
+
+#[test]
+fn push_state_and_inline_text_runs() {
+    check(
+        "<p>one<span>two</span> three</p><button>Keep</button>",
+        &[
+            ("true", &|model| {
+                assert_eq!(text(&model.body), "onetwo three");
+                assert!(!control(&model.body).unwrap().stable.key.contains("/next"));
+            }),
+            ("history.pushState({}, '', '/next')", &|model| {
+                assert!(model.url.ends_with("/next"));
+                assert!(control(&model.body).unwrap().stable.key.contains("/next"));
             }),
         ],
     );

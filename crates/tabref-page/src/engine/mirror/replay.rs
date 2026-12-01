@@ -111,7 +111,10 @@ impl FrameDom {
             }
         }
         self.seq = batch.seq;
-        self.url = batch.url;
+        if self.url != batch.url {
+            self.url = batch.url;
+            impact.whole_document = true;
+        }
         self.title = batch.title;
         Ok(Some(impact))
     }

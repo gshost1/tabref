@@ -14,6 +14,7 @@ pub mod replay;
 mod rows;
 mod scope;
 mod tab;
+mod targets;
 
 pub use connection::MirrorConnection;
 pub use history::ModelHistory;

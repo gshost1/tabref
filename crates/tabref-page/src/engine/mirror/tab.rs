@@ -150,7 +150,7 @@ impl Tab {
         };
         let mut model = PageModel {
             tab: tab.clone(),
-            version: 0,
+            version: ids.first_version(),
             url,
             title,
             body: empty_block(body, BlockKind::Generic),
@@ -204,6 +204,7 @@ impl Tab {
             }
             model.body.items = std::mem::take(&mut block.items);
         }
+        super::block_kind::trim_runs(&mut model.body.items);
         graft(
             &mut model.body.items,
             &mut model.dialogs.items,

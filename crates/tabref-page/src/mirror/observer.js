@@ -24,6 +24,7 @@
   let last = -Infinity;
   let timer;
   let layout = 0;
+  let lastUrl = location.href;
 
   function layoutChanged() { layout++; }
   function sheetLoaded(event) {
@@ -359,7 +360,8 @@
       reset('record_overflow');
       return true;
     }
-    if (!entries.length && !fresh.size) return false;
+    const urlChanged = lastUrl !== location.href;
+    if (!entries.length && !fresh.size && !urlChanged) return false;
     const prefix = JSON.stringify({t: 'batch', v: 1, doc, seq: seq + 1, url: location.href.toWellFormed(), title: document.title.toWellFormed()});
     let bytes = encoder.encode(prefix).length + 13;
     const records = [];
@@ -378,7 +380,8 @@
       reset('record_serialization');
       return true;
     }
-    if (!records.length) return false;
+    if (!records.length && !urlChanged) return false;
+    lastUrl = location.href;
     seq++;
     binding(prefix.slice(0, -1) + ',"records":[' + records.join(',') + ']}');
     return true;

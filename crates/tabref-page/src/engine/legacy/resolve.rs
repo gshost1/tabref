@@ -171,6 +171,7 @@ impl LegacyEngine<'_> {
             _ => return Err(target_kind()),
         };
         let page = self.attach(&token.target_id, deadline)?;
+        self.acted_token = Some(token.clone());
         Ok(Resolved {
             token,
             page,

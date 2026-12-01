@@ -1,11 +1,18 @@
 use std::collections::{HashMap, VecDeque, hash_map::RandomState};
 use std::hash::BuildHasher;
+use std::sync::{
+    LazyLock,
+    atomic::{AtomicU64, Ordering},
+};
 
 use tabref_core::AppError;
 use tabref_core::contract::{EngineConfig, NodeId, PageModel, RefusalCode, TabId};
 
 const COUNTER_BITS: u32 = 40;
 const COUNTER_MASK: u64 = (1 << COUNTER_BITS) - 1;
+const SALT_MASK: u64 = u64::MAX >> COUNTER_BITS;
+static NEXT_SALT: LazyLock<AtomicU64> =
+    LazyLock::new(|| AtomicU64::new(RandomState::new().hash_one(0) & SALT_MASK));
 
 pub struct MirrorModelStore {
     salt: u64,
@@ -26,8 +33,7 @@ struct CounterRange {
     tab: TabId,
     frame: String,
     document_start: u64,
-    first: u64,
-    last: u64,
+    runs: VecDeque<(u64, u64)>,
 }
 
 impl Default for MirrorModelStore {
@@ -39,7 +45,7 @@ impl Default for MirrorModelStore {
 impl MirrorModelStore {
     pub fn new(history: usize) -> Self {
         Self {
-            salt: RandomState::new().hash_one(0) & (u64::MAX >> COUNTER_BITS),
+            salt: NEXT_SALT.fetch_add(1, Ordering::Relaxed) & SALT_MASK,
             last_counter: 0,
             history,
             documents: HashMap::new(),
@@ -47,6 +53,9 @@ impl MirrorModelStore {
             ranges: VecDeque::new(),
             models: HashMap::new(),
         }
+    }
+    pub(super) fn first_version(&self) -> u64 {
+        self.salt << COUNTER_BITS
     }
     pub fn set_document(&mut self, tab: &TabId, key: &str) {
         self.set_frame_document(tab, tab, key);
@@ -83,19 +92,29 @@ impl MirrorModelStore {
         self.last_counter += 1;
         let id = NodeId((self.salt << COUNTER_BITS) | self.last_counter);
         self.live.insert(id, (tab.clone(), frame.to_owned()));
-        if let Some(range) = self.ranges.back_mut()
-            && range.tab == *tab
-            && range.frame == frame
-            && range.document_start == doc.first_counter
-        {
-            range.last = self.last_counter;
+        if let Some(index) = self.ranges.iter().position(|range| {
+            range.tab == *tab && range.frame == frame && range.document_start == doc.first_counter
+        }) {
+            let Some(mut range) = self.ranges.remove(index) else {
+                return Ok(id);
+            };
+            if let Some((_, last)) = range.runs.back_mut()
+                && *last + 1 == self.last_counter
+            {
+                *last = self.last_counter;
+            } else {
+                range.runs.push_back((self.last_counter, self.last_counter));
+                if range.runs.len() > self.history {
+                    range.runs.pop_front();
+                }
+            }
+            self.ranges.push_back(range);
         } else if self.history != 0 {
             self.ranges.push_back(CounterRange {
                 tab: tab.clone(),
                 frame: frame.to_owned(),
                 document_start: doc.first_counter,
-                first: self.last_counter,
-                last: self.last_counter,
+                runs: VecDeque::from([(self.last_counter, self.last_counter)]),
             });
             if self.ranges.len() > self.history {
                 self.ranges.pop_front();
@@ -123,7 +142,10 @@ impl MirrorModelStore {
             .is_some_and(|doc| counter < doc.first_counter)
             || self.ranges.iter().any(|range| {
                 range.tab == *tab
-                    && (range.first..=range.last).contains(&counter)
+                    && range
+                        .runs
+                        .iter()
+                        .any(|&(first, last)| (first..=last).contains(&counter))
                     && frames
                         .get(&range.frame)
                         .is_none_or(|doc| doc.first_counter != range.document_start)
@@ -229,7 +251,7 @@ mod tests {
         let new = store.allocate_frame_id(&tab, "a")?;
         assert_eq!(store.check_id(&tab, new), Ok(()));
         assert_eq!(store.ranges.len(), 3);
-        assert_eq!(store.check_id(&tab, a), Err(RefusalCode::CdpNodeGone));
+        assert_eq!(store.check_id(&tab, a), Err(RefusalCode::StaleRef));
         Ok(())
     }
 

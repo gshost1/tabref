@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use tabref_core::contract::{
-    Change, ChangeSet, Coverage, EngineConfig, Item, NodeId, PageModel, Since,
+    Change, ChangeSet, Coverage, EngineConfig, Item, NodeId, PageModel, Since, apply,
 };
 
 use super::diff::diff;
@@ -11,11 +11,14 @@ pub struct ModelHistory {
     versions: VecDeque<Version>,
     recent: VecDeque<(u64, HashSet<NodeId>)>,
     record_count: usize,
+    current: Option<PageModel>,
 }
 
 struct Version {
     document: String,
-    model: PageModel,
+    number: u64,
+    checkpoint: Option<PageModel>,
+    delta: Option<ChangeSet>,
     coverage: Coverage,
     records: usize,
 }
@@ -27,11 +30,12 @@ impl ModelHistory {
             versions: VecDeque::new(),
             recent: VecDeque::new(),
             record_count: 0,
+            current: None,
         }
     }
 
     pub fn current(&self) -> Option<&PageModel> {
-        self.versions.back().map(|version| &version.model)
+        self.current.as_ref()
     }
 
     pub fn publish(
@@ -40,24 +44,24 @@ impl ModelHistory {
         mut model: PageModel,
         coverage: Coverage,
     ) -> Option<ChangeSet> {
-        let Some(previous) = self.versions.back() else {
-            self.push(document, model, coverage, 0);
+        let (Some(previous), Some(current)) = (self.versions.back(), self.current.as_ref()) else {
+            self.push(document, model, coverage, (0, None));
             return None;
         };
-        model.version = previous.model.version;
-        if document == previous.document && model == previous.model {
+        model.version = current.version;
+        if document == previous.document && model == *current {
             if let Some(previous) = self.versions.back_mut() {
                 merge_coverage(&mut previous.coverage, &coverage);
             }
             return None;
         }
-        let from = previous.model.version;
+        let from = current.version;
         model.version = from.checked_add(1)?;
         let navigated = document != previous.document;
         let records = if navigated {
             Some(Vec::new())
         } else {
-            diff(&previous.model, &model, self.config.record_cap)
+            diff(current, &model, self.config.record_cap)
         };
         let overflow = records.is_none();
         let records = records.unwrap_or_default();
@@ -69,8 +73,7 @@ impl ModelHistory {
             records.len()
         };
         self.recent.push_back((to, changed_ids(&records)));
-        self.push(document, model, coverage.clone(), cost);
-        Some(ChangeSet {
+        let step = ChangeSet {
             from,
             to,
             navigated,
@@ -78,34 +81,39 @@ impl ModelHistory {
             coverage,
             churn,
             records,
-        })
+        };
+        self.push(document, model, step.coverage.clone(), (cost, Some(&step)));
+        Some(step)
     }
 
     pub fn changes_since(&self, from: u64) -> Since {
-        let Some(current) = self.versions.back() else {
+        let (Some(last), Some(current)) = (self.versions.back(), self.current.as_ref()) else {
             return Since::Gone;
         };
         let Some(index) = self
             .versions
             .iter()
-            .position(|version| version.model.version == from)
+            .position(|version| version.number == from)
         else {
             return Since::Gone;
         };
         let start = &self.versions[index];
-        let navigated = start.document != current.document;
-        let records = if navigated || from == current.model.version {
+        let navigated = start.document != last.document;
+        let records = if navigated || from == current.version {
             Some(Vec::new())
         } else {
-            diff(&start.model, &current.model, self.config.record_cap)
+            let Some(start) = self.materialize(index) else {
+                return Since::Gone;
+            };
+            diff(&start, current, self.config.record_cap)
         };
-        let mut coverage = current.coverage.clone();
+        let mut coverage = last.coverage.clone();
         for version in self.versions.iter().skip(index + 1) {
             merge_coverage(&mut coverage, &version.coverage);
         }
         Since::Changes(ChangeSet {
             from,
-            to: current.model.version,
+            to: current.version,
             navigated,
             overflow: records.is_none(),
             records: records.unwrap_or_default(),
@@ -114,17 +122,43 @@ impl ModelHistory {
         })
     }
 
-    fn push(&mut self, document: &str, model: PageModel, coverage: Coverage, records: usize) {
+    fn materialize(&self, index: usize) -> Option<PageModel> {
+        let start = (0..=index)
+            .rev()
+            .find(|&i| self.versions[i].checkpoint.is_some())?;
+        let mut model = self.versions[start].checkpoint.clone()?;
+        for version in self.versions.iter().take(index + 1).skip(start + 1) {
+            model = apply(&model, version.delta.as_ref()?).ok()?;
+        }
+        Some(model)
+    }
+
+    fn push(
+        &mut self,
+        document: &str,
+        model: PageModel,
+        coverage: Coverage,
+        (records, step): (usize, Option<&ChangeSet>),
+    ) {
+        let checkpoint =
+            step.is_none_or(|step| step.overflow || step.navigated || step.to % 8 == 0);
         self.versions.push_back(Version {
             document: document.to_owned(),
-            model,
+            number: model.version,
+            checkpoint: checkpoint.then(|| model.clone()),
+            delta: if checkpoint { None } else { step.cloned() },
             coverage,
             records,
         });
+        self.current = Some(model);
         self.record_count = self.record_count.saturating_add(records);
         while self.versions.len() > self.config.history_versions.max(1)
             || self.versions.len() > 1 && self.record_count > self.config.record_cap
         {
+            if self.versions[1].checkpoint.is_none() {
+                self.versions[1].checkpoint = self.materialize(1);
+                self.versions[1].delta = None;
+            }
             self.versions.pop_front();
             if let Some(first) = self.versions.front_mut() {
                 self.record_count = self
@@ -133,7 +167,7 @@ impl ModelHistory {
             }
         }
         if let Some(first) = self.versions.front() {
-            let keep_from = first.model.version.saturating_sub(7);
+            let keep_from = first.number.saturating_sub(7);
             while self
                 .recent
                 .front()

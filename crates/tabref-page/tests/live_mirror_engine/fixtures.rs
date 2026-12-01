@@ -266,17 +266,34 @@ fn recorded_ticker_ranges_apply_to_models() {
 
 #[test]
 fn measures_mirror_and_legacy_look_after_change_on_5k_elements() {
+    measure_look(5_000);
+}
+
+#[test]
+fn measures_mirror_and_legacy_look_after_change_on_20k_elements() {
+    if std::env::var_os("TABREF_MIRROR_VERIFY").is_none() {
+        measure_look(20_000);
+    }
+}
+
+fn measure_look(elements: usize) {
     if !live() {
         return;
     }
-    let body = format!("<p id='tick'>seed</p>{}", "<p>row</p>".repeat(4_997));
+    let body = format!("<p id='tick'>seed</p>{}", "<p>row</p>".repeat(elements - 3));
     let port = serve(&[("/", &body)]);
     let chrome = launch();
     let mut command = connect_to(&chrome);
     let mut legacy_connection = connect_to(&chrome);
     let tab = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
     let mut legacy = LegacyEngine::new(&mut legacy_connection, EngineConfig::default(), None);
-    let mut engine = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let mut engine = MirrorEngine::new(
+        connect_to(&chrome),
+        EngineConfig {
+            node_budget_per_frame: elements * 2 + 4,
+            ..EngineConfig::default()
+        },
+    );
     engine.look(&tab.target_id, None, None, deadline()).unwrap();
     legacy.look(&tab.target_id, None, None, deadline()).unwrap();
     let mut mirror_ms = Vec::new();
@@ -302,7 +319,8 @@ fn measures_mirror_and_legacy_look_after_change_on_5k_elements() {
     mirror_ms.sort_by(f64::total_cmp);
     legacy_ms.sort_by(f64::total_cmp);
     eprintln!(
-        "5k-element in-process median ms (n=7): mirror={:.2} legacy={:.2}, verify={}",
+        "{}k-element in-process median ms (n=7): mirror={:.2} legacy={:.2}, verify={}",
+        elements / 1_000,
         mirror_ms[3],
         legacy_ms[3],
         std::env::var_os("TABREF_MIRROR_VERIFY").is_some()

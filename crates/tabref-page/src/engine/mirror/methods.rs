@@ -219,6 +219,23 @@ impl Engine for MirrorEngine {
                 legacy: None,
                 ..error
             })?;
+        let acted = legacy.acted_token.clone();
+        if let Some(token) = acted
+            && direct.is_none()
+            && scroll.is_none()
+        {
+            match self.id_for_token(tab, &token, deadline) {
+                Ok(id) => result.target = id,
+                Err(error) => {
+                    result.delivery = uncertain(&error);
+                    result.target = self
+                        .tabs
+                        .get(tab)
+                        .and_then(|state| state.roots)
+                        .map_or(NodeId(0), |roots| roots.0);
+                }
+            }
+        }
         let synced = self
             .sync(tab, deadline)
             .and_then(|()| self.verify(tab, before.as_ref(), deadline))
@@ -240,7 +257,25 @@ impl Engine for MirrorEngine {
         role: Option<&str>,
         deadline: Deadline,
     ) -> Result<Vec<Hit>, AppError> {
-        self.legacy().search(tab, text, role, deadline)
+        self.sync(tab, deadline)?;
+        let found = self
+            .legacy()
+            .search_with_tokens(tab, text, role, deadline)?;
+        found
+            .into_iter()
+            .map(|(mut hit, control, expander)| {
+                for (field, token) in [(&mut hit.control, control), (&mut hit.expander, expander)] {
+                    if let (Some(control), Some(token)) = (field.as_mut(), token)
+                        && let Ok(id) = self.id_for_token(tab, &token, deadline)
+                    {
+                        control.id = id;
+                    } else {
+                        *field = None;
+                    }
+                }
+                Ok(hit)
+            })
+            .collect()
     }
 
     fn read_element(

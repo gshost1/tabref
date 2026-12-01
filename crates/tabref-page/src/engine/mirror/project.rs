@@ -11,7 +11,7 @@ use crate::outline::text_runs::collapse_run;
 use super::{
     MirrorModelStore,
     ax::AxCache,
-    block_kind::block_kind,
+    block_kind::{block_kind, flat_children},
     options::options,
     replay::{FrameDom, Impact},
 };
@@ -27,6 +27,7 @@ enum Kind {
 #[derive(Default)]
 pub(super) struct Projection {
     ids: HashMap<(DomId, Kind), NodeId>,
+    origins: HashMap<NodeId, DomId>,
     fragments: HashMap<DomId, Fragment>,
 }
 
@@ -58,6 +59,7 @@ impl Projection {
             self.fragments.remove(dom_id);
             for kind in [Kind::Block, Kind::Control, Kind::Text, Kind::Break] {
                 if let Some(id) = self.ids.remove(&(*dom_id, kind)) {
+                    self.origins.remove(&id);
                     ids.retire_id(input.tab, id);
                 }
             }
@@ -102,8 +104,7 @@ impl Projection {
                     .get(&id)
                     .is_some_and(|node| matches!(node.tag.as_deref(), Some("iframe" | "frame")))
         };
-        let mut order = input.ax.order.clone();
-        order.retain(|&id| retained(id));
+        let mut added_after = HashMap::<_, Vec<_>>::new();
         let mut stack: Vec<_> = input.dom.roots.iter().rev().copied().collect();
         let mut preceding = None;
         while let Some(id) = stack.pop() {
@@ -112,14 +113,17 @@ impl Projection {
             };
             stack.extend(flat_children(node).into_iter().rev());
             if retained(id) {
-                if !known.contains(&id) {
-                    let at = preceding
-                        .and_then(|prev| order.iter().position(|id| *id == prev))
-                        .map_or(0, |index| index + 1);
-                    order.insert(at, id);
+                if known.contains(&id) {
+                    preceding = Some(id);
+                } else {
+                    added_after.entry(preceding).or_default().push(id);
                 }
-                preceding = Some(id);
             }
+        }
+        let mut order = added_after.remove(&None).unwrap_or_default();
+        for id in input.ax.order.iter().copied().filter(|&id| retained(id)) {
+            order.push(id);
+            order.extend(added_after.remove(&Some(id)).into_iter().flatten());
         }
         order
             .into_iter()
@@ -139,13 +143,15 @@ impl Projection {
     }
 
     pub fn origin(&self, id: NodeId) -> Option<DomId> {
-        self.ids.iter().find_map(|((dom, kind), value)| {
-            (*value == id && matches!(kind, Kind::Block | Kind::Control)).then_some(*dom)
-        })
+        self.origins.get(&id).copied()
     }
 
     pub fn block_id(&self, dom: DomId) -> Option<NodeId> {
         self.ids.get(&(dom, Kind::Block)).copied()
+    }
+
+    pub fn control_id(&self, dom: DomId) -> Option<NodeId> {
+        self.ids.get(&(dom, Kind::Control)).copied()
     }
 
     fn id(
@@ -158,7 +164,11 @@ impl Projection {
         match self.ids.entry((dom, kind)) {
             std::collections::hash_map::Entry::Occupied(id) => Ok(*id.get()),
             std::collections::hash_map::Entry::Vacant(slot) => {
-                Ok(*slot.insert(ids.allocate_frame_id(input.tab, input.frame)?))
+                let id = *slot.insert(ids.allocate_frame_id(input.tab, input.frame)?);
+                if matches!(kind, Kind::Block | Kind::Control) {
+                    self.origins.insert(id, dom);
+                }
+                Ok(id)
             }
         }
     }
@@ -173,7 +183,9 @@ impl Projection {
         let mut result = Fragment::default();
         for child in children {
             let fragment = self.visit(child, input, ids, depth + 1)?;
-            result.items.extend(fragment.items);
+            for item in fragment.items {
+                super::block_kind::push_item(&mut result.items, item);
+            }
             result.dialogs.extend(fragment.dialogs);
         }
         Ok(result)
@@ -210,9 +222,7 @@ impl Projection {
     ) -> Result<Fragment, AppError> {
         let dom = node.id;
         if node.k == NodeKind::Text {
-            let value = collapse_run(node.text.as_deref().unwrap_or_default())
-                .trim()
-                .to_owned();
+            let value = collapse_run(node.text.as_deref().unwrap_or_default());
             return if value.is_empty() {
                 Ok(Fragment::default())
             } else {
@@ -257,6 +267,20 @@ impl Projection {
         let control = if let Some(ax) = input.ax.controls.get(&dom) {
             let id = self.id(dom, Kind::Control, input, ids)?;
             let name = ax.name.clone().unwrap_or_default();
+            let options = if tag == "select" {
+                options(node, input.dom)
+            } else {
+                vec![]
+            };
+            let value = match tag {
+                "select" => options
+                    .iter()
+                    .find(|option| option.selected)
+                    .map(|option| option.label.clone()),
+                "textarea" => node.properties.value.clone(),
+                "input" if ax.role == "textfield" => node.properties.value.clone(),
+                _ => None,
+            };
             Some(Item::Control(Control {
                 id,
                 stable: stable(&input.dom.url, &ax.role, &name),
@@ -272,18 +296,11 @@ impl Projection {
                             .starts_with("javascript:")
                     })
                     .map(|href| crate::outline::url_resolve::resolve_href(&input.dom.url, href)),
-                value: node
-                    .properties
-                    .value
-                    .clone()
+                value: value
                     .or_else(|| ax.value.clone())
                     .filter(|value| !value.is_empty()),
                 states: ax.states.clone(),
-                options: if tag == "select" {
-                    options(node, input.dom)
-                } else {
-                    vec![]
-                },
+                options,
                 clickable: ax.clickable,
                 addressable: true,
             }))
@@ -325,6 +342,7 @@ impl Projection {
             return Ok(result);
         }
         if let Some(kind) = kind {
+            super::block_kind::trim_runs(&mut result.items);
             if result.items.is_empty()
                 && !matches!(
                     kind,
@@ -348,16 +366,6 @@ impl Projection {
             }
         }
         Ok(result)
-    }
-}
-
-fn flat_children(node: &Node) -> Vec<DomId> {
-    if let Some(shadow) = node.shadow {
-        vec![shadow]
-    } else if let Some(assigned) = &node.properties.assigned {
-        assigned.clone()
-    } else {
-        node.kids.clone()
     }
 }
 

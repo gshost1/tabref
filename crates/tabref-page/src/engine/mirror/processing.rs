@@ -51,14 +51,10 @@ impl MirrorEngine {
                             && mirror.frames().any(|world| world == &frame.world)
                         {
                             frame.resume((conn, mirror, deadline), work, ids, tab)?;
-                            state.publish_pending = Some(work.impact.uncovered);
+                            let uncovered = work.impact.uncovered;
+                            state.mark_dirty(uncovered);
                         }
                         state.refresh = None;
-                    }
-                    if let Some(uncovered) = state.publish_pending {
-                        state.refresh_rows(conn, mirror, deadline)?;
-                        state.publish(tab, ids, recording, uncovered)?;
-                        state.publish_pending = None;
                     }
                     if state.events.is_empty() {
                         break;
@@ -73,7 +69,7 @@ impl MirrorEngine {
                 let changed = !missing.is_empty();
                 for world in missing {
                     state.seed((conn, page, mirror), Some(world), ids, (budget, deadline))?;
-                    state.publish_pending = Some(0);
+                    state.mark_dirty(0);
                 }
                 for (key, frame) in &mut state.frames {
                     let next: Environment =
@@ -103,14 +99,14 @@ impl MirrorEngine {
                             state.refresh = Some((key.clone(), work));
                             return Err(error);
                         }
-                        state.publish_pending = Some(0);
+                        state.publish_pending.get_or_insert(0);
                     }
                 }
                 if state.refresh_rows(conn, mirror, deadline)?
                     || changed
                     || state.publish_pending.is_some()
                 {
-                    state.publish(tab, ids, recording, 0)?;
+                    state.publish(tab, ids, recording, state.publish_pending.unwrap_or(0))?;
                 }
                 state.publish_pending = None;
                 Ok(())
@@ -120,6 +116,10 @@ impl MirrorEngine {
 }
 
 impl Tab {
+    fn mark_dirty(&mut self, uncovered: u32) {
+        let pending = self.publish_pending.get_or_insert(0);
+        *pending = pending.saturating_add(uncovered);
+    }
     fn step(
         &mut self,
         (conn, page, mirror): (&mut CdpConnection, &PageSession, &mut Mirror),
@@ -139,7 +139,7 @@ impl Tab {
                     .is_none_or(|frame| frame.dom.doc != hello.doc)
                 {
                     self.seed((conn, page, mirror), current, ids, (budget, deadline))?;
-                    self.publish_pending = Some(0);
+                    self.mark_dirty(0);
                 }
             }
             MirrorEventKind::Resync(resync) if current.is_some() => {
@@ -149,7 +149,7 @@ impl Tab {
                     .is_none_or(|frame| frame.dom.doc != resync.doc || frame.dom.seq < resync.seq)
                 {
                     self.seed((conn, page, mirror), current, ids, (budget, deadline))?;
-                    self.publish_pending = Some(0);
+                    self.mark_dirty(0);
                 }
             }
             MirrorEventKind::Batch(_) => {
@@ -179,12 +179,12 @@ impl Tab {
             MirrorEventKind::FrameGone if current.is_none() => {
                 self.frames.remove(&key);
                 ids.forget_frame(&page.target_id, &key);
-                self.publish_pending = Some(0);
+                self.mark_dirty(0);
             }
             MirrorEventKind::ShadowCoverage(_) => {
                 if let Some(frame) = self.frames.get_mut(&key) {
                     frame.shadow_gap = true;
-                    self.publish_pending = Some(0);
+                    self.mark_dirty(0);
                 }
             }
             _ => {}

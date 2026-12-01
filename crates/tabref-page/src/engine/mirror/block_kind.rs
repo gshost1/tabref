@@ -1,6 +1,39 @@
-use tabref_core::contract::BlockKind;
+use tabref_core::contract::{BlockKind, Item};
 
-use crate::mirror::{Facts, Node};
+use crate::mirror::{Facts, Node, NodeId as DomId};
+
+pub(super) fn push_item(items: &mut Vec<Item>, item: Item) {
+    if let (Some(Item::Text { text: last, .. }), Item::Text { text, .. }) =
+        (items.last_mut(), &item)
+    {
+        last.push_str(if last.ends_with(' ') && text.starts_with(' ') {
+            &text[1..]
+        } else {
+            text
+        });
+    } else {
+        items.push(item);
+    }
+}
+
+pub(super) fn trim_runs(items: &mut Vec<Item>) {
+    items.retain_mut(|item| {
+        if let Item::Text { text, .. } = item {
+            *text = text.trim().to_owned();
+            return !text.is_empty();
+        }
+        true
+    });
+}
+pub(super) fn flat_children(node: &Node) -> Vec<DomId> {
+    if let Some(shadow) = node.shadow {
+        vec![shadow]
+    } else if let Some(assigned) = &node.properties.assigned {
+        assigned.clone()
+    } else {
+        node.kids.clone()
+    }
+}
 
 pub(super) fn block_kind(node: &Node, facts: Option<&Facts>) -> Option<BlockKind> {
     match node.attrs.get("role").map(String::as_str) {
