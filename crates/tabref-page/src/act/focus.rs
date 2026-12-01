@@ -5,7 +5,7 @@ use super::drawn_element::drawn_element;
 use super::element_call::ElementCall;
 use super::element_errors::{node_error, stale};
 use super::focus_target::FocusTarget;
-use super::remote_element::{call_function, call_on_element, prove_document, with_element};
+use super::remote_element::{call_function, call_input_function, prove_document, with_element};
 use crate::{CdpConnection, ElementToken, PageSession};
 use tabref_cdp::is_protocol_error;
 
@@ -66,15 +66,23 @@ pub fn focus(
 ) -> Result<(), AppError> {
     let token = &target.token;
     if target.in_page {
-        let held = call_on_element(
+        let held = with_element(
             connection,
             session,
             token,
-            ElementCall {
-                function: FOCUS_IN_PAGE,
-                arguments: Vec::new(),
-            },
             deadline,
+            |connection, object| {
+                call_input_function(
+                    connection,
+                    session,
+                    object,
+                    ElementCall {
+                        function: FOCUS_IN_PAGE,
+                        arguments: Vec::new(),
+                    },
+                    deadline,
+                )
+            },
         )?;
         return match held.as_str() {
             Some("focused" | "moved") => Ok(()),

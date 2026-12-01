@@ -11,7 +11,7 @@ use tabref_core::{AccessibilityNode, DeliverySemantics};
 
 use super::LegacyEngine;
 use super::action_dispatch::standalone_error;
-use super::refusals::input_result;
+use super::refusals::input_error;
 use super::resolve::{Resolved, field_then_control};
 use crate::act::act_fixture::{deadline, laid_out, proven, session, token};
 use crate::{CdpConnection, LocateIntent, locate};
@@ -41,9 +41,11 @@ fn mouse_release_timeout_after_mouse_press_is_uncertain_not_a_refusal() {
         &mut Default::default(),
         deadline(),
     );
-    let error = input_result(result).unwrap().unwrap_err();
+    let sent_input = engine.connection.input_sends() > 0;
+    let error = input_error(result.unwrap_err(), sent_input).unwrap();
     assert_eq!(error.disposition, DeliverySemantics::Unknown);
-    let outcome = standalone_error(target.id, 0, Instant::now(), error.clone()).unwrap();
+    let outcome =
+        standalone_error(target.id, 0, Instant::now(), error.clone(), sent_input).unwrap();
     assert!(matches!(outcome.delivery, Delivery::Uncertain { .. }));
     assert_eq!(outcome.legacy.unwrap().error, Some(error));
     let sent = sent.lock().unwrap();

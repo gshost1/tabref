@@ -45,6 +45,7 @@ impl LegacyEngine<'_> {
             let to = self
                 .resolve(tab, Target::Id(*id), LocateIntent::Click, deadline)
                 .map_err(refusal)?;
+            let before = self.connection.input_sends();
             return match scroll_into_view(self.connection, &to.page, &to.token, deadline) {
                 Ok(()) => Ok(standalone_outcome(
                     *id,
@@ -60,7 +61,13 @@ impl LegacyEngine<'_> {
                         None,
                     ),
                 )),
-                Err(error) => standalone_error(*id, self.version, started, error),
+                Err(error) => standalone_error(
+                    *id,
+                    self.version,
+                    started,
+                    error,
+                    self.connection.input_sends() != before,
+                ),
             };
         }
         let (id, page, token) = match target {
@@ -94,6 +101,7 @@ impl LegacyEngine<'_> {
             }
             None => false,
         };
+        let before = self.connection.input_sends();
         let result = match step_loop {
             None => settle_step(self.connection, &page, site, (delta, false), deadline)
                 .map(|(result, moved)| (result, moved, None)),
@@ -104,7 +112,13 @@ impl LegacyEngine<'_> {
         let (result, moved, head) = match result {
             Ok(result) => result,
             Err(error) => {
-                return standalone_error(id, self.version, started, error);
+                return standalone_error(
+                    id,
+                    self.version,
+                    started,
+                    error,
+                    self.connection.input_sends() != before,
+                );
             }
         };
         let readback = Readback::Scroll {
@@ -143,10 +157,15 @@ impl LegacyEngine<'_> {
                 head.capped = true;
                 break;
             }
+            let before = self.connection.input_sends();
             let (next, moved_px) =
                 match settle_step(self.connection, page, site, (delta, true), deadline) {
                     Ok(next) => next,
-                    Err(error) if deadline.is_expired() && is_timeout(&error) => {
+                    Err(error)
+                        if deadline.is_expired()
+                            && is_timeout(&error)
+                            && self.connection.input_sends() == before =>
+                    {
                         head.capped = true;
                         break;
                     }
@@ -211,6 +230,7 @@ impl LegacyEngine<'_> {
                     SiteScript {
                         function: IS_SCROLLABLE,
                         arguments: &[],
+                        input: false,
                     },
                     deadline,
                 )
