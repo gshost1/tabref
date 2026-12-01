@@ -1,0 +1,22 @@
+name: Mac slot
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    if: vars.XLINUX_RUNNER != ''
+    runs-on: ${{ fromJSON(vars.XLINUX_RUNNER || '["self-hosted"]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked --workspace
