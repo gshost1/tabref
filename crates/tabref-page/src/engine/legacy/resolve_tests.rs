@@ -13,6 +13,9 @@ use crate::CdpConnection;
 use crate::act::act_fixture::{deadline, proven, resolved, session, token};
 use crate::tree::snapshot_fixture::main_frame_only;
 
+#[path = "resolve_hidden_tests.rs"]
+mod hidden;
+
 const CLICK: Action = Action::Click { count: 1 };
 
 #[test]

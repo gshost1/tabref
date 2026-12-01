@@ -249,10 +249,9 @@ impl LegacyEngine<'_> {
     ) -> Result<Resolved, AppError> {
         let (id, token, subject, known) = match target {
             Target::Id(id) => {
-                let resolution = if acting {
-                    resolution_for(intent)
-                } else {
-                    RefResolution::Read
+                let resolution = match resolution_for(intent) {
+                    RefResolution::WaitUntilShown if !acting => RefResolution::AllowHidden,
+                    resolution => resolution,
                 };
                 (
                     *id,
