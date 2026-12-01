@@ -3,10 +3,12 @@ use std::path::PathBuf;
 
 use clap::{
     ArgAction, ArgMatches, Args, Command as ClapCommand, Error, FromArgMatches, error::ErrorKind,
+    parser::ValueSource,
 };
 use tabref_page::Word;
 
 use super::command::Command;
+use super::qualifiers;
 
 pub(super) const STEP_VERBS: &[&str] = &[
     "click",
@@ -66,6 +68,22 @@ struct See {
 }
 
 impl See {
+    fn from_cli(args: &ArgMatches) -> Result<Self, Error> {
+        let mut see = Self::from_arg_matches(args)?;
+        if see.png.is_some() {
+            see.target = qualifiers::target_for("screenshot", args)?;
+        } else if let Some(extra) = args
+            .get_many::<String>("target")
+            .and_then(|mut words| words.nth(1))
+        {
+            return Err(Error::raw(
+                ErrorKind::UnknownArgument,
+                format!("unexpected argument '{extra}' found"),
+            ));
+        }
+        Ok(see)
+    }
+
     fn desugar(self) -> Command {
         if let Some(text) = self.find {
             Command::Find {
@@ -142,7 +160,11 @@ fn see_command() -> ClapCommand {
 
 pub(super) fn command(command: ClapCommand) -> ClapCommand {
     let mut command = command
-        .subcommand(see_command().display_order(2))
+        .subcommand(
+            see_command()
+                .mut_arg("target", qualifiers::target_arg)
+                .display_order(2),
+        )
         .mut_subcommand("open", |sub| sub.display_order(1))
         .mut_subcommand("do", |sub| {
             sub.display_order(3)
@@ -160,8 +182,17 @@ pub(super) fn desugar(
     tab_override: &mut Option<String>,
 ) -> Result<Option<Command>, Error> {
     match args.subcommand() {
-        Some(("see", args)) => Ok(Some(See::from_arg_matches(args)?.desugar())),
-        Some(("tabs", args)) => Ok(Some(Tabs::from_arg_matches(args)?.desugar(tab_override))),
+        Some(("see", args)) => Ok(Some(See::from_cli(args)?.desugar())),
+        Some(("tabs", args)) => {
+            let tabs = Tabs::from_arg_matches(args)?;
+            if tabs.target.is_some() && args.value_source("tab") == Some(ValueSource::CommandLine) {
+                return Err(Error::raw(
+                    ErrorKind::ArgumentConflict,
+                    "the argument '[TAB]' cannot be used with '--tab <TAB>'",
+                ));
+            }
+            Ok(Some(tabs.desugar(tab_override)))
+        }
         _ => Ok(None),
     }
 }
@@ -236,6 +267,9 @@ pub(super) fn matches(command: &mut ClapCommand, args: &[OsString]) -> Result<Ar
         return batch;
     }
     if !STEP_VERBS.contains(&verb) {
+        if verb.chars().any(char::is_whitespace) {
+            return batch;
+        }
         let error = Error::raw(
             ErrorKind::InvalidSubcommand,
             format!(

@@ -65,6 +65,22 @@ fn five_forms_desugar_to_the_legacy_commands() {
         ),
         (&["see", "--png", "e5"], &["screenshot", "e5"]),
         (
+            &["see", "--png", "button", "Save"],
+            &["screenshot", "button", "Save"],
+        ),
+        (
+            &["see", "button", "Save", "nth", "2", "--png=save.png"],
+            &[
+                "screenshot",
+                "button",
+                "Save",
+                "nth",
+                "2",
+                "--out",
+                "save.png",
+            ],
+        ),
+        (
             &["see", "--png=order.png", "e5"],
             &["screenshot", "e5", "--out", "order.png"],
         ),
@@ -188,7 +204,6 @@ fn five_forms_desugar_to_the_legacy_commands() {
         (&["tabs", "--close", "--list"], &["close", "--list"]),
         (&["tabs", "--quit"], &["close", "--browser"]),
         (&["tabs", "--tab", "2"], &["--tab", "2", "tabs"]),
-        (&["--tab", "1", "tabs", "2"], &["--tab", "1", "tab", "2"]),
         (&["--tab", "2", "tabs", "--close"], &["--tab", "2", "close"]),
         (
             &["--tab", "2", "tabs", "--quit"],
@@ -246,6 +261,9 @@ fn conflicts_and_missing_arguments_are_usage_errors() {
         &["tabs", "--quit", "2"],
         &["tabs", "--quit", "--close"],
         &["tabs", "--quit", "--list"],
+        &["tabs", "2", "--tab", "3"],
+        &["--tab", "3", "tabs", "2"],
+        &["tabs", "--close", "2", "--tab=3"],
     ];
     for args in conflicts {
         let error = parse(args).unwrap_err();
@@ -255,11 +273,13 @@ fn conflicts_and_missing_arguments_are_usage_errors() {
             "{args:?}: {error}"
         );
         assert!(error.to_string().contains("Usage:"), "{error}");
+        assert_eq!(error.exit_code(), 2, "{error}");
     }
     for args in [
         &["see", "--find"][..],
         &["see", "--role", "button"],
         &["see", "--section", "Header"],
+        &["see", "--text", "button", "Save"],
         &["tabs", "--list"],
         &["do", "fill", "e5"],
     ] {
@@ -281,6 +301,16 @@ fn unknown_do_verb_lists_the_allowed_verbs() {
 #[test]
 fn malformed_batches_keep_their_original_clap_error() {
     for (args, kind, message) in [
+        (
+            &["do", "click e5", "see"][..],
+            ErrorKind::UnknownArgument,
+            "unexpected argument 'see'",
+        ),
+        (
+            &["do", "snap\nsee", "click"][..],
+            ErrorKind::UnknownArgument,
+            "unexpected argument 'click'",
+        ),
         (
             &["do", "click e5", "--bogus"][..],
             ErrorKind::UnknownArgument,
