@@ -74,18 +74,25 @@ pub(crate) fn render_delta(delta: Delta<'_>, refs: &mut RefBook) -> RenderedUpda
     let lines = records(&delta, changes, cursor, &mut preview);
     let mut shown = cursor.shown.clone();
     shown.ids.clear();
-    let mut text = Vec::new();
+    let capped = cap(lines);
+    let mut renumbered = HashMap::new();
     let mut numbers = refs.numbering();
-    for line in cap(lines) {
+    for line in &capped {
         let ids = line.ids.iter().chain(line.row_ids.iter().flatten());
         for &id in ids.clone() {
-            if preview.number(&model.tab, id).is_some() {
-                numbers.number(id);
+            if let Some(preview_number) = preview.number(&model.tab, id)
+                && let Some(number) = numbers.number(id)
+                && number != preview_number
+            {
+                renumbered.insert(preview_number, number);
             }
         }
         shown.ids.extend(ids.copied());
-        text.push(line.text);
     }
+    let mut text: Vec<_> = capped
+        .into_iter()
+        .map(|line| renumber_refs(&line.text, &renumbered))
+        .collect();
     if !changes.churn.is_empty() {
         let count = changes.churn.len();
         let noun = if count == 1 { "place" } else { "places" };
@@ -279,6 +286,40 @@ fn no_change(coverage: &Coverage) -> String {
     line
 }
 
+fn renumber_refs(text: &str, renumbered: &HashMap<u32, u32>) -> String {
+    if renumbered.is_empty() {
+        return text.to_owned();
+    }
+    let bytes = text.as_bytes();
+    let mut output = String::with_capacity(text.len());
+    let mut copied = 0;
+    let mut at = 0;
+    while at + 2 < bytes.len() {
+        let unescaped = at == 0 || bytes[at - 1] != b'\\';
+        if unescaped && bytes[at] == b'[' && bytes[at + 1] == b'e' {
+            let digits = at + 2;
+            let mut end = digits;
+            while end < bytes.len() && bytes[end].is_ascii_digit() {
+                end += 1;
+            }
+            if end > digits {
+                if let Ok(preview) = text[digits..end].parse::<u32>()
+                    && let Some(number) = renumbered.get(&preview)
+                {
+                    output.push_str(&text[copied..digits]);
+                    output.push_str(&number.to_string());
+                    copied = end;
+                }
+                at = end;
+                continue;
+            }
+        }
+        at += 1;
+    }
+    output.push_str(&text[copied..]);
+    output
+}
+
 fn cap(lines: Vec<Line>) -> Vec<Line> {
     let mut rows = 0;
     let mut chars = 0;
@@ -303,6 +344,10 @@ fn cap(lines: Vec<Line>) -> Vec<Line> {
             bytes += row.len() + 1;
             kept += 1;
         }
+        let lone_header = capped
+            && kept == 1
+            && line.row_ids.len() > 1
+            && line.row_ids.first().is_some_and(|ids| ids.len() == 1);
         if capped {
             for (count, added) in omitted.iter_mut().zip(line.counts) {
                 *count += added;
@@ -312,7 +357,7 @@ fn cap(lines: Vec<Line>) -> Vec<Line> {
                 line.row_ids.truncate(kept);
             }
         }
-        if kept > 0 {
+        if kept > 0 && !lone_header {
             result.push(line);
         }
     }
