@@ -15,7 +15,7 @@ mod format;
 mod moves;
 
 use format::{block_name, block_type, item_text, label, modal, quoted_label, text};
-use moves::fold_pairs;
+use moves::{MoveGroup, fold_pairs};
 
 pub(super) struct Entry<'a> {
     item: Option<&'a Item>,
@@ -67,7 +67,7 @@ pub(super) struct RecordContext<'a> {
     old: HashMap<NodeId, Entry<'a>>,
     folded_moves: HashMap<usize, (NodeId, NodeId)>,
     skipped: HashSet<usize>,
-    moves: HashMap<NodeId, Vec<usize>>,
+    moves: HashMap<NodeId, MoveGroup>,
     refs: &'a mut RefBook,
     order: HashMap<NodeId, usize>,
     old_order: HashMap<NodeId, usize>,
@@ -86,14 +86,6 @@ impl<'a> RecordContext<'a> {
             .filter(|before| before.version == changes.from && before.tab == model.tab);
         let old = before.map(index).unwrap_or_default();
         let (folded_moves, skipped) = fold_pairs(&changes.records, &old);
-        let mut moves = HashMap::<NodeId, Vec<usize>>::new();
-        for (position, record) in changes.records.iter().enumerate() {
-            if let Change::Moved { parent, .. } = record {
-                moves.entry(*parent).or_default().push(position);
-            } else if let Some((_, parent)) = folded_moves.get(&position) {
-                moves.entry(*parent).or_default().push(position);
-            }
-        }
         refs.select_tab(&model.tab);
         let positions = |model: &PageModel| {
             document_order(model)
@@ -102,7 +94,7 @@ impl<'a> RecordContext<'a> {
                 .map(|(i, id)| (id, i))
                 .collect()
         };
-        Self {
+        let mut context = Self {
             model,
             before,
             cursor,
@@ -110,11 +102,13 @@ impl<'a> RecordContext<'a> {
             old,
             folded_moves,
             skipped,
-            moves,
+            moves: HashMap::new(),
             refs,
             order: positions(model),
             old_order: before.map(positions).unwrap_or_default(),
-        }
+        };
+        context.group_moves(&changes.records);
+        context
     }
 
     pub(super) fn record_ids(&self, record: &Change) -> Option<(NodeId, Option<NodeId>)> {
@@ -141,7 +135,17 @@ impl<'a> RecordContext<'a> {
         if self.skipped.contains(&position) {
             return None;
         }
+        if let Some((id, parent)) = self.move_ids(position, record) {
+            if self.moves.get(&parent).is_some_and(|group| group.visible) {
+                return None;
+            }
+            return self.cut_for(id, Some(parent));
+        }
         let (id, parent) = self.record_ids(record)?;
+        self.cut_for(id, parent)
+    }
+
+    fn cut_for(&self, id: NodeId, parent: Option<NodeId>) -> Option<(usize, &str)> {
         self.cursor
             .shown
             .cuts
@@ -297,16 +301,20 @@ impl<'a> RecordContext<'a> {
                 vec![],
                 Kind::Changed,
             ),
-            Change::Meta {
-                frames, truncated, ..
-            } => {
+            Change::Meta { .. } => {
                 let lines: Vec<_> = [
                     self.before
-                        .filter(|before| before.frames != *frames)
-                        .and_then(|_| frames_line(frames)),
-                    self.before
-                        .filter(|before| before.truncated != *truncated)
-                        .and_then(|_| truncated.as_ref().and_then(truncation_line)),
+                        .is_none_or(|before| before.frames != self.model.frames)
+                        .then(|| frames_line(&self.model.frames))
+                        .flatten(),
+                    self.model
+                        .truncated
+                        .as_ref()
+                        .filter(|_| {
+                            self.before
+                                .is_none_or(|before| before.truncated != self.model.truncated)
+                        })
+                        .and_then(truncation_line),
                 ]
                 .into_iter()
                 .flatten()
@@ -327,51 +335,6 @@ impl<'a> RecordContext<'a> {
         let text = item_text(item, quote_text, limit, &mut numbers, &self.model.url);
         numbers.finish();
         text
-    }
-
-    fn moved(&mut self, position: usize, id: NodeId, parent: NodeId) -> Option<Line> {
-        let parent = self.current.get(&parent)?.block?;
-        let positions = self.moves.get(&parent.id)?;
-        let count = positions.len();
-        if count > 1 {
-            if position != positions[0] {
-                return None;
-            }
-            let items: Vec<_> = parent
-                .items
-                .iter()
-                .filter(|item| !matches!(item, Item::Break { .. }))
-                .collect();
-            let first = items
-                .iter()
-                .take(3)
-                .filter_map(|item| self.limited_item(item, true, 40))
-                .collect::<Vec<_>>();
-            let ids = items.iter().take(3).map(|item| item.id()).collect();
-            Some(Line::change(
-                format!(
-                    "~ {} reordered: {count} of {} items moved; now first: {}",
-                    block_name(parent),
-                    items.len(),
-                    first.join(", ")
-                ),
-                ids,
-                count,
-                Kind::Moved,
-            ))
-        } else {
-            let item = self.current.get(&id)?.item?;
-            Some(Line::change(
-                format!(
-                    "~ moved {} to {}",
-                    self.item(item, true)?,
-                    quoted_label(label(parent))
-                ),
-                vec![id],
-                1,
-                Kind::Moved,
-            ))
-        }
     }
 }
 

@@ -14,7 +14,9 @@
       "version": 10,
       "shown": {
         "ids": [
-          1495254255
+          1495254255,
+          1681439247,
+          1735241109
         ],
         "cuts": []
       }
@@ -85,13 +87,30 @@
           },
           {
             "block": {
-              "id": 1495254255,
+              "id": 1735241109,
               "kind": "list",
               "items": [],
               "label": "New",
               "key": null,
               "stable": null,
               "rows_below": null
+            }
+          },
+          {
+            "control": {
+              "id": 1681439247,
+              "name": "Reset",
+              "role": "button",
+              "stable": {
+                "key": "anchor-6438cccf",
+                "ambiguous": false
+              },
+              "href": null,
+              "value": null,
+              "states": [],
+              "options": [],
+              "clickable": true,
+              "addressable": false
             }
           },
           {
@@ -163,6 +182,34 @@
           }
         },
         {
+          "block": {
+            "id": 1735241109,
+            "kind": "list",
+            "items": [],
+            "label": "New",
+            "key": null,
+            "stable": null,
+            "rows_below": null
+          }
+        },
+        {
+          "control": {
+            "id": 1681439247,
+            "name": "Reset",
+            "role": "button",
+            "stable": {
+              "key": "anchor-6438cccf",
+              "ambiguous": false
+            },
+            "href": null,
+            "value": null,
+            "states": [],
+            "options": [],
+            "clickable": true,
+            "addressable": false
+          }
+        },
+        {
           "text": {
             "id": 717219381,
             "text": "Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. Shipping details remain visible and unchanged. "
@@ -218,7 +265,7 @@
       "records": [
         {
           "block_meta": {
-            "id": 1495254255,
+            "id": 1735241109,
             "kind": "list",
             "key": null,
             "label": "New",
