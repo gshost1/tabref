@@ -1,9 +1,47 @@
-use serde::Serialize;
-use serde_json::Value;
-use tabref_core::{AppError, ErrorCode};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tabref_core::{AppError, DeliverySemantics, ErrorCode};
 
 use crate::output::outcome::Outcome;
-use crate::view::v03::reply::{ErrorDisplay, ErrorInput, ErrorText, Reply, error_json};
+use crate::view::v03::reply::{ErrorDisplay, ErrorInput, ErrorText, error_json, render_error};
+
+use super::state::State;
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct StepReport {
+    pub(super) text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) digest: Option<String>,
+    data: Value,
+}
+
+impl StepReport {
+    pub(super) fn read(report: &Outcome) -> Result<Self, AppError> {
+        Ok(serde_json::from_str(
+            report.data["format_03"]
+                .as_str()
+                .ok_or_else(|| AppError::internal("Missing 0.3 step report"))?,
+        )?)
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+struct FailedBatch {
+    version: String,
+    ok: bool,
+    command: String,
+    text: String,
+    digest: String,
+    error: StepError,
+}
+
+#[derive(Deserialize, Serialize)]
+struct StepError {
+    code: String,
+    message: String,
+    hint: Option<String>,
+    details: Value,
+}
 
 #[derive(Serialize)]
 struct Success<'a> {
@@ -34,7 +72,10 @@ pub(super) fn success(
 }
 
 pub(super) fn encoded(text: String, envelope: &impl Serialize) -> Result<Outcome, AppError> {
-    Ok(Outcome::new(text, serde_json::to_value(envelope)?))
+    Ok(Outcome::new(
+        text,
+        json!({"format_03": serde_json::to_string(envelope)?}),
+    ))
 }
 
 pub(super) fn error(code: &'static str, kind: ErrorCode, message: String) -> AppError {
@@ -60,11 +101,72 @@ pub(super) fn display(error: &AppError) -> ErrorDisplay {
     display.with_engine_details(error.details.clone().unwrap_or_default())
 }
 
-pub(super) fn failure(command: &str, error: AppError) -> AppError {
+pub(super) fn failure(command: &str, error: AppError, state: &State) -> AppError {
     let display = display(&error);
-    let reply = Reply::text(display.lines(), display.digest(), None);
+    let notes = state
+        .callers
+        .read(&state.caller)
+        .map(|caller| caller.notes)
+        .unwrap_or_default();
+    let reply = render_error(&display, &notes, None, &mut state.refs(""));
     let envelope = error_json(command, &reply, &display, None, None);
     carry_error(error, &display, &reply.text, &envelope)
+}
+
+pub(super) fn batch_failure(
+    state: &State,
+    mut error: AppError,
+    steps: &[StepReport],
+    total: usize,
+) -> Result<AppError, AppError> {
+    if !is_formatted(&error) {
+        error = failure("tabref do", error, state);
+    }
+    let encoded = error
+        .details
+        .as_ref()
+        .and_then(|details| details["format_03"].as_str())
+        .ok_or_else(|| AppError::internal("Missing 0.3 step error"))?;
+    let mut batch: FailedBatch = serde_json::from_str(encoded)?;
+    batch.command = "tabref do".to_owned();
+    let skipped = total - steps.len() - 1;
+    let mut lines = steps
+        .iter()
+        .filter_map(|step| step.text.lines().next())
+        .collect::<Vec<_>>();
+    lines.push(batch.text.trim_end_matches('\n'));
+    let skipped_line = match skipped {
+        0 => None,
+        1 => Some("1 step after it did not run".to_owned()),
+        count => Some(format!("{count} steps after it did not run")),
+    };
+    lines.extend(skipped_line.as_deref());
+    batch.text = lines.join("\n");
+    let details = &mut batch.error.details;
+    if !details.is_object() {
+        *details = json!({});
+    }
+    details["failed_step"] = json!(steps.len() + 1);
+    details["steps_done"] = json!(steps);
+    if !steps.is_empty()
+        && matches!(
+            error.disposition,
+            DeliverySemantics::NotDelivered | DeliverySemantics::Unknown
+        )
+    {
+        error.disposition = DeliverySemantics::uncertain();
+        details["disposition"] = json!(error.disposition);
+    }
+    error.details =
+        Some(json!({ "format_03": serde_json::to_string(&batch)?, "text": batch.text }));
+    Ok(error)
+}
+
+pub(super) fn is_formatted(error: &AppError) -> bool {
+    error
+        .details
+        .as_ref()
+        .is_some_and(|details| details["format_03"].is_string())
 }
 
 pub(super) fn carry_error(
@@ -77,7 +179,7 @@ pub(super) fn carry_error(
     error.suggestion.clone_from(&display.text.hint);
     error.platform_detail = None;
     error.details = None;
-    if let Ok(json) = serde_json::to_value(envelope) {
+    if let Ok(json) = serde_json::to_string(envelope) {
         error.details = Some(serde_json::json!({ "format_03": json, "text": text }));
     }
     error

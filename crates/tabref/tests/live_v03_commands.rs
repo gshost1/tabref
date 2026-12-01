@@ -48,6 +48,74 @@ fn cold_miss_for_a_previously_shown_ref_is_stale() {
 
 #[cfg(unix)]
 #[test]
+fn ordered_replies_preserve_batch_receipts_notes_and_js_details() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[(
+        "/",
+        "<input aria-label='Name'><button disabled>Locked</button>",
+    )]);
+    let harness = harness("v03-batch");
+    let run = |args: &[&str]| harness.run(&[&["--format", "0.3", "--json"][..], args].concat());
+    let opened = run(&["open", &format!("http://127.0.0.1:{port}/")]);
+    assert!(
+        opened
+            .stdout
+            .starts_with(r#"{"version":"0.3","ok":true,"command":"tabref open "#)
+    );
+    assert!(opened.stdout.find(r#","text":"#) < opened.stdout.find(r#","data":"#));
+    let success = run(&["do", "note \"order 4411\"; fill textbox \"Name\" Carol"]);
+    assert!(success.ok, "{}", success.stdout);
+    let json = success.json();
+    let steps = json["data"]["steps"].as_array().unwrap();
+    assert!(steps[0]["text"].as_str().unwrap().starts_with("ok note"));
+    assert_eq!(json["digest"], steps[1]["digest"]);
+    assert!(json["digest"].as_str().unwrap().contains("; "));
+    let failed = run(&[
+        "do",
+        "fill textbox \"Name\" Ada; click button \"Locked\"; fill textbox \"Name\" Never",
+    ]);
+    assert!(!failed.ok);
+    let json = failed.json();
+    let text = json["text"].as_str().unwrap();
+    assert!(text.starts_with("ok fill"), "{text}");
+    assert!(text.contains("\nerror "), "{text}");
+    assert!(text.ends_with("\n1 step after it did not run"), "{text}");
+    assert_eq!(json["error"]["details"]["failed_step"], 2);
+    assert_eq!(
+        json["error"]["details"]["steps_done"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        json["error"]["details"]["disposition"]["delivery"],
+        "delivery_uncertain"
+    );
+    let js = run(&["js", "throw new Error('boom')"]);
+    assert!(!js.ok);
+    assert!(
+        js.stdout
+            .starts_with(r#"{"version":"0.3","ok":false,"command":"#)
+    );
+    let keys =
+        [r#","text":"#, r#","digest":"#, r#","error":"#].map(|key| js.stdout.find(key).unwrap());
+    assert!(keys[0] < keys[1] && keys[1] < keys[2]);
+    let js = js.json();
+    assert!(js["text"].as_str().unwrap().contains("order 4411"));
+    assert!(!js["text"].as_str().unwrap().contains("detail:"));
+    assert!(
+        js["error"]["details"]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("boom")
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn see_do_open_and_tabs_in_both_connection_modes() {
     if !live() {
         return;

@@ -127,6 +127,7 @@ pub(super) fn run(
                         ErrorCode::StaleRef,
                         format!("{reference} is gone"),
                     ),
+                    state,
                 ));
             }
             Err(error) => return Err(error),

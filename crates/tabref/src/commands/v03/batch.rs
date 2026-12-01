@@ -18,7 +18,7 @@ use crate::view::v03::reply::{ErrorInput, note_receipt, notes_line};
 
 use super::action;
 use super::engine_call::with_engine;
-use super::report::{error, success};
+use super::report::{StepReport, batch_failure, error, success};
 use super::state::State;
 use super::{open, wait};
 
@@ -45,38 +45,38 @@ pub(super) fn run(
         let deadline = session.deadline();
         refuse_in_app(session, deadline)?;
     }
+    if let [step] = steps.as_slice() {
+        let deadline = session
+            .deadline()
+            .capped(Duration::from_millis(step_timeout_ms));
+        return session
+            .with_step_deadline(deadline, |session| run_step(session, state, step, true));
+    }
     let mut reports = Vec::with_capacity(steps.len());
     for (index, step) in steps.iter().enumerate() {
         let last = index + 1 == steps.len();
         let deadline = session
             .deadline()
             .capped(Duration::from_millis(step_timeout_ms));
-        reports.push(
-            session.with_step_deadline(deadline, |session| run_step(session, state, step, last))?,
-        );
-    }
-    if reports.len() == 1 {
-        return Ok(reports.remove(0));
-    }
-    let mut text = Vec::new();
-    let mut data = Vec::new();
-    for (index, report) in reports.into_iter().enumerate() {
-        data.push(report.data["data"].clone());
-        if index + 1 == steps.len() {
-            text.push(report.text);
-        } else if let Some(line) = report.text.lines().next() {
-            text.push(line.to_owned());
+        match session.with_step_deadline(deadline, |session| run_step(session, state, step, last)) {
+            Ok(report) => reports.push(StepReport::read(&report)?),
+            Err(error) => return Err(batch_failure(state, error, &reports, steps.len())?),
         }
     }
-    let digest = text
-        .last()
-        .and_then(|text| text.lines().next())
-        .map(str::to_owned);
+    let mut text = Vec::new();
+    for (index, report) in reports.iter().enumerate() {
+        if index + 1 == steps.len() {
+            text.push(report.text.as_str());
+        } else if let Some(line) = report.text.lines().next() {
+            text.push(line);
+        }
+    }
+    let digest = reports.last().and_then(|report| report.digest.as_deref());
     success(
         "tabref do",
         text.join("\n"),
-        digest.as_deref(),
-        json!({"steps": data}),
+        digest,
+        json!({"steps": reports}),
     )
 }
 
@@ -163,7 +163,15 @@ fn run_step(
 pub(super) fn js(session: &mut Session, expression: &str) -> Result<Outcome, AppError> {
     let tab = session.tab_id()?;
     let deadline = session.deadline();
-    let value = with_engine(session, |engine| engine.eval(&tab, expression, deadline))?;
+    let value = with_engine(session, |engine| engine.eval(&tab, expression, deadline)).map_err(
+        |mut error| {
+            if let Some(detail) = error.platform_detail.take() {
+                let details = error.details.get_or_insert_with(|| json!({}));
+                details["detail"] = json!(detail);
+            }
+            error
+        },
+    )?;
     let text = value
         .as_str()
         .map_or_else(|| value.to_string(), str::to_owned);

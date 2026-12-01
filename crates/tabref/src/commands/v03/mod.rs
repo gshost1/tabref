@@ -32,11 +32,7 @@ pub(crate) fn dispatch(
     let state = State::open(session, caller)?;
     let result = run(session, &state, command);
     result.map_err(|error| {
-        if error
-            .details
-            .as_ref()
-            .is_some_and(|details| details["format_03"].is_object())
-        {
+        if report::is_formatted(&error) {
             return error;
         }
         let safe = match command {
@@ -61,7 +57,7 @@ pub(crate) fn dispatch(
             Command::Tab { .. } | Command::Close { .. } => "tabref tabs",
             _ => command.name(),
         };
-        failure(safe, error)
+        failure(safe, error, &state)
     })
 }
 

@@ -8,8 +8,8 @@ use super::outcome::Outcome;
 pub(crate) fn emit_ok(command: &str, outcome: Outcome, json: bool) {
     let mut stdout = std::io::stdout().lock();
     if json {
-        if outcome.data["version"] == "0.3" {
-            let _ = writeln!(stdout, "{}", outcome.data);
+        if let Some(envelope) = outcome.data["format_03"].as_str() {
+            let _ = writeln!(stdout, "{envelope}");
         } else {
             let envelope = Response::ok(command, outcome.data);
             let _ = writeln!(stdout, "{}", to_json(&envelope));
@@ -27,7 +27,7 @@ pub(crate) fn emit_error(command: &str, error: &AppError, json: bool) {
         if let Some(envelope) = error
             .details
             .as_ref()
-            .and_then(|details| details.get("format_03"))
+            .and_then(|details| details["format_03"].as_str())
         {
             let _ = writeln!(stdout, "{envelope}");
         } else {
@@ -56,7 +56,7 @@ pub(crate) fn error_text(error: &AppError) -> String {
     if let Some(details) = error
         .details
         .as_ref()
-        .filter(|details| details["format_03"].is_object())
+        .filter(|details| details["format_03"].is_string())
         && let Some(rendered) = details["text"].as_str()
     {
         text.push_str(rendered.trim_end_matches('\n'));
