@@ -1,5 +1,5 @@
 use serde_json::json;
-use tabref_core::contract::{WaitFor, WaitOutcome};
+use tabref_core::contract::{Refusal, RefusalCode, Target, WaitFor, WaitOutcome};
 use tabref_core::{AppError, ErrorCode};
 
 use crate::commands::batch_step::BatchStep;
@@ -90,12 +90,50 @@ pub(super) fn run(
         },
     };
     let command = format!("tabref do wait {args}");
+    let target_id = match &request {
+        WaitFor::Element {
+            target: Target::Id(id),
+            ..
+        } => Some(*id),
+        _ => None,
+    };
+    let mut refs = state.refs(&tab);
+    let since = caller.cursors.get(&tab).map(|cursor| cursor.version);
     let (outcome, look) = with_engine(session, |engine| {
-        let outcome = engine.wait(&tab, request, deadline)?;
+        let before = target_id.and_then(|_| engine.look(&tab, None, None, deadline).ok());
+        let outcome = match engine.wait(&tab, request, deadline) {
+            Ok(outcome) => outcome,
+            Err(error) if error.code == ErrorCode::StaleRef && target_id.is_some() => {
+                if let (Some(before), Ok(after)) =
+                    (before, engine.look(&tab, None, since, deadline))
+                {
+                    let refusal = Refusal {
+                        code: RefusalCode::StaleRef,
+                        details: error.details.clone().unwrap_or_default(),
+                        candidates: Vec::new(),
+                        legacy: Some(error),
+                    };
+                    return Err(action::refused(
+                        &refusal, &command, None, target_id, &before, &after, &caller, &mut refs,
+                    ));
+                }
+                let reference = target_id
+                    .and_then(|id| refs.number(&tab, id))
+                    .map_or_else(|| "the target".to_owned(), |number| format!("e{number}"));
+                return Err(super::report::failure(
+                    &command,
+                    super::report::error(
+                        "stale_ref",
+                        ErrorCode::StaleRef,
+                        format!("{reference} is gone"),
+                    ),
+                ));
+            }
+            Err(error) => return Err(error),
+        };
         let look = if held(&outcome) {
             None
         } else {
-            let since = caller.cursors.get(&tab).map(|cursor| cursor.version);
             engine.look(&tab, None, since, deadline).ok()
         };
         Ok((outcome, look))
@@ -111,7 +149,6 @@ pub(super) fn run(
             }),
         );
     }
-    let mut refs = state.refs(&tab);
     let error = error(
         "wait_timeout",
         ErrorCode::Timeout,
@@ -133,7 +170,7 @@ pub(super) fn run(
     });
     let reply = render_error(&display, &caller.notes, update, &mut refs);
     let envelope = error_json(&command, &reply, &display, None, None);
-    Err(carry_error(error, &reply.text, &envelope))
+    Err(carry_error(error, &display, &reply.text, &envelope))
 }
 
 fn held(outcome: &WaitOutcome) -> bool {

@@ -14,7 +14,7 @@ use crate::session::Session;
 use crate::view::v03::RefBook;
 use crate::view::v03::reply::{
     ActionReply, Delta, DownloadDisplay, ErrorDisplay, ErrorText, NewTab, RefusalContext,
-    action_json, display_refusal, error_json, render_action, render_error,
+    action_json, display_refusal, error_json, refusal_text, render_action, render_error,
 };
 
 use super::engine_call::with_engine;
@@ -76,7 +76,14 @@ pub(super) fn run(
         Ok(outcome) => outcome,
         Err(refusal) => {
             return Err(refused(
-                &refusal, command, action, target_id, &before, &after, &caller, &mut refs,
+                &refusal,
+                command,
+                Some(action),
+                target_id,
+                &before,
+                &after,
+                &caller,
+                &mut refs,
             ));
         }
     };
@@ -128,10 +135,10 @@ pub(super) fn target(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn refused(
+pub(super) fn refused(
     refusal: &Refusal,
     command: &str,
-    action: &Action,
+    action: Option<&Action>,
     target_id: Option<NodeId>,
     before: &Look,
     after: &Look,
@@ -162,11 +169,26 @@ fn refused(
         refs,
         fallback: Some(&fallback),
     };
-    let display = display_refusal(refusal, &mut context).unwrap_or_else(|| ErrorDisplay {
-        code: code.to_owned(),
-        text: fallback.clone(),
-        details: refusal.details.clone(),
-        show_update: false,
+    let display = display_refusal(refusal, &mut context).unwrap_or_else(|| {
+        let stale = refusal.code == tabref_core::contract::RefusalCode::StaleRef;
+        let text = if stale {
+            let reference = target_id
+                .and_then(|id| context.refs.number(&context.model.tab, id))
+                .map_or_else(|| "the target".to_owned(), |number| format!("e{number}"));
+            ErrorText {
+                message: format!("{reference} is gone"),
+                hint: None,
+            }
+        } else {
+            refusal_text(refusal, &context).unwrap_or_else(|| fallback.clone())
+        };
+        ErrorDisplay {
+            code: code.to_owned(),
+            text,
+            details: serde_json::Value::Null,
+            show_update: stale,
+        }
+        .with_engine_details(refusal.details.clone())
     });
     let delta = Delta {
         look: after,
@@ -176,12 +198,12 @@ fn refused(
         receipt_target: None,
     };
     let reply = render_error(&display, &caller.notes, Some(delta), refs);
-    let envelope = error_json(command, &reply, &display, Some(action), target);
+    let envelope = error_json(command, &reply, &display, action, target);
     let error = refusal
         .legacy
         .clone()
         .unwrap_or_else(|| AppError::new(ErrorCode::ActionFailed, &display.text.message));
-    carry_error(error, &reply.text, &envelope)
+    carry_error(error, &display, &reply.text, &envelope)
 }
 
 fn control(block: &Block, id: NodeId) -> Option<&Control> {

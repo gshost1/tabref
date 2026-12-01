@@ -45,7 +45,7 @@ pub(super) fn display(error: &AppError) -> ErrorDisplay {
     let code = error
         .kind()
         .map_or_else(|| error.code.as_str().to_ascii_lowercase(), str::to_owned);
-    let mut display = if code == "tab_busy" {
+    let display = if code == "tab_busy" {
         ErrorInput::TabBusy.display()
     } else {
         ErrorInput::Code(
@@ -57,18 +57,26 @@ pub(super) fn display(error: &AppError) -> ErrorDisplay {
         )
         .display()
     };
-    display.details = error.details.clone().unwrap_or_default();
-    display
+    display.with_engine_details(error.details.clone().unwrap_or_default())
 }
 
 pub(super) fn failure(command: &str, error: AppError) -> AppError {
     let display = display(&error);
     let reply = Reply::text(display.lines(), display.digest(), None);
     let envelope = error_json(command, &reply, &display, None, None);
-    carry_error(error, &reply.text, &envelope)
+    carry_error(error, &display, &reply.text, &envelope)
 }
 
-pub(super) fn carry_error(mut error: AppError, text: &str, envelope: &impl Serialize) -> AppError {
+pub(super) fn carry_error(
+    mut error: AppError,
+    display: &ErrorDisplay,
+    text: &str,
+    envelope: &impl Serialize,
+) -> AppError {
+    error.message.clone_from(&display.text.message);
+    error.suggestion.clone_from(&display.text.hint);
+    error.platform_detail = None;
+    error.details = None;
     if let Ok(json) = serde_json::to_value(envelope) {
         error.details = Some(serde_json::json!({ "format_03": json, "text": text }));
     }

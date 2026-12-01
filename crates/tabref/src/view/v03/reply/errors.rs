@@ -35,7 +35,7 @@ pub(crate) struct ErrorDisplay {
 impl ErrorInput<'_> {
     pub(crate) fn display(self) -> ErrorDisplay {
         let (code, text, show_update) = match self {
-            Self::Code(code, text) => (code, legacy::rewrite(text), false),
+            Self::Code(code, text) => (code, legacy::render(text, None, false), false),
             Self::TabBusy => (
                 "tab_busy",
                 line(
@@ -90,6 +90,12 @@ impl ErrorInput<'_> {
 }
 
 impl ErrorDisplay {
+    pub(crate) fn with_engine_details(mut self, mut details: Value) -> Self {
+        legacy::clean_details(&mut details, None);
+        self.details = details;
+        self
+    }
+
     pub(crate) fn digest(&self) -> String {
         format!(
             "error {}: {}",
@@ -227,8 +233,9 @@ pub(crate) fn display_refusal(
         ),
         StaleRef => {
             let target = context.target?;
-            let (old, _) = token(context, target);
-            let reference = field("ref")?;
+            let (old, number) = token(context, target);
+            let reference =
+                number.map_or_else(|| "the target".to_owned(), |number| format!("e{number}"));
             let mut matching = context.model.ref_order.iter().filter_map(|entry| {
                 let current = find(&context.model.body, entry.id)
                     .or_else(|| find(&context.model.dialogs, entry.id));
@@ -333,17 +340,27 @@ pub(crate) fn display_refusal(
             "the time limit ran out before anything was sent",
             Some("raise --timeout"),
         ),
-        _ => match &refusal.legacy {
-            Some(error) => legacy::display(error, context)?,
-            None => legacy::rewrite(context.fallback?.clone()),
-        },
+        _ => refusal_text(refusal, context)?,
     };
+    legacy::clean_details(&mut details, Some(context));
     Some(ErrorDisplay {
         code: code.to_owned(),
         text,
         details,
         show_update,
     })
+}
+
+pub(crate) fn refusal_text(refusal: &Refusal, context: &RefusalContext<'_>) -> Option<ErrorText> {
+    if let Some(error) = &refusal.legacy {
+        Some(legacy::display(error, context))
+    } else {
+        Some(legacy::render(
+            context.fallback?.clone(),
+            Some(context),
+            false,
+        ))
+    }
 }
 
 fn option_label(option: &str) -> String {

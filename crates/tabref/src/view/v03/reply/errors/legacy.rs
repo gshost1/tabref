@@ -1,47 +1,105 @@
+use serde_json::Value;
 use tabref_core::AppError;
 
 use super::{ErrorText, RefusalContext, control_token, escape_brackets};
 
-pub(super) fn display(error: &AppError, context: &RefusalContext<'_>) -> Option<ErrorText> {
+#[cfg(test)]
+#[path = "legacy_tests.rs"]
+mod tests;
+
+pub(super) fn display(error: &AppError, context: &RefusalContext<'_>) -> ErrorText {
+    let text = ErrorText {
+        message: error.message.clone(),
+        hint: error.suggestion.clone(),
+    };
+    render(text, Some(context), true)
+}
+
+pub(super) fn render(
+    text: ErrorText,
+    context: Option<&RefusalContext<'_>>,
+    brackets: bool,
+) -> ErrorText {
+    let subject = context.and_then(|context| {
+        context.target.map(|target| {
+            let number = context.refs.number(&context.model.tab, target.id);
+            let subject = control_token(target, number, &context.model.url);
+            let reference = number.map(|number| format!("e{number}"));
+            (subject, reference)
+        })
+    });
+    let (subject, reference) = subject
+        .as_ref()
+        .map_or(("the target", "the target"), |(subject, reference)| {
+            (subject.as_str(), reference.as_deref().unwrap_or(subject))
+        });
     let replace = |text: &str| {
         let text = rewrite_commands(text);
-        if !text.contains("{subject}") && !text.contains("{ref}") {
-            return Some(escape_brackets(&text));
-        }
-        let target = context.target?;
-        let number = context.refs.number(&context.model.tab, target.id);
-        let subject = control_token(target, number, &context.model.url);
-        let reference = number.map(|number| format!("e{number}"));
-        let reference = reference.as_deref().unwrap_or(&subject);
+        let literal = |output: &mut String, text: &str| {
+            if brackets {
+                output.push_str(&escape_brackets(text));
+            } else {
+                output.push_str(text);
+            }
+        };
         let mut output = String::new();
         let mut rest = text.as_str();
         while let Some(position) = rest.find('{') {
-            output.push_str(&escape_brackets(&rest[..position]));
+            literal(&mut output, &rest[..position]);
             rest = &rest[position..];
             if let Some(tail) = rest.strip_prefix("{subject}") {
-                output.push_str(&subject);
+                output.push_str(subject);
                 rest = tail;
             } else if let Some(tail) = rest.strip_prefix("{ref}") {
                 output.push_str(reference);
+                rest = tail;
+            } else if let Some(tail) = rest.strip_prefix("{fresh}") {
                 rest = tail;
             } else {
                 output.push('{');
                 rest = &rest[1..];
             }
         }
-        output.push_str(&escape_brackets(rest));
-        Some(output)
+        literal(&mut output, rest);
+        if text.contains("{fresh}") {
+            output.truncate(output.trim_end().len());
+        }
+        output
     };
-    Some(ErrorText {
-        message: replace(&error.message)?,
-        hint: error.suggestion.as_deref().and_then(replace),
-    })
+    ErrorText {
+        message: replace(&text.message),
+        hint: text
+            .hint
+            .as_deref()
+            .map(replace)
+            .filter(|hint| !hint.is_empty()),
+    }
 }
 
-pub(super) fn rewrite(text: ErrorText) -> ErrorText {
-    ErrorText {
-        message: rewrite_commands(&text.message),
-        hint: text.hint.as_deref().map(rewrite_commands),
+pub(super) fn clean_details(details: &mut Value, context: Option<&RefusalContext<'_>>) {
+    match details {
+        Value::String(text)
+            if ["{fresh}", "{ref}", "{subject}"]
+                .iter()
+                .any(|key| text.contains(key)) =>
+        {
+            *text = render(
+                ErrorText {
+                    message: std::mem::take(text),
+                    hint: None,
+                },
+                context,
+                false,
+            )
+            .message;
+        }
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|item| clean_details(item, context)),
+        Value::Object(items) => items
+            .values_mut()
+            .for_each(|item| clean_details(item, context)),
+        _ => {}
     }
 }
 
