@@ -8,12 +8,14 @@ use tabref_core::contract::{
     Refusal, Settle, SettleEnd, Since, TabId, Target,
 };
 
-use super::LegacyEngine;
-use super::action_dispatch::{checked_report, standalone_error, standalone_outcome};
-use super::queries::millis;
-use super::refusals::{
+use super::super::shared::dispatch::dispatch;
+use super::super::shared::outcomes::{
+    checked_report, millis, standalone_error, standalone_outcome,
+};
+use super::super::shared::refusals::{
     after_delivery, delivery_after_input, input_error, refusal, target_kind, uncertain,
 };
+use super::LegacyEngine;
 use super::resolve::{Resolved, field_then_control};
 use crate::press_key;
 use crate::{
@@ -166,7 +168,14 @@ impl LegacyEngine<'_> {
                 Ok(None)
             })
         } else if let Some(target) = &target {
-            self.dispatch(target, action, &mut report, deadline)
+            dispatch(
+                self.connection,
+                &target.page,
+                &target.token,
+                action,
+                &mut report,
+                deadline,
+            )
         } else if let Action::Press { key, .. } = action {
             press_key(self.connection, &page, &key, deadline).map(|()| None)
         } else {

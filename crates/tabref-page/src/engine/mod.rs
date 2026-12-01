@@ -1,4 +1,5 @@
 mod legacy;
+mod shared;
 
 pub use legacy::{LegacyEngine, outline_of};
 #[cfg(test)]

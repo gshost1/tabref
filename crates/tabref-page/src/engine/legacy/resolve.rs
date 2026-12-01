@@ -1,7 +1,8 @@
 use tabref_core::contract::{Deadline, NodeId, TabId, Target};
 use tabref_core::{AppError, ErrorCode};
 
-use super::{LegacyEngine, id::element_id, refusals::target_kind};
+use super::super::shared::refusals::target_kind;
+use super::{LegacyEngine, id::element_id};
 use crate::{ElementToken, LocateIntent, PageSession, locate, snapshot_page_within_budget};
 
 pub(super) struct Resolved {

@@ -5,7 +5,7 @@ use tabref_core::{AppError, Deadline, DeliverySemantics, ErrorCode};
 
 /// Resolves one file input in the current tab's main document, including
 /// hidden inputs. Explicit CSS never falls back to a nearby input.
-pub(super) fn resolve(
+pub(in crate::engine) fn resolve(
     connection: &mut CdpConnection,
     page: &PageSession,
     selector: &str,

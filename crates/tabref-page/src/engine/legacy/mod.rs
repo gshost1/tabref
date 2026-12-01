@@ -1,4 +1,3 @@
-mod action_dispatch;
 mod action_effects;
 #[cfg(test)]
 mod action_tests;
@@ -7,13 +6,12 @@ mod events;
 mod id;
 mod model;
 mod queries;
-mod refusals;
 mod resolve;
 #[cfg(test)]
 mod review_tests;
 mod scroll;
 mod snapshot;
-mod upload_css;
+mod upload;
 mod waiting;
 
 use std::collections::{HashMap, HashSet};
@@ -136,7 +134,7 @@ impl<'a> LegacyEngine<'a> {
             .get(tab)
             .is_some_and(|ids| ids.contains(&id))
         {
-            return Err(refusals::target_kind());
+            return Err(super::shared::refusals::target_kind());
         }
         let token = self
             .tokens
@@ -183,7 +181,7 @@ impl<'a> LegacyEngine<'a> {
     }
 }
 
-fn missing_node(id: NodeId) -> AppError {
+pub(super) fn missing_node(id: NodeId) -> AppError {
     AppError::stale_ref_because("The node no longer exists in the page")
         .with_details(serde_json::json!({"kind": "cdp_node_gone", "node_id": id}))
 }

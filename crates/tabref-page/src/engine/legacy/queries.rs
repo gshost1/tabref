@@ -6,6 +6,7 @@ use tabref_core::contract::{
 };
 use tabref_core::{AppError, ErrorCode};
 
+use super::super::shared::outcomes::millis;
 use super::id::hash;
 use super::model::model_control;
 use super::{LegacyEngine, default_deadline};
@@ -171,8 +172,4 @@ impl LegacyEngine<'_> {
             events,
         })
     }
-}
-
-pub(super) fn millis(duration: Duration) -> u32 {
-    u32::try_from(duration.as_millis()).unwrap_or(u32::MAX)
 }
