@@ -29,6 +29,7 @@ pub(super) fn block(id: u64, kind: BlockKind, items: Vec<Item>) -> Block {
         key: None,
         label: None,
         stable: None,
+        rows_below: None,
     }
 }
 
