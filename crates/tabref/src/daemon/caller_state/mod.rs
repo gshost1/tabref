@@ -25,6 +25,18 @@ const MAX_STATE_BYTES: u64 = 4 * 1024 * 1024;
 #[serde(transparent)]
 pub(crate) struct CallerId(pub(crate) String);
 
+pub(super) fn limit_caller(caller: String) -> String {
+    if caller.len() <= 128 {
+        return caller;
+    }
+    let hash = caller
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("hash={hash:016x}")
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub(crate) struct CallerState {

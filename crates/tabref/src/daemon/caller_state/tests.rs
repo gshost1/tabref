@@ -60,16 +60,15 @@ fn clear_does_not_create_caller_state_and_pin_trims_oversized_notes() {
     assert_eq!(notes, ["2", "3", "4", "5", "6"]);
 }
 
-#[cfg(unix)]
 #[test]
 fn caller_override_limit_counts_bytes_and_hashes_long_values() {
     let valid = "é".repeat(64);
-    assert_eq!(identity::limit_caller(valid.clone()), valid);
+    assert_eq!(limit_caller(valid.clone()), valid);
     let long = "é".repeat(65);
-    let hash = identity::limit_caller(long.clone());
+    let hash = limit_caller(long.clone());
     assert!(hash.starts_with("hash=") && hash.len() < 128);
-    assert_eq!(hash, identity::limit_caller(long));
-    assert_ne!(hash, identity::limit_caller("x".repeat(129)));
+    assert_eq!(hash, limit_caller(long));
+    assert_ne!(hash, limit_caller("x".repeat(129)));
 }
 
 #[test]

@@ -104,7 +104,7 @@
   },
   "before": {
     "tab": "tab-a",
-    "version": 2,
+    "version": 1,
     "url": "https://fixture.test/cart",
     "title": "Cart",
     "body": {

@@ -71,7 +71,7 @@ pub(crate) fn render_delta(delta: Delta<'_>, refs: &mut RefBook) -> RenderedUpda
     };
     let mut preview = preview_refs(refs, model, delta.before, &changes.records);
     let lines = records(&delta, changes, cursor, &mut preview);
-    let did_change = lines.iter().any(|line| line.count > 0);
+    let did_change = lines.iter().any(|line| line.count() > 0);
     if did_change && !lines.iter().any(|line| line.modal) {
         let mut preview = preview_refs(refs, model, delta.before, &changes.records);
         let rendered = full_view(model, None, &mut preview);
@@ -124,24 +124,44 @@ enum Kind {
     Moved,
 }
 
+impl Kind {
+    fn of(record: &Change) -> Self {
+        match record {
+            Change::Text { .. } | Change::Title { .. } => Self::Text,
+            Change::Added { .. } => Self::Added,
+            Change::Removed { .. } => Self::Removed,
+            Change::Moved { .. } => Self::Moved,
+            _ => Self::Changed,
+        }
+    }
+}
+
+const KINDS: [(Kind, &str); 5] = [
+    (Kind::Text, "text"),
+    (Kind::Added, "added"),
+    (Kind::Removed, "removed"),
+    (Kind::Changed, "changed"),
+    (Kind::Moved, "moved"),
+];
+
 struct Line {
     modal: bool,
     text: String,
     ids: Vec<NodeId>,
-    count: usize,
-    kind: Option<Kind>,
+    counts: [usize; KINDS.len()],
     rows: usize,
 }
 
 impl Line {
     fn change(text: String, ids: Vec<NodeId>, count: usize, kind: Kind) -> Self {
+        let mut counts = [0; KINDS.len()];
+        counts[kind as usize] = count;
         Self {
             modal: false,
             rows: text.lines().count(),
             text,
             ids,
-            count,
-            kind: Some(kind),
+            counts,
         }
     }
 
@@ -151,13 +171,16 @@ impl Line {
             rows: 1,
             text,
             ids: vec![],
-            count: 0,
-            kind: None,
+            counts: [0; KINDS.len()],
         }
     }
 
     fn chars(&self) -> usize {
         self.text.chars().count() + 1
+    }
+
+    fn count(&self) -> usize {
+        self.counts.iter().sum()
     }
 }
 
@@ -170,7 +193,7 @@ fn records(
     let mut context = RecordContext::new(delta, changes, cursor, refs);
     let mut lines = Vec::new();
     let mut folded = HashMap::<String, usize>::new();
-    let mut hidden = 0;
+    let mut hidden_counts = [0; KINDS.len()];
     let mut hidden_hint: Option<(usize, String)> = None;
     let ordered = changes.records.iter().enumerate();
     for (position, record) in ordered
@@ -178,14 +201,15 @@ fn records(
         .filter(|(_, record)| opens_modal(record))
         .chain(ordered.filter(|(_, record)| !opens_modal(record)))
     {
-        if matches!(record, Change::Value { id, .. } | Change::States { id, .. } if Some(*id) == delta.receipt_target)
+        if context.unchanged_label(record)
+            || matches!(record, Change::Value { id, .. } | Change::States { id, .. } if Some(*id) == delta.receipt_target)
         {
             continue;
         }
         if !opens_modal(record)
             && let Some((region, command)) = context.cut_hint(position, record)
         {
-            hidden += 1;
+            hidden_counts[context.kind(position, record) as usize] += 1;
             match hidden_hint {
                 None => hidden_hint = Some((region, command.to_owned())),
                 Some((first, _)) if first != region => {
@@ -201,7 +225,9 @@ fn records(
                 && let Some(&index) = folded.get(&line.text)
             {
                 let previous: &mut Line = &mut lines[index];
-                previous.count += line.count;
+                for (count, added) in previous.counts.iter_mut().zip(line.counts) {
+                    *count += added;
+                }
                 previous.ids.extend(line.ids);
             } else {
                 if !line.modal && line.rows == 1 {
@@ -212,15 +238,17 @@ fn records(
         }
     }
     for line in &mut lines {
-        if line.count > 1 && line.kind != Some(Kind::Moved) {
-            let _ = write!(line.text, " ×{}", line.count);
+        let count = line.count();
+        if count > 1 && line.counts[Kind::Moved as usize] != count {
+            let _ = write!(line.text, " ×{count}");
         }
     }
     if let Some((_, hint)) = hidden_hint {
+        let hidden: usize = hidden_counts.iter().sum();
         let noun = if hidden == 1 { "change" } else { "changes" };
-        lines.push(Line::marker(format!(
-            "… {hidden} {noun} in parts not shown: {hint}"
-        )));
+        let mut marker = Line::marker(format!("… {hidden} {noun} in parts not shown: {hint}"));
+        marker.counts = hidden_counts;
+        lines.push(marker);
     }
     if !changes.churn.is_empty() {
         let count = changes.churn.len();
@@ -273,8 +301,7 @@ fn cap(lines: &[Line]) -> Vec<Line> {
             modal: line.modal,
             text: line.text.clone(),
             ids: line.ids.clone(),
-            count: line.count,
-            kind: line.kind,
+            counts: line.counts,
             rows: line.rows,
         });
     }
@@ -282,25 +309,14 @@ fn cap(lines: &[Line]) -> Vec<Line> {
 }
 
 fn summary(lines: &[Line]) -> Option<String> {
-    let count: usize = lines.iter().map(|line| line.count).sum();
+    let count: usize = lines.iter().map(Line::count).sum();
     if count == 0 {
         return None;
     }
-    let kinds = [
-        (Kind::Text, "text"),
-        (Kind::Added, "added"),
-        (Kind::Removed, "removed"),
-        (Kind::Changed, "changed"),
-        (Kind::Moved, "moved"),
-    ];
-    let parts: Vec<_> = kinds
+    let parts: Vec<_> = KINDS
         .into_iter()
         .filter_map(|(kind, name)| {
-            let total: usize = lines
-                .iter()
-                .filter(|line| line.kind == Some(kind))
-                .map(|line| line.count)
-                .sum();
+            let total: usize = lines.iter().map(|line| line.counts[kind as usize]).sum();
             (total > 0).then(|| format!("{total} {name}"))
         })
         .collect();

@@ -71,6 +71,8 @@ enum Case {
         look: Look,
         before: Option<PageModel>,
         target: Option<NodeId>,
+        action: Option<Action>,
+        secret: Option<String>,
         fallback: Option<ErrorText>,
     },
     Error {
@@ -186,7 +188,17 @@ fn replay(replay: Replay, json_golden: &Path, differences: &mut String) -> Reply
             };
             let reply = render_action(&input, &mut refs);
             let json = action_json(&replay.command, &reply, &input, &refs);
-            assert_eq!(serde_json::to_value(&json).unwrap()["digest"], reply.digest);
+            let value = serde_json::to_value(&json).unwrap();
+            assert_eq!(value["digest"], reply.digest);
+            if let Some(since) = since_cursor.as_ref()
+                && value["data"]["changes"] != serde_json::to_value(since).unwrap()
+            {
+                let _ = writeln!(
+                    differences,
+                    "{}: data.changes does not start at the caller cursor",
+                    json_golden.display()
+                );
+            }
             let wire = serde_json::to_string(&json).unwrap();
             if !secrets.is_empty() {
                 let data = serde_json::to_value(&json).unwrap()["data"].clone();
@@ -212,6 +224,8 @@ fn replay(replay: Replay, json_golden: &Path, differences: &mut String) -> Reply
             look,
             before,
             target,
+            action,
+            secret,
             fallback,
         } => {
             let control = target.and_then(|id| {
@@ -247,14 +261,23 @@ fn replay(replay: Replay, json_golden: &Path, differences: &mut String) -> Reply
                 &mut refs,
             );
             assert!(reply.cursor.is_none(), "refusals cannot advance the cursor");
-            let json = serde_json::to_value(error_json(&replay.command, &reply, &display)).unwrap();
+            let envelope = error_json(&replay.command, &reply, &display, action.as_ref(), control);
+            let json = serde_json::to_value(&envelope).unwrap();
             assert_eq!(json["error"]["code"], display.code);
             assert_eq!(json["error"]["details"], display.details);
             assert_eq!(json["digest"], reply.digest);
-            if json_golden.exists() {
-                let wire =
-                    serde_json::to_string(&error_json(&replay.command, &reply, &display)).unwrap();
-                diff(json_golden, &format!("{wire}\n"), differences);
+            if secret.is_some() || json_golden.exists() {
+                let wire = serde_json::to_string(&envelope).unwrap();
+                if let Some(secret) = secret {
+                    assert!(
+                        !wire.contains(&secret),
+                        "unmasked fixture secret in error JSON"
+                    );
+                    assert_eq!(json["command"], "tabref do fill <redacted>");
+                }
+                if json_golden.exists() {
+                    diff(json_golden, &format!("{wire}\n"), differences);
+                }
             }
             reply
         }

@@ -1,8 +1,10 @@
-use std::collections::HashSet;
+use std::{borrow::Cow, collections::HashSet};
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use tabref_core::contract::{Action, ActionOutcome, Block, Change, Item, NodeId, Readback, Since};
+use tabref_core::contract::{
+    Action, ActionOutcome, Block, Change, Control, Item, NodeId, Readback, Since,
+};
 
 use super::super::{RefBook, json::annotate};
 use super::page_text::secure;
@@ -12,7 +14,7 @@ use super::{ActionReply, ErrorDisplay, Reply};
 pub(crate) struct ActionJson<'a> {
     version: &'static str,
     ok: bool,
-    command: std::borrow::Cow<'a, str>,
+    command: Cow<'a, str>,
     text: &'a str,
     digest: &'a str,
     data: ActionData<'a>,
@@ -86,8 +88,8 @@ pub(crate) fn action_json<'a>(
     }
     let mask_node = |id| secured.contains(&id) || !known.contains(&id);
     let mut outcome = input.outcome.clone();
-    let mut command = std::borrow::Cow::Borrowed(command);
-    if mask_node(outcome.target) {
+    let mask_target = mask_node(outcome.target);
+    if mask_target {
         match &mut outcome.readback {
             Some(Readback::Field { value }) => mask(value),
             Some(Readback::Selected { label, value }) => {
@@ -95,15 +97,6 @@ pub(crate) fn action_json<'a>(
                 mask_text(value);
             }
             _ => {}
-        }
-        if let Some(verb) = match input.action {
-            Action::Fill { .. } => Some("fill"),
-            Action::Type { .. } => Some("type"),
-            Action::Append { .. } => Some("append"),
-            Action::Select { .. } => Some("select"),
-            _ => None,
-        } {
-            command = format!("tabref do {verb} <redacted>").into();
         }
         outcome.legacy = None;
     }
@@ -120,7 +113,7 @@ pub(crate) fn action_json<'a>(
     ActionJson {
         version: "0.3",
         ok: true,
-        command,
+        command: redact_command(command, Some(input.action), mask_target),
         text: &reply.text,
         digest: &reply.digest,
         data: ActionData {
@@ -194,7 +187,7 @@ fn mask_text(value: &mut String) {
 pub(crate) struct ErrorJson<'a> {
     version: &'static str,
     ok: bool,
-    command: &'a str,
+    command: Cow<'a, str>,
     text: &'a str,
     digest: &'a str,
     error: ErrorData<'a>,
@@ -212,11 +205,13 @@ pub(crate) fn error_json<'a>(
     command: &'a str,
     reply: &'a Reply,
     error: &'a ErrorDisplay,
+    action: Option<&Action>,
+    target: Option<&Control>,
 ) -> ErrorJson<'a> {
     ErrorJson {
         version: "0.3",
         ok: false,
-        command,
+        command: redact_command(command, action, target.is_none_or(secure)),
         text: &reply.text,
         digest: &reply.digest,
         error: ErrorData {
@@ -226,4 +221,22 @@ pub(crate) fn error_json<'a>(
             details: &error.details,
         },
     }
+}
+
+fn redact_command<'a>(
+    command: &'a str,
+    action: Option<&Action>,
+    mask_target: bool,
+) -> Cow<'a, str> {
+    if mask_target {
+        let verb = match action {
+            Some(Action::Fill { .. }) => "fill",
+            Some(Action::Type { .. }) => "type",
+            Some(Action::Append { .. }) => "append",
+            Some(Action::Select { .. }) => "select",
+            _ => return Cow::Borrowed(command),
+        };
+        return format!("tabref do {verb} <redacted>").into();
+    }
+    Cow::Borrowed(command)
 }

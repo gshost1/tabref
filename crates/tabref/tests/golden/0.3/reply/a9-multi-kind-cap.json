@@ -17,7 +17,13 @@
         "ids": [
           1495254255
         ],
-        "cuts": []
+        "cuts": [
+          {
+            "first": 1581869316,
+            "last": 1581871355,
+            "command": "tabref see --all"
+          }
+        ]
       }
     }
   },
@@ -819,7 +825,7 @@
           "unread_frames": 0,
           "unchecked_blocks": 0
         },
-        "churn": [],
+        "churn": [1495254255],
         "records": [
           {
             "text": {

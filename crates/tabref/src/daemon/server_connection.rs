@@ -11,7 +11,6 @@ use std::time::Duration;
 
 use tabref_core::AppError;
 
-use super::caller_state::CallerId;
 use super::private_dir::effective_uid;
 use super::run_request::run_request;
 use super::server_state::ServerState;
@@ -112,7 +111,7 @@ fn answer(
     }
     match request.op.as_str() {
         "run" => {
-            let caller = request.caller.as_ref().map(|id| CallerId(id.clone()));
+            let caller = request.caller_id();
             (
                 WireReply::from_result(&run_request(state, request, caller, cancel)),
                 false,

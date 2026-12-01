@@ -81,7 +81,10 @@ impl<'a> RecordContext<'a> {
         refs: &'a mut RefBook,
     ) -> Self {
         let model = &delta.look.model;
-        let old = delta.before.map(index).unwrap_or_default();
+        let before = delta
+            .before
+            .filter(|before| before.version == changes.from && before.tab == model.tab);
+        let old = before.map(index).unwrap_or_default();
         let (folded_moves, skipped) = fold_pairs(&changes.records, &old);
         let mut moves = HashMap::<NodeId, Vec<usize>>::new();
         for (position, record) in changes.records.iter().enumerate() {
@@ -101,7 +104,7 @@ impl<'a> RecordContext<'a> {
         };
         Self {
             model,
-            before: delta.before,
+            before,
             cursor,
             current: index(model),
             old,
@@ -110,7 +113,7 @@ impl<'a> RecordContext<'a> {
             moves,
             refs,
             order: positions(model),
-            old_order: delta.before.map(positions).unwrap_or_default(),
+            old_order: before.map(positions).unwrap_or_default(),
         }
     }
 
@@ -161,6 +164,23 @@ impl<'a> RecordContext<'a> {
                 in_cut(order, id) || parent.is_some_and(|parent| in_cut(order, parent))
             })
             .map(|(index, region)| (index, region.command.as_str()))
+    }
+
+    pub(super) fn unchanged_label(&self, record: &Change) -> bool {
+        let Change::BlockMeta { id, label: new, .. } = record else {
+            return false;
+        };
+        self.old
+            .get(id)
+            .and_then(|entry| entry.block)
+            .is_some_and(|old| label(old) == new.as_deref().unwrap_or(""))
+    }
+
+    pub(super) fn kind(&self, position: usize, record: &Change) -> Kind {
+        if self.folded_moves.contains_key(&position) {
+            return Kind::Moved;
+        }
+        Kind::of(record)
     }
 
     pub(super) fn line(&mut self, position: usize, record: &Change) -> Option<Line> {
@@ -240,12 +260,14 @@ impl<'a> RecordContext<'a> {
                 )
             }
             Change::Replaced { id, item } => {
-                let old = self.old.get(id)?.item?;
-                (
-                    format!("~ {} was {}", self.item(item, true)?, self.item(old, true)?),
-                    vec![*id],
-                    Kind::Changed,
-                )
+                let mut line = format!("~ {}", self.item(item, true)?);
+                if let Some(old) = self.old.get(id).and_then(|entry| entry.item)
+                    && let Some(old) = self.item(old, true)
+                {
+                    line.push_str(" was ");
+                    line.push_str(&old);
+                }
+                (line, vec![*id], Kind::Changed)
             }
             Change::BlockMeta {
                 id,
@@ -253,17 +275,16 @@ impl<'a> RecordContext<'a> {
                 label: new,
                 ..
             } => {
-                let old = self.old.get(id)?.block?;
-                (
-                    format!(
-                        "~ {} {} was {}",
-                        block_type(kind),
-                        quoted_label(new.as_deref().unwrap_or("")),
-                        quoted_label(label(old))
-                    ),
-                    vec![*id],
-                    Kind::Changed,
-                )
+                let mut line = format!(
+                    "~ {} {}",
+                    block_type(kind),
+                    quoted_label(new.as_deref().unwrap_or(""))
+                );
+                if let Some(old) = self.old.get(id).and_then(|entry| entry.block) {
+                    line.push_str(" was ");
+                    line.push_str(&quoted_label(label(old)));
+                }
+                (line, vec![*id], Kind::Changed)
             }
             Change::Moved { id, parent, .. } => return self.moved(position, *id, *parent),
             Change::Title { old, new } => (

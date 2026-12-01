@@ -1,6 +1,7 @@
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
+
+use super::limit_caller;
 
 pub(crate) fn client_caller() -> Option<String> {
     if let Ok(caller) = std::env::var("TABREF_CALLER")
@@ -15,16 +16,6 @@ pub(crate) fn client_caller() -> Option<String> {
         (Some(id), None) => Some(format!("sid={}", id.as_raw_pid())),
         (None, Some(tty)) => Some(format!("tty={tty}")),
         (None, None) => None,
-    }
-}
-
-pub(super) fn limit_caller(caller: String) -> String {
-    if caller.len() <= 128 {
-        caller
-    } else {
-        let mut hasher = DefaultHasher::new();
-        caller.hash(&mut hasher);
-        format!("hash={:016x}", hasher.finish())
     }
 }
 
