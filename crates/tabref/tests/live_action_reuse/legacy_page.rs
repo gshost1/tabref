@@ -13,6 +13,8 @@ use super::common::{harness, live, scratch, serve};
 use super::proxy::Proxy;
 use super::record::Proof;
 
+#[path = "legacy_actions.rs"]
+mod legacy_actions;
 #[path = "legacy_cli.rs"]
 mod legacy_cli;
 #[path = "legacy_tabs.rs"]

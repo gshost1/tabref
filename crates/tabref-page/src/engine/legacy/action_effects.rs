@@ -51,6 +51,9 @@ impl LegacyEngine<'_> {
                 Err(error) => Some(LegacyLate::Failed { error }),
             };
         }
+        if self.surface_reports_navigation {
+            return Ok(navigated);
+        }
         if let Some(LegacyLate::Followed { url, .. }) = &report.late {
             self.record_event(
                 tab,

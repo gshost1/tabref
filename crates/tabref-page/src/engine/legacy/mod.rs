@@ -61,6 +61,7 @@ pub struct LegacyEngine<'a> {
     reported_downloads: std::collections::HashSet<String>,
     current: Option<TabId>,
     launched_by_tabref: bool,
+    surface_reports_navigation: bool,
 }
 
 impl<'a> LegacyEngine<'a> {
@@ -86,6 +87,7 @@ impl<'a> LegacyEngine<'a> {
             reported_downloads: Default::default(),
             current: None,
             launched_by_tabref: false,
+            surface_reports_navigation: false,
         }
     }
 
@@ -95,6 +97,11 @@ impl<'a> LegacyEngine<'a> {
 
     pub fn set_launched_by_tabref(&mut self, launched: bool) {
         self.launched_by_tabref = launched;
+    }
+
+    /// The 0.2 surface renders navigation itself and does not consume engine events.
+    pub fn set_surface_reports_navigation(&mut self) {
+        self.surface_reports_navigation = true;
     }
 
     /// Binds 0.2 snapshot refs, independently of the engine's own captures.
