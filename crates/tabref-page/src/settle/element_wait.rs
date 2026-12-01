@@ -9,9 +9,11 @@ use super::element_state::ElementState;
 use super::state_wait::StateWait;
 use crate::act::action_need::ActionNeed;
 use crate::act::drawn_element::CONTROLS;
+use crate::act::element_call::ElementCall;
 use crate::act::element_errors::{script_failed, stale};
 use crate::act::gate_script::GATE;
-use crate::act::remote_element::{prove_document, with_element};
+use crate::act::remote_element::{call_function, prove_document, with_element};
+use crate::secret_value::{reported_secret, shown_value, with_secret_facts};
 use crate::{CdpConnection, ElementToken, PageSession};
 
 const RESERVE: Duration = Duration::from_millis(50);
@@ -42,7 +44,8 @@ const WAIT_STATE: &str = r"function(want, budget, shown, press, controls) {
   };
   const settled = state => holds(state) || state === 'gone';
   const first = now();
-  if (settled(first)) return { held: holds(first), now: first };
+  const secret = (__SECRET_FACTS__)(el);
+  if (settled(first)) return { held: holds(first), now: first, secret };
   return new Promise(resolve => {
     let done = false;
     let observer = null;
@@ -56,7 +59,7 @@ const WAIT_STATE: &str = r"function(want, budget, shown, press, controls) {
       el.removeEventListener('change', check);
       clearInterval(timer);
       clearTimeout(limit);
-      resolve({ held: holds(state), now: state });
+      resolve({ held: holds(state), now: state, secret });
     };
     const check = () => { const state = now(); if (settled(state)) finish(state); };
     observer = new MutationObserver(check);
@@ -68,7 +71,15 @@ const WAIT_STATE: &str = r"function(want, budget, shown, press, controls) {
   });
 }";
 
-static WAIT_SCRIPT: LazyLock<String> = LazyLock::new(|| WAIT_STATE.replace("__GATE__", GATE));
+static WAIT_SCRIPT: LazyLock<String> =
+    LazyLock::new(|| with_secret_facts(&WAIT_STATE.replace("__GATE__", GATE)));
+
+const SECRET_PROBE: &str = r"function() {
+  const el = this.nodeType === 1 ? this : this.parentElement;
+  return { secret: (__SECRET_FACTS__)(el) };
+}";
+
+static PROBE_SCRIPT: LazyLock<String> = LazyLock::new(|| with_secret_facts(SECRET_PROBE));
 
 /// Waits within `deadline` for the token's element to reach `state`, by the
 /// action gate's own rules: `visible` is what the gate does not find hidden
@@ -82,7 +93,8 @@ static WAIT_SCRIPT: LazyLock<String> = LazyLock::new(|| WAIT_STATE.replace("__GA
 /// moment the state holds. A state already held returns at once. An element
 /// whose node or document is gone (a navigation during the wait replaces
 /// the document) has reached `gone`, and any other state of it is
-/// `STALE_REF`.
+/// `STALE_REF`. A `value` wait on a secret field is refused before its
+/// value is read, so a wait can neither confirm nor print a password.
 pub fn wait_for_state(
     connection: &mut CdpConnection,
     session: &PageSession,
@@ -98,6 +110,16 @@ pub fn wait_for_state(
         token,
         deadline,
         |connection, object| {
+            if matches!(state, ElementState::Value(_)) {
+                let probe = ElementCall {
+                    function: PROBE_SCRIPT.as_str(),
+                    arguments: Vec::new(),
+                };
+                let facts = call_function(connection, session, object, probe, deadline)?;
+                if reported_secret(&facts, token) {
+                    return Err(secret_value_wait(token));
+                }
+            }
             let reply = connection.call(
                 "Runtime.callFunctionOn",
                 json!({
@@ -145,6 +167,21 @@ pub fn wait_for_state(
     }
 }
 
+/// The refusal of a `value` wait on a secret field. It names neither the
+/// value the wait asked for nor the one the field holds.
+pub(crate) fn secret_value_wait(token: &ElementToken) -> AppError {
+    AppError::new(
+        ErrorCode::ActionNotSupported,
+        format!(
+            "DOM node {} is a password field; tabref never compares or prints its value",
+            token.backend_node_id
+        ),
+    )
+    .with_suggestion("wait for another state of it: enabled, visible, hidden or gone")
+    .with_details(json!({ "kind": "secret_value_wait" }))
+    .with_disposition(DeliverySemantics::not_delivered())
+}
+
 /// A script exception in a wait: the wait only reads the page, so nothing
 /// was delivered and it is safe to run again.
 fn read_script_failed(exception: &Value) -> AppError {
@@ -158,16 +195,30 @@ fn read_outcome(reply: &Value, token: &ElementToken) -> Result<StateWait, AppErr
             .and_then(|value| value.get("held"))
             .and_then(Value::as_bool)
             == Some(true),
-        now: value
-            .and_then(|value| value.get("now"))
-            .and_then(Value::as_str)
-            .unwrap_or("unknown")
-            .to_owned(),
+        now: shown_state(
+            value
+                .and_then(|value| value.get("now"))
+                .and_then(Value::as_str)
+                .unwrap_or("unknown"),
+            value.is_some_and(|value| reported_secret(value, token)),
+        ),
     };
     if !outcome.held && outcome.now == "gone" {
         return Err(stale(token, "the node is no longer in its document"));
     }
     Ok(outcome)
+}
+
+/// The state a wait reports, with the value of a password input hidden:
+/// `value "••••••••"` for `value "hunter2"`.
+pub(crate) fn shown_state(now: &str, secret: bool) -> String {
+    match now.strip_prefix("value ") {
+        Some(quoted) if secret => {
+            let value = serde_json::from_str::<String>(quoted).unwrap_or_default();
+            format!("value {}", json!(shown_value(true, &value)))
+        }
+        _ => now.to_owned(),
+    }
 }
 
 #[cfg(test)]

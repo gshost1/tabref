@@ -18,10 +18,10 @@ fn each_state_name_parses_and_anything_else_is_refused() {
 }
 
 #[test]
-fn a_value_state_describes_its_value() {
+fn a_value_state_never_describes_its_value() {
     assert_eq!(
         ElementState::Value("a b".into()).describe(),
-        "value \"a b\""
+        "value \"••••••••\""
     );
 }
 

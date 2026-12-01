@@ -4,9 +4,9 @@ use super::block_kind::BlockKind;
 use super::control::Control;
 use super::dom_tree::DomTree;
 use super::element_kind::{
-    add_pre_pointers, attribute_text, has_svg_name, heading_path, is_heading_text, matching_field,
-    node_outside_svg, pre_control_text, ref_near, search_control, search_coverage, semantic_kind,
-    skipped_nodes, svg_metadata, svg_search_text, version_badge,
+    add_pre_pointers, has_svg_name, heading_path, is_heading_text, matching_attribute,
+    matching_field, node_outside_svg, pre_control_text, ref_near, search_control, search_coverage,
+    semantic_kind, skipped_nodes, svg_metadata, svg_search_text, version_badge,
 };
 use super::expander::{expander_for, is_hidden_at};
 use super::node_kind::NodeKind;
@@ -202,7 +202,7 @@ fn search_tree<'a>(
                 NodeKind::Element(_) if svg_label => svg_search_text(tree, node, &mut |_, text| {
                     observe(tree, index, text, Source::Both)
                 }),
-                NodeKind::Element(_) => matching_field(attribute_text(node), needle, alternative),
+                NodeKind::Element(_) => matching_attribute(tree, node, needle, alternative),
                 _ => continue,
             }
         };

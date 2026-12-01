@@ -47,6 +47,7 @@ pub(crate) mod select;
 pub(crate) mod skill;
 pub(crate) mod snap;
 pub(crate) mod step_done;
+pub(crate) mod step_echo;
 pub(crate) mod step_words;
 pub(crate) mod tab;
 pub(crate) mod tabs;
@@ -66,6 +67,7 @@ use crate::cli::{Cli, OutputFormat};
 use crate::daemon::caller_state::CallerId;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
+use crate::session::password_memory;
 use crate::session::session_options::SessionOptions;
 use crate::view::view_request::ViewRequest;
 
@@ -101,7 +103,9 @@ pub(crate) fn dispatch_cli(
     caller: Option<CallerId>,
 ) -> Result<Outcome, AppError> {
     let started_headless_profile = session.take_headless_profile_launch();
+    password_memory::load(session.store());
     let outcome = dispatch_with_caller(session, &cli.command, caller);
+    password_memory::save(session.store());
     let outcome = downloads::after_command(session, outcome);
     let unused = session.connection().take_dialog_choice();
     let left = dialog_report::navigation_dialogs(session, None);

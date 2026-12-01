@@ -50,6 +50,12 @@ pub fn role_word(word: &str) -> Option<&'static [&'static str]> {
         .map(|(_, roles)| *roles)
 }
 
+/// Whether `word` is a role word a target may start with (`button`,
+/// `textbox`, ...).
+pub fn is_role_word(word: &str) -> bool {
+    role_word(word).is_some()
+}
+
 /// The roles a field-taking action (fill) reaches.
 pub fn field_roles() -> &'static [&'static str] {
     FIELD_ROLES
