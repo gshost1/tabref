@@ -9,6 +9,8 @@ fn follows_only_non_final_navigation_capable_actions() {
     for verb in ["click", "double-click", "press"] {
         assert!(act_options(verb, false).follow_late_navigation);
         assert!(!act_options(verb, true).follow_late_navigation);
+        assert!(!act_options(verb, false).report_navigation_event);
+        assert!(!act_options(verb, true).report_navigation_event);
     }
     for verb in [
         "hover", "fill", "type", "select", "check", "uncheck", "focus", "scroll", "upload",
