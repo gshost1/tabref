@@ -71,6 +71,26 @@ pub(super) fn read_element(
         .map_err(|error| tabref_cdp::transport_failed("Runtime.callFunctionOn", error.to_string()))
 }
 
+pub(super) fn matches_secret_value(
+    connection: &mut CdpConnection,
+    page: &PageSession,
+    token: &ElementToken,
+    expected: &str,
+    deadline: Deadline,
+) -> Result<bool, AppError> {
+    call_on_element(
+        connection,
+        page,
+        token,
+        ElementCall {
+            function: "function(expected) { return String(this.value ?? this.innerText ?? this.textContent ?? '') === expected; }",
+            arguments: vec![json!(expected)],
+        },
+        deadline,
+    )
+    .map(|result| result.as_bool() == Some(true))
+}
+
 pub(super) fn mask_ax(node: &Node, ax: &mut AxControl) {
     if (node.is_password() || password_role(&ax.role))
         && let Some(value) = &mut ax.value

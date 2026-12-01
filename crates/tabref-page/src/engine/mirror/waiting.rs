@@ -30,6 +30,7 @@ impl MirrorEngine {
         let start = Instant::now();
         let mut now = "gone".to_owned();
         let mut element = None;
+        let mut secret = true;
         loop {
             if deadline.is_expired() {
                 break;
@@ -38,11 +39,11 @@ impl MirrorEngine {
                 Err(error) if tabref_cdp::is_timeout(&error) && deadline.is_expired() => break,
                 result => result?,
             }
-            let state = self
+            let tab_state = self
                 .tabs
                 .get_mut(tab)
                 .ok_or_else(|| AppError::stale_ref(tab))?;
-            let model = state
+            let model = tab_state
                 .history
                 .current()
                 .ok_or_else(|| AppError::internal("Mirror has no readable document"))?;
@@ -57,11 +58,11 @@ impl MirrorEngine {
                     .url
                     .contains(part)
                     .then(|| WaitOutcome::Url(Some(model.url.clone()))),
-                WaitFor::Idle => state
+                WaitFor::Idle => tab_state
                     .event_log
                     .idle(start, Duration::from_millis(500))
                     .then_some(WaitOutcome::Idle { held: true }),
-                WaitFor::Download => state
+                WaitFor::Download => tab_state
                     .event_log
                     .next_download()
                     .map(|event| WaitOutcome::Download(Some(event))),
@@ -84,7 +85,28 @@ impl MirrorEngine {
                         }
                         _ => return Err(target_kind()),
                     };
-                    let (held, label) = element_state(model, id, state);
+                    let (mut held, mut label) = element_state(model, id, state);
+                    if let ElementState::Value(expected) = state {
+                        let is_secret = id.is_some_and(|id| {
+                            secret_control(model, id) || state_frame_secret(tab_state, id)
+                        });
+                        if let Some(id) = id
+                            && is_secret
+                        {
+                            let (page, token) = self.token(tab, id, deadline)?;
+                            held = super::password::matches_secret_value(
+                                self.connection.connection(),
+                                &page,
+                                &token,
+                                expected,
+                                deadline,
+                            )?;
+                            label = format!("value {:?}", crate::mirror::password::HIDDEN_VALUE);
+                            secret = true;
+                        } else if label != "gone" {
+                            secret = false;
+                        }
+                    }
                     now = label;
                     held.then(|| {
                         WaitOutcome::Element(StateWait {
@@ -105,7 +127,11 @@ impl MirrorEngine {
             WaitFor::Url(part) => timed_out(&format!("the address to contain {part:?}"), deadline),
             WaitFor::Idle => timed_out("the network to go quiet", deadline),
             WaitFor::Element { target, state } => {
-                let state = state.describe();
+                let state = if secret && matches!(state, ElementState::Value(_)) {
+                    format!("value {:?}", crate::mirror::password::HIDDEN_VALUE)
+                } else {
+                    state.describe()
+                };
                 let target = match target {
                     Target::Id(_) => "{ref}".to_owned(),
                     Target::Locate(locator) => locator.describe(),
@@ -139,6 +165,33 @@ fn text_of(item: &Item) -> &str {
         Item::Block(block) => block.label.as_deref().unwrap_or_default(),
         Item::Break { .. } => "",
     }
+}
+
+fn secret_control(model: &PageModel, id: NodeId) -> bool {
+    let mut all = Vec::new();
+    flattened(&model.body, &mut all);
+    flattened(&model.dialogs, &mut all);
+    all.into_iter().any(|item| {
+        matches!(item, Item::Control(control)
+        if control.id == id && (crate::mirror::password::password_role(&control.role)
+            || control.states.iter().any(|state| state == "type=password")))
+    })
+}
+
+fn state_frame_secret(tab: &super::live::Tab, id: NodeId) -> bool {
+    tab.frames.values().any(|frame| {
+        frame
+            .projection
+            .origin(id)
+            .and_then(|dom| frame.dom.nodes.get(&dom))
+            .is_some_and(|node| {
+                node.is_password()
+                    || node
+                        .attrs
+                        .get("role")
+                        .is_some_and(|role| crate::mirror::password::password_role(role))
+            })
+    })
 }
 
 fn shows(model: &PageModel, text: &str) -> bool {

@@ -4,7 +4,8 @@ use serde::Serialize;
 use serde_json::json;
 use tabref_cdp::{BindingEvent, CdpConnection};
 use tabref_core::contract::{
-    ActOptions, Action, Block, Engine, EngineConfig, Item, Readback, Target,
+    ActOptions, Action, Block, Deadline, ElementState, Engine, EngineConfig, Item, Readback,
+    Target, WaitFor, WaitOutcome,
 };
 use tabref_page::{engine::MirrorEngine, mirror::Mirror};
 
@@ -161,6 +162,40 @@ fn passwords_are_masked_before_leaving_the_page() {
         saw_changes |= name.starts_with("changes-") && data.contains(mask);
     }
     assert!(saw_model && saw_changes);
+
+    let before_waits = fs::read_to_string(&verify).unwrap().lines().count();
+    let wait = || WaitFor::Element {
+        target: Target::Id(id),
+        state: ElementState::Value("hunter2".into()),
+    };
+    let matched = engine.wait(tab, wait(), deadline()).unwrap();
+    assert!(
+        matches!(&matched, WaitOutcome::Element(state) if state.held && state.now.contains(mask))
+    );
+    protected(&matched);
+    eval(
+        &mut command,
+        &page.session_id,
+        "typed.value = 'another-secret'",
+    );
+    let error = engine
+        .wait(tab, wait(), Deadline::after(200).unwrap())
+        .unwrap_err();
+    assert_eq!(error.code, tabref_core::ErrorCode::Timeout);
+    let outputs = [
+        serde_json::to_string(&error).unwrap(),
+        serde_json::to_string(&engine.events_since(tab, 0).unwrap()).unwrap(),
+        fs::read_to_string(&verify).unwrap(),
+    ];
+    assert_eq!(outputs[2].lines().count(), before_waits + 2);
+    for output in outputs.into_iter().chain(
+        fs::read_dir(&record)
+            .unwrap()
+            .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap()),
+    ) {
+        assert!(!output.contains("hunter2"));
+        assert!(!output.contains("another-secret"));
+    }
 
     eval(&mut command, &page.session_id, "scripted.type = 'text'");
     observer.flush(&mut tap, tab, deadline()).unwrap();
