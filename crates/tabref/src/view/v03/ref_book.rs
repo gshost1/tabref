@@ -219,11 +219,11 @@ impl RefBook {
         if storage.error.borrow().is_some() {
             return;
         }
-        if !storage
+        if storage
             .active
             .borrow()
             .as_ref()
-            .is_some_and(|(active, _)| active == tab)
+            .is_none_or(|(active, _)| active != tab)
         {
             if let Err(error) = storage.begin(tab, false) {
                 storage.error.replace(Some(error));
