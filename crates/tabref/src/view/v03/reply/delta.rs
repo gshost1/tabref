@@ -273,8 +273,8 @@ fn no_change(coverage: &Coverage) -> String {
     }
     match coverage.unchecked_elements {
         0 => {}
-        1 => parts.push("1 block too large to check".to_owned()),
-        count => parts.push(format!("{count} blocks too large to check")),
+        1 => parts.push("1 element".to_owned()),
+        count => parts.push(format!("{count} elements")),
     }
     if !parts.is_empty() {
         let _ = write!(line, "; not checked: {}", parts.join(", "));

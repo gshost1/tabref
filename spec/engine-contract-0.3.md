@@ -149,7 +149,7 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 - **Background churn:** `ChangeSet.churn: Vec<NodeId>` lists ids that changed in at least 2 of the last
   8 versions before the range began (tickers, clocks). The surface prints the action's own changes
   first and folds churn ids into one line [ADG-5].
-- `coverage` counts what was not watched (cross-origin or unread frames, blocks too large to check);
+- `coverage` counts what was not watched (cross-origin or unread frames, elements not yet checked);
   the surface never prints "no change" while coverage is non-zero without saying so [B9].
 - **LegacyEngine** returns `Gone` from `changes_since` and, in action outcomes, `overflow: true` with
   empty records plus `legacy: Some(LegacyReport)` (§5) [E-F8].
