@@ -40,6 +40,40 @@ fn followed_navigation_appends_to_the_head_without_changing_the_receipt() {
 }
 
 #[test]
+fn followed_navigation_redacts_the_address_and_address_title() {
+    let mut text = "ok click \"Next\"".to_owned();
+    let mut data = json!({ "action": "click" });
+    render_late(
+        &mut text,
+        &mut data,
+        "https://example.test/first",
+        LegacyLate::Followed {
+            url: "https://example.test/next".to_owned(),
+            title: "example.test/next?ticket=stale".to_owned(),
+        },
+    );
+    assert_eq!(
+        text,
+        "ok click \"Next\" -> /next \"example.test/next?ticket=REDACTED\" (after the step settled)"
+    );
+    let mut text = "ok press Enter".to_owned();
+    render_late(
+        &mut text,
+        &mut data,
+        "https://example.test/first",
+        LegacyLate::Followed {
+            url: "https://example.test/next?otp=code#!code=credential".to_owned(),
+            title: "Next page".to_owned(),
+        },
+    );
+    assert_eq!(
+        text,
+        "ok press Enter -> /next?otp=REDACTED \"Next page\" (after the step settled)"
+    );
+    assert_eq!(data, json!({ "action": "click" }));
+}
+
+#[test]
 fn failed_followup_is_a_note_not_an_action_failure() {
     let mut text = "ok press Enter".to_owned();
     let mut data = json!({ "action": "press", "delivered": true });

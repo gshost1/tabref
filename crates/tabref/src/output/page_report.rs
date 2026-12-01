@@ -2,6 +2,7 @@ use serde_json::json;
 use tabref_core::AccessibilityNode;
 
 use super::outcome::Outcome;
+use super::url_secrets::{redact_url, shown_title};
 use crate::session::captured_snapshot::CapturedSnapshot;
 use crate::view::node_line::quote_text;
 use crate::view::tree_lines::tree_lines;
@@ -22,8 +23,8 @@ pub(crate) fn subtree_report(
     let lines = tree_lines(root, mode);
     let mut text = format!(
         "page {} {} ({} refs)",
-        quote_text(&captured.info.title),
-        captured.info.url,
+        quote_text(&shown_title(&captured.info.title, &captured.info.url)),
+        redact_url(&captured.info.url),
         captured.ref_count
     );
     for line in &lines {
@@ -40,8 +41,8 @@ pub(crate) fn subtree_report(
         text,
         json!({
             "snapshot_id": captured.snapshot_id,
-            "url": captured.info.url,
-            "title": captured.info.title,
+            "url": redact_url(&captured.info.url),
+            "title": shown_title(&captured.info.title, &captured.info.url),
             "ref_count": captured.ref_count,
             "unreadable_frames": captured.unreadable_frames,
             "skipped_frames": captured.skipped_frames,

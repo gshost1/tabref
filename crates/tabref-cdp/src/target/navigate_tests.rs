@@ -236,3 +236,28 @@ fn a_late_load_of_the_previous_document_does_not_end_a_navigation() {
 
     assert_eq!(error.code, ErrorCode::Timeout);
 }
+
+#[test]
+fn a_pending_navigation_never_names_a_secret_query_value() {
+    let transport = enabled().expect_silence("Page.navigate");
+    let mut connection = CdpConnection::new(transport.boxed());
+
+    let error = navigate_by(
+        &mut connection,
+        &session(),
+        "http://127.0.0.1:1/cb?token=s3cr3t&x=1",
+        Deadline::after(50).unwrap(),
+        Deadline::after(10).unwrap(),
+    )
+    .unwrap_err();
+
+    assert!(
+        error
+            .message
+            .starts_with("http://127.0.0.1:1/cb?token=REDACTED&x=1 did not respond"),
+        "{}",
+        error.message
+    );
+    let details = error.details.unwrap();
+    assert_eq!(details["url"], "http://127.0.0.1:1/cb?token=REDACTED&x=1");
+}
