@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 3 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 4 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -22,6 +22,8 @@ Part A uses placeholders that each tool fills in its own section:
 | `{see}` | `tabref see` | `deskref snap` |
 | `{find TEXT}` | `tabref see --find TEXT` | `deskref find TEXT` |
 | `{rows A-}` | `tabref see --rows A-` | `deskref snap --rows A-` |
+| `{all}` | `tabref see --all` | its own (appendix) |
+| `{full}` | `tabref see --full` | its own (appendix) |
 | `{scroll}` | `tabref do scroll` | `deskref scroll` |
 | `{cap}` | `5s` (contract §7 `hard_cap_ms`) | `5s` |
 | `{subject}` | `page` | `app` |
@@ -79,8 +81,9 @@ one `{see}` away.
 - Name: as the engine gives it, cut at 80 characters with `…`; `]` and `[` inside a name are escaped as `\]`
   and `\[` so page text cannot close the token.
 - Value: double-quoted, one line (newlines print as `⏎`), cut at 80 characters with `…`. Password and secure
-  fields print `"••••"`.
-- Options: only when the engine read them; the first 20, each cut at 40 characters, then `| … N more`.
+  fields print `"••••"` when they hold a value and `""` when empty.
+- Options: only when the engine read them; the first 20, each cut at 40 characters, then `| … N more`. A `|` inside
+  an option prints as `\|`.
 - States, in this order when several apply: `focused`, `selected`, `checked`, `mixed`, `expanded`, `collapsed`,
   `disabled`, `readonly`, `required`, `invalid`.
 - Several controls on one line are separated by one space. Controls that sit next to each other share a line up
@@ -98,14 +101,20 @@ Examples:
 
 ## A4. Body: blocks, text, lists, tables
 
-- Text prints as plain lines, in reading order. Headings print with `#` marks by level (`# `, `## `, `### `).
+- Text prints as plain lines, in reading order. Headings print with `#` marks by level (`# `, `## `, `### `);
+  a level below 1 prints as 1, above 6 as 6.
+- A text or code line that would start like a structural line (`#`, `--`, `- `, `…`, `page `, `table `,
+  `dialog `, `alert `, `frame `, `frames:`, `not read:`) prints with a `\` in front: `\-- line 0`.
 - A labelled block prints `label:` and its items indented two spaces. A block with no label prints its kind
   as the label (`header:`, `nav:`, `alert:`, `form:`); a plain group with no label prints no line of its own. A block whose items fit one line prints on
   that line: `footer: [e12 Terms -> /terms]`. Nested blocks indent two more spaces per level.
-- A list prints `N items:` then one `- ` line per item. Lists count `items` and tables count `rows`, in every line
-  that counts them (header, cut marker, footer).
-- A table prints `table N rows: Col | Col | Col`, then one line per row with ` | ` between cells, indented two
-  spaces. With `--rows`, each row starts with `#N ` (its position among data rows).
+- A list prints `N items:` then one `- ` line per item; a labelled list prints `list "<label>" N items:`. Lists
+  count `items` and tables count `rows`, in every line that counts them (header, cut marker, footer).
+- A table prints `table N rows: Col | Col | Col` (labelled: `table "<label>" N rows: Col | Col | Col`), then one
+  line per row with ` | ` between cells, indented two spaces. With `--rows`, each row starts with `#N ` (its
+  position among data rows).
+- Code (`pre`) prints its lines as they are, indented like text, escaped as above.
+- Counts agree in number everywhere: `1 item`, `1 row`, `1 line`, `1 match`, `1 more change`, `2 items`.
 - Modal blocks (Part B: dialogs; desktop: sheets, alerts, menus) print before the body, because they take input
   first: `<kind> "<label>":` then their items indented two spaces.
 
@@ -120,10 +129,18 @@ The last line of every view is the footer.
 
 - `N lines` counts printed body lines. Characters print exact under 1,000 (`690 chars`), else with one decimal and
   `k` (`1.5k chars`).
-- `all shown`, or `cut: ` and what was left out (`10 rows`, `10 items`, `3 sections`, `2 paragraphs`), then
-  `more: ` and the commands that show it, joined by ` | `.
-- A cut inside the body prints a marker line where the cut is, naming the command that shows it:
-  `… 10 more rows (30 in all): {rows 21-}` in a table, `… 10 more items (30 in all): {rows 21-}` in a list.
+- `all shown`, or `cut: ` and what was left out, then `more: ` and the commands that show it, joined by ` | `.
+  What was left out is a list joined by `, ` of: `N rows`, `N items`, `N lines` (code lines and the view budget),
+  `N paragraphs` (paragraphs shortened). `more:` never names the command that printed this view (under `{all}`
+  it does not offer `{all}`).
+- A cut inside the body prints a marker line where the cut is, naming the command that shows it. The full set:
+  - table rows: `… 10 more rows (30 in all): {rows 21-}`; list items: `… 10 more items (30 in all): {rows 21-}`;
+  - rows before a `--rows` window: `… 4 rows before these (30 in all): {rows 1-}` (lists: `items`);
+  - code lines past the code cap: `… 5 more lines: {full}`;
+  - the view budget: `… 12 more lines: {all}` (under `{all}`: `… 12 more lines: {find TEXT}`).
+- A paragraph shortened to the paragraph cap ends with `…` and prints no marker line; the footer counts
+  it (`cut: 1 paragraph; more: {full}`).
+- A single line longer than the whole budget is never dropped: it prints cut at the budget with `…`.
 - A scrollable list or table whose further rows are not loaded yet (the engine reports rows past the scroll
   position [C§3 `Block.rows_below`], not a print cut) prints a marker naming the scroll command. A block with a
   label is named by its label as the scope (§A14): `… 40 more rows below: {scroll} down in "Files"`. A block with
@@ -353,6 +370,7 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 
 ## A13. `--json`
 
+Top-level keys print in this order:
 `{"version": "<the tool's format version>", "ok": true, "command": "<command>", "text": "<the text reply>",
 "data": {…}}`, or `"ok": false` with `"error": {"code", "message", "hint", "details"}`. tabref prints
 `"version": "0.3"`; deskref its own. `data` holds the contract values with refs added:
@@ -424,7 +442,9 @@ page "gleam | Word Book" http://127.0.0.1:PORT/definitions
 ## B3. Links
 
 A link with an address prints with no role word and `-> <short href>`: `[e7 glint -> /w/glint]`. Same-site
-addresses print as a path; others as `host/path`; queries cut at 120 characters total with `…`. A clickable with
+addresses print as a path; others as `host/path`; the whole address is cut at 120 characters with `…`. The
+`#fragment` is dropped (it can hold tokens), except a link whose address is only a fragment on this document,
+which prints `-> #section`. A clickable with
 no role and no href prints its name alone: `[e5 gleam]`.
 
 ## B4. Dialogs and frames
@@ -434,7 +454,9 @@ no role and no href prints its name alone: `[e5 gleam]`.
   LegacyEngine maps alertdialog to Dialog, so under it every page dialog prints `dialog`).
 - An in-page frame that was read prints inline as `frame: <items>` (one line) or `frame "<title>":` + items.
 - Frames not read print one line before the footer:
-  `frames: 2 not shown: 1 cross-origin (ads, widgets), 1 tiny or hidden`.
+  `frames: 2 not shown: 1 cross-origin (ads, widgets), 1 tiny or hidden`. The parts, in this order, each only
+  when non-zero: `N cross-origin (ads, widgets)`, `N tiny or hidden` (contract `Hidden`, `ZeroSize`, `Tiny`,
+  `Offscreen`), `N empty` (`Empty`), `N not read in time` (`TimedOut`, `Unreadable`).
 - Engine truncation [C§3 `truncated`] prints one line before the footer:
   `not read: 1,240 nodes past the engine budget; tabref see --find <text> reads one part`. A block the engine left
   out was never printed, so it never has a ref; the line never names one.
