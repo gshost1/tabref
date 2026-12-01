@@ -54,13 +54,13 @@
     "events": [
       {
         "exception": {
-          "text": "TypeError: x is undefined",
+          "text": "TypeError: [x] is undefined",
           "source": "app.js:12"
         }
       },
       {
         "console": {
-          "text": "Failed to load resource",
+          "text": "Failed to load [resource]",
           "level": "error"
         }
       },

@@ -2,7 +2,9 @@ use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
 
 pub(crate) fn client_caller() -> Option<String> {
-    if let Ok(caller) = std::env::var("TABREF_CALLER") {
+    if let Ok(caller) = std::env::var("TABREF_CALLER")
+        && !caller.is_empty()
+    {
         return Some(caller);
     }
     let session = rustix::process::getsid(None).ok();

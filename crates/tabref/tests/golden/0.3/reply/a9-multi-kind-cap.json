@@ -1,0 +1,1079 @@
+{
+  "command": "tabref see",
+  "kind": "delta",
+  "session": {
+    "tab": "tab-a",
+    "next": 300,
+    "refs": {
+      "tab-a": {
+        "1495254255": 5,
+        "2140193048": 9
+      }
+    },
+    "notes": [],
+    "cursor": {
+      "version": 1,
+      "shown": {
+        "ids": [
+          1495254255
+        ],
+        "cuts": []
+      }
+    }
+  },
+  "look": {
+    "model": {
+      "tab": "tab-a",
+      "version": 2,
+      "url": "https://fixture.test/cart",
+      "title": "Cart",
+      "body": {
+        "id": 2316239926,
+        "kind": "generic",
+        "items": [
+          {
+            "text": {
+              "id": 1581806107,
+              "text": "updated 1"
+            }
+          },
+          {
+            "text": {
+              "id": 1581808146,
+              "text": "updated 2"
+            }
+          },
+          {
+            "text": {
+              "id": 1581810185,
+              "text": "updated 3"
+            }
+          },
+          {
+            "text": {
+              "id": 1581812224,
+              "text": "updated 4"
+            }
+          },
+          {
+            "text": {
+              "id": 1581814263,
+              "text": "updated 5"
+            }
+          },
+          {
+            "text": {
+              "id": 1581816302,
+              "text": "updated 6"
+            }
+          },
+          {
+            "text": {
+              "id": 1581818341,
+              "text": "updated 7"
+            }
+          },
+          {
+            "text": {
+              "id": 1581820380,
+              "text": "updated 8"
+            }
+          },
+          {
+            "text": {
+              "id": 1581822419,
+              "text": "updated 9"
+            }
+          },
+          {
+            "text": {
+              "id": 1581824458,
+              "text": "updated 10"
+            }
+          },
+          {
+            "text": {
+              "id": 1581826497,
+              "text": "updated 11"
+            }
+          },
+          {
+            "text": {
+              "id": 1581828536,
+              "text": "updated 12"
+            }
+          },
+          {
+            "text": {
+              "id": 1581830575,
+              "text": "updated 13"
+            }
+          },
+          {
+            "text": {
+              "id": 1581832614,
+              "text": "updated 14"
+            }
+          },
+          {
+            "text": {
+              "id": 1581834653,
+              "text": "updated 15"
+            }
+          },
+          {
+            "text": {
+              "id": 1581836692,
+              "text": "updated 16"
+            }
+          },
+          {
+            "text": {
+              "id": 1581838731,
+              "text": "updated 17"
+            }
+          },
+          {
+            "text": {
+              "id": 1581840770,
+              "text": "updated 18"
+            }
+          },
+          {
+            "text": {
+              "id": 1581842809,
+              "text": "updated 19"
+            }
+          },
+          {
+            "text": {
+              "id": 1581844848,
+              "text": "updated 20"
+            }
+          },
+          {
+            "text": {
+              "id": 1581846887,
+              "text": "updated 21"
+            }
+          },
+          {
+            "text": {
+              "id": 1581848926,
+              "text": "updated 22"
+            }
+          },
+          {
+            "text": {
+              "id": 1581850965,
+              "text": "updated 23"
+            }
+          },
+          {
+            "text": {
+              "id": 1581853004,
+              "text": "updated 24"
+            }
+          },
+          {
+            "text": {
+              "id": 1581855043,
+              "text": "updated 25"
+            }
+          },
+          {
+            "text": {
+              "id": 1581857082,
+              "text": "updated 26"
+            }
+          },
+          {
+            "text": {
+              "id": 1581859121,
+              "text": "updated 27"
+            }
+          },
+          {
+            "text": {
+              "id": 1581861160,
+              "text": "updated 28"
+            }
+          },
+          {
+            "text": {
+              "id": 1581863199,
+              "text": "updated 29"
+            }
+          },
+          {
+            "text": {
+              "id": 1581865238,
+              "text": "updated 30"
+            }
+          },
+          {
+            "text": {
+              "id": 1581867277,
+              "text": "updated 31"
+            }
+          },
+          {
+            "text": {
+              "id": 1581869316,
+              "text": "updated 32"
+            }
+          },
+          {
+            "text": {
+              "id": 1581871355,
+              "text": "updated 33"
+            }
+          },
+          {
+            "text": {
+              "id": 1581873394,
+              "text": "updated 34"
+            }
+          },
+          {
+            "text": {
+              "id": 1581875433,
+              "text": "updated 35"
+            }
+          },
+          {
+            "block": {
+              "id": 1853319409,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021019422,
+                    "text": "Order guidance 1. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853327358,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021022531,
+                    "text": "Order guidance 2. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853335307,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021025640,
+                    "text": "Order guidance 3. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853343256,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021028749,
+                    "text": "Order guidance 4. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853351205,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021031858,
+                    "text": "Order guidance 5. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853359154,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021034967,
+                    "text": "Order guidance 6. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853367103,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021038076,
+                    "text": "Order guidance 7. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853375052,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021041185,
+                    "text": "Order guidance 8. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853383001,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021044294,
+                    "text": "Order guidance 9. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853390950,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021047403,
+                    "text": "Order guidance 10. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853398899,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021050512,
+                    "text": "Order guidance 11. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853406848,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021053621,
+                    "text": "Order guidance 12. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853414797,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021056730,
+                    "text": "Order guidance 13. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853422746,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021059839,
+                    "text": "Order guidance 14. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853430695,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021062948,
+                    "text": "Order guidance 15. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853438644,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021066057,
+                    "text": "Order guidance 16. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853446593,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021069166,
+                    "text": "Order guidance 17. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853454542,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021072275,
+                    "text": "Order guidance 18. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853462491,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021075384,
+                    "text": "Order guidance 19. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853470440,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021078493,
+                    "text": "Order guidance 20. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853478389,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021081602,
+                    "text": "Order guidance 21. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853486338,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021084711,
+                    "text": "Order guidance 22. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853494287,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021087820,
+                    "text": "Order guidance 23. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853502236,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021090929,
+                    "text": "Order guidance 24. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853510185,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021094038,
+                    "text": "Order guidance 25. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853518134,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021097147,
+                    "text": "Order guidance 26. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853526083,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021100256,
+                    "text": "Order guidance 27. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853534032,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021103365,
+                    "text": "Order guidance 28. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853541981,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021106474,
+                    "text": "Order guidance 29. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          },
+          {
+            "block": {
+              "id": 1853549930,
+              "kind": "paragraph",
+              "items": [
+                {
+                  "text": {
+                    "id": 2021109583,
+                    "text": "Order guidance 30. Please review your shipping information carefully before continuing. You can edit the shipping address, select a delivery method, or save this order to complete at a later time. "
+                  }
+                }
+              ],
+              "label": null,
+              "key": null,
+              "stable": null,
+              "rows_below": null
+            }
+          }
+        ],
+        "label": null,
+        "key": null,
+        "stable": null,
+        "rows_below": null
+      },
+      "dialogs": {
+        "id": 1926545838,
+        "kind": "dialogs",
+        "items": [],
+        "label": null,
+        "key": null,
+        "stable": null,
+        "rows_below": null
+      },
+      "ref_order": [],
+      "frames": {
+        "stats": {
+          "shown": 0,
+          "tiny": 0,
+          "cross_origin": 0,
+          "empty": 0,
+          "unread": 0
+        },
+        "skipped": []
+      },
+      "truncated": null
+    },
+    "since": {
+      "changes": {
+        "from": 1,
+        "to": 2,
+        "navigated": false,
+        "overflow": false,
+        "coverage": {
+          "unread_frames": 0,
+          "unchecked_blocks": 0
+        },
+        "churn": [],
+        "records": [
+          {
+            "text": {
+              "id": 1581806107,
+              "old": "old 1",
+              "new": "updated 1"
+            }
+          },
+          {
+            "text": {
+              "id": 1581808146,
+              "old": "old 2",
+              "new": "updated 2"
+            }
+          },
+          {
+            "text": {
+              "id": 1581810185,
+              "old": "old 3",
+              "new": "updated 3"
+            }
+          },
+          {
+            "text": {
+              "id": 1581812224,
+              "old": "old 4",
+              "new": "updated 4"
+            }
+          },
+          {
+            "text": {
+              "id": 1581814263,
+              "old": "old 5",
+              "new": "updated 5"
+            }
+          },
+          {
+            "text": {
+              "id": 1581816302,
+              "old": "old 6",
+              "new": "updated 6"
+            }
+          },
+          {
+            "text": {
+              "id": 1581818341,
+              "old": "old 7",
+              "new": "updated 7"
+            }
+          },
+          {
+            "text": {
+              "id": 1581820380,
+              "old": "old 8",
+              "new": "updated 8"
+            }
+          },
+          {
+            "text": {
+              "id": 1581822419,
+              "old": "old 9",
+              "new": "updated 9"
+            }
+          },
+          {
+            "text": {
+              "id": 1581824458,
+              "old": "old 10",
+              "new": "updated 10"
+            }
+          },
+          {
+            "text": {
+              "id": 1581826497,
+              "old": "old 11",
+              "new": "updated 11"
+            }
+          },
+          {
+            "text": {
+              "id": 1581828536,
+              "old": "old 12",
+              "new": "updated 12"
+            }
+          },
+          {
+            "text": {
+              "id": 1581830575,
+              "old": "old 13",
+              "new": "updated 13"
+            }
+          },
+          {
+            "text": {
+              "id": 1581832614,
+              "old": "old 14",
+              "new": "updated 14"
+            }
+          },
+          {
+            "text": {
+              "id": 1581834653,
+              "old": "old 15",
+              "new": "updated 15"
+            }
+          },
+          {
+            "text": {
+              "id": 1581836692,
+              "old": "old 16",
+              "new": "updated 16"
+            }
+          },
+          {
+            "text": {
+              "id": 1581838731,
+              "old": "old 17",
+              "new": "updated 17"
+            }
+          },
+          {
+            "text": {
+              "id": 1581840770,
+              "old": "old 18",
+              "new": "updated 18"
+            }
+          },
+          {
+            "text": {
+              "id": 1581842809,
+              "old": "old 19",
+              "new": "updated 19"
+            }
+          },
+          {
+            "text": {
+              "id": 1581844848,
+              "old": "old 20",
+              "new": "updated 20"
+            }
+          },
+          {
+            "text": {
+              "id": 1581846887,
+              "old": "old 21",
+              "new": "updated 21"
+            }
+          },
+          {
+            "text": {
+              "id": 1581848926,
+              "old": "old 22",
+              "new": "updated 22"
+            }
+          },
+          {
+            "text": {
+              "id": 1581850965,
+              "old": "old 23",
+              "new": "updated 23"
+            }
+          },
+          {
+            "text": {
+              "id": 1581853004,
+              "old": "old 24",
+              "new": "updated 24"
+            }
+          },
+          {
+            "text": {
+              "id": 1581855043,
+              "old": "old 25",
+              "new": "updated 25"
+            }
+          },
+          {
+            "text": {
+              "id": 1581857082,
+              "old": "old 26",
+              "new": "updated 26"
+            }
+          },
+          {
+            "text": {
+              "id": 1581859121,
+              "old": "old 27",
+              "new": "updated 27"
+            }
+          },
+          {
+            "text": {
+              "id": 1581861160,
+              "old": "old 28",
+              "new": "updated 28"
+            }
+          },
+          {
+            "text": {
+              "id": 1581863199,
+              "old": "old 29",
+              "new": "updated 29"
+            }
+          },
+          {
+            "text": {
+              "id": 1581865238,
+              "old": "old 30",
+              "new": "updated 30"
+            }
+          },
+          {
+            "text": {
+              "id": 1581867277,
+              "old": "old 31",
+              "new": "updated 31"
+            }
+          },
+          {
+            "text": {
+              "id": 1581869316,
+              "old": "old 32",
+              "new": "updated 32"
+            }
+          },
+          {
+            "added": {
+              "parent": 2316239926,
+              "after": null,
+              "item": {
+                "text": {
+                  "id": 1581871355,
+                  "text": "updated 33"
+                }
+              }
+            }
+          },
+          {
+            "removed": {
+              "id": 1581873394,
+              "item": {
+                "text": { "id": 1581873394, "text": "old 34" }
+              }
+            }
+          },
+          {
+            "title": {
+              "old": "Cart",
+              "new": "Cart updated"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "before": null
+}

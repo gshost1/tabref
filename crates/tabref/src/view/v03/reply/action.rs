@@ -6,8 +6,8 @@ use tabref_core::contract::{
 use tabref_page::escape_line;
 
 use super::super::RefBook;
-use super::super::tokens::{quote, short_address};
-use super::delta::full_view_for_action as full_view;
+use super::super::tokens::{quote_label, short_address};
+use super::delta::full_view;
 use super::{Cursor, Delta, ErrorDisplay, FullReason, RenderedUpdate, notes_line, render_delta};
 
 mod events;
@@ -20,6 +20,7 @@ pub(crate) struct ActionReply<'a> {
     pub(crate) outcome: &'a ActionOutcome,
     pub(crate) look: &'a Look,
     pub(crate) before: Option<&'a PageModel>,
+    pub(crate) url_before: &'a str,
     pub(crate) cursor: Option<&'a Cursor>,
     pub(crate) notes: &'a [String],
     pub(crate) new_tab: Option<NewTab<'a>>,
@@ -49,6 +50,13 @@ impl Reply {
             cursor,
         }
     }
+}
+
+pub(crate) fn render_wait_satisfied(notes: &[String]) -> Reply {
+    let receipt = "ok wait".to_owned();
+    let mut lines = vec![receipt.clone()];
+    lines.extend(notes_line(notes));
+    Reply::text(lines, receipt, None)
 }
 
 pub(crate) fn render_action(input: &ActionReply<'_>, refs: &mut RefBook) -> Reply {
@@ -105,18 +113,13 @@ fn effects(
             .iter()
             .any(|event| matches!(event, Event::TabOpened { tab, .. } if *tab == new_tab.tab.id))
     {
-        let mut full = full_view(
-            &new_tab.look.model,
-            input.notes,
-            Some(FullReason::FirstLook),
-            refs,
-        );
+        let mut full = full_view(&new_tab.look.model, Some(FullReason::FirstLook), refs);
         full.lines.insert(
             0,
             format!(
                 "-> new tab {} {}, now the current tab",
                 new_tab.tab.index,
-                quote(&new_tab.tab.title)
+                quote_label(&tabref_page::squash(&new_tab.tab.title))
             ),
         );
         return (full, new_tab.tab.id.clone());
@@ -128,25 +131,17 @@ fn effects(
             .iter()
             .any(|event| matches!(event, Event::Navigated { .. }));
     if navigated {
-        let old_url =
-            input
-                .before
-                .map(|page| page.url.as_str())
-                .or_else(|| match &input.outcome.changes {
-                    Since::Changes(changes) => {
-                        changes.records.iter().find_map(|change| match change {
-                            tabref_core::contract::Change::Url { old, .. } => Some(old.as_str()),
-                            _ => None,
-                        })
-                    }
-                    Since::Gone => None,
-                });
-        let same = old_url == Some(model.url.as_str());
-        let short = short_address(old_url.unwrap_or(&model.url), &redact_url(&model.url));
+        let same = input.url_before == model.url;
+        let short = short_address(input.url_before, &redact_url(&model.url));
         let suffix = if same { "; page reloaded" } else { "" };
-        let mut full = full_view(model, input.notes, Some(FullReason::PageChanged), refs);
-        full.lines
-            .insert(0, format!("-> {short} {}{suffix}", quote(&model.title)));
+        let mut full = full_view(model, Some(FullReason::PageChanged), refs);
+        full.lines.insert(
+            0,
+            format!(
+                "-> {short} {}{suffix}",
+                quote_label(&tabref_page::squash(&model.title))
+            ),
+        );
         return (full, model.tab.clone());
     }
     let delta = Delta {
@@ -155,7 +150,6 @@ fn effects(
         before: input.before,
         cursor: input.cursor,
         receipt_target,
-        full_notes: input.notes,
     };
     (render_delta(delta, refs), model.tab.clone())
 }

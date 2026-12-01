@@ -1,10 +1,13 @@
 mod action;
 mod cursor;
-pub(crate) use action::{ActionReply, DownloadDisplay, NewTab, Reply, render_action, render_error};
+pub(crate) use action::{
+    ActionReply, DownloadDisplay, NewTab, Reply, render_action, render_error, render_wait_satisfied,
+};
 mod delta;
 mod errors;
 mod json;
 mod notes;
+mod page_text;
 
 pub(crate) use cursor::{Cursor, CutRegion, Shown};
 pub(crate) use delta::{Delta, FullReason, RenderedUpdate, render_delta, render_view_reply};

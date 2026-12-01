@@ -3,8 +3,9 @@ use tabref_core::contract::{Action, Control, Delivery, NodeId, PageModel, Readba
 use super::super::super::{
     RefBook,
     body::{Node, find},
-    tokens::{control_token, quote},
+    tokens::quote_label,
 };
+use super::super::page_text::{secure, token};
 use super::{ActionReply, plain};
 
 pub(super) fn receipt(input: &ActionReply<'_>, refs: &mut RefBook) -> (String, Option<NodeId>) {
@@ -23,19 +24,20 @@ pub(super) fn receipt(input: &ActionReply<'_>, refs: &mut RefBook) -> (String, O
         match &outcome.readback {
             Some(Readback::Field { value }) => {
                 control.value.clone_from(value);
-                if let Some(asked) = requested_text(input.action)
-                    && Some(asked) != value.as_deref()
+                if !secure(control)
+                    && let Some(asked) = mismatched_text(input.action, value.as_deref())
                 {
-                    suffix = format!("; asked {}", quote(asked));
+                    suffix = format!("; asked {}", quote_label(asked));
                 }
             }
             Some(Readback::Selected { label, value }) => {
                 control.value = Some(label.clone());
                 if let Action::Select { option } = input.action
+                    && !secure(control)
                     && option != label
                     && option != value
                 {
-                    suffix = format!("; asked {}", quote(option));
+                    suffix = format!("; asked {}", quote_label(option));
                 }
             }
             Some(Readback::Files { names, .. }) => {
@@ -132,9 +134,14 @@ fn action_name(action: &Action) -> (&'static str, bool) {
     }
 }
 
-fn requested_text(action: &Action) -> Option<&str> {
+fn mismatched_text<'a>(action: &'a Action, value: Option<&str>) -> Option<&'a str> {
     match action {
-        Action::Fill { text } | Action::Type { text } => Some(text),
+        Action::Fill { text } if value != Some(text) => Some(text),
+        Action::Type { text } | Action::Append { text }
+            if !value.is_some_and(|value| value.ends_with(text)) =>
+        {
+            Some(text)
+        }
         _ => None,
     }
 }
@@ -171,5 +178,5 @@ fn target_token(control: &Control, model: &PageModel, refs: &mut RefBook) -> Str
         None
     };
     numbers.finish();
-    control_token(control, number, &model.url)
+    token(control, number, &model.url)
 }

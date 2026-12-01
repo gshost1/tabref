@@ -30,7 +30,7 @@ pub(super) const STEP_VERBS: &[&str] = &[
 
 #[derive(Debug, Args)]
 struct See {
-    #[arg(value_name = "REF")]
+    #[arg(value_name = "T")]
     target: Option<String>,
     /// Search the whole page for text
     #[arg(long, num_args = 1.., conflicts_with_all = ["target", "text", "png", "all", "full", "rows", "from", "to"])]
@@ -167,7 +167,7 @@ pub(super) fn command(command: ClapCommand) -> ClapCommand {
     let mut command = command
         .subcommand(
             see_command()
-                .mut_arg("target", |arg| qualifiers::target_arg(arg).hide(true))
+                .mut_arg("target", qualifiers::target_arg)
                 .override_usage(usage.to_string().trim_start_matches("Usage: ").to_owned())
                 .display_order(2),
         )
@@ -178,7 +178,8 @@ pub(super) fn command(command: ClapCommand) -> ClapCommand {
                 .arg(clap::Arg::new("args").num_args(0..).value_name("ARGS"))
                 .render_usage();
             sub.display_order(3)
-                .after_help(format!("{usage}\n\nStep verbs: {}", STEP_VERBS.join(", ")))
+                .override_usage(usage.to_string().trim_start_matches("Usage: ").to_owned())
+                .after_help(format!("Step verbs: {}", STEP_VERBS.join(", ")))
         })
         .mut_subcommand("js", |sub| sub.display_order(4))
         .mut_subcommand("tabs", |sub| Tabs::augment_args(sub).display_order(5));

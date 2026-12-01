@@ -68,6 +68,7 @@ pub(crate) struct ErrorJson<'a> {
     ok: bool,
     command: &'a str,
     text: &'a str,
+    digest: &'a str,
     error: ErrorData<'a>,
 }
 
@@ -89,6 +90,7 @@ pub(crate) fn error_json<'a>(
         ok: false,
         command,
         text: &reply.text,
+        digest: &reply.digest,
         error: ErrorData {
             code: &error.code,
             message: &error.text.message,

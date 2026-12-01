@@ -36,13 +36,12 @@ pub(crate) fn render_view_reply(
     }
 }
 
-pub(super) fn full_view(
+pub(crate) fn full_view(
     model: &PageModel,
-    notes: &[String],
     reason: Option<FullReason>,
     refs: &mut RefBook,
 ) -> RenderedUpdate {
-    let mut view = render_view_reply(model, &ViewOptions::default(), notes, refs);
+    let mut view = render_view_reply(model, &ViewOptions::default(), &[], refs);
     if let Some(reason) = reason {
         view.lines.insert(0, reason.line().to_owned());
     }

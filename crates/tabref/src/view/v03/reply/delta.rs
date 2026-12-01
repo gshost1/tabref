@@ -9,19 +9,11 @@ use super::Cursor;
 mod records;
 mod view;
 
-use records::{RecordContext, index};
-use view::{full_view, preview_refs};
+use records::{RecordContext, index, opens_modal};
+use view::preview_refs;
 
+pub(super) use view::full_view;
 pub(crate) use view::{RenderedUpdate, render_view_reply};
-
-pub(super) fn full_view_for_action(
-    model: &PageModel,
-    notes: &[String],
-    reason: Option<FullReason>,
-    refs: &mut RefBook,
-) -> RenderedUpdate {
-    full_view(model, notes, reason, refs)
-}
 
 const MAX_LINES: usize = 30;
 const MAX_CHARS: usize = 2_000;
@@ -50,7 +42,6 @@ pub(crate) struct Delta<'a> {
     pub(crate) before: Option<&'a PageModel>,
     pub(crate) cursor: Option<&'a Cursor>,
     pub(crate) receipt_target: Option<NodeId>,
-    pub(crate) full_notes: &'a [String],
 }
 
 pub(crate) fn render_delta(delta: Delta<'_>, refs: &mut RefBook) -> RenderedUpdate {
@@ -65,17 +56,17 @@ pub(crate) fn render_delta(delta: Delta<'_>, refs: &mut RefBook) -> RenderedUpda
         None => Some(FullReason::FirstLook),
     };
     if let Some(reason) = reason {
-        return full_view(model, delta.full_notes, Some(reason), refs);
+        return full_view(model, Some(reason), refs);
     }
     let (Some(cursor), Some(Since::Changes(changes))) = (delta.cursor, changes) else {
-        return full_view(model, delta.full_notes, Some(FullReason::FirstLook), refs);
+        return full_view(model, Some(FullReason::FirstLook), refs);
     };
     let mut preview = preview_refs(refs, model, delta.before, &changes.records);
     let lines = records(&delta, changes, cursor, &mut preview);
     let did_change = lines.iter().any(|line| line.count > 0);
-    if did_change && !lines.iter().any(|line| line.text.starts_with("opened ")) {
+    if did_change && !lines.iter().any(|line| line.modal) {
         let mut preview = preview_refs(refs, model, delta.before, &changes.records);
-        let rendered = full_view(model, delta.full_notes, None, &mut preview);
+        let rendered = full_view(model, None, &mut preview);
         let view_chars: usize = rendered
             .lines
             .iter()
@@ -83,15 +74,11 @@ pub(crate) fn render_delta(delta: Delta<'_>, refs: &mut RefBook) -> RenderedUpda
             .sum();
         let delta_chars: usize = lines.iter().map(Line::chars).sum();
         if delta_chars.saturating_mul(100) >= view_chars.saturating_mul(MAX_VIEW_PERCENT) {
-            return full_view(
-                model,
-                delta.full_notes,
-                Some(FullReason::TooManyChanges),
-                refs,
-            );
+            return full_view(model, Some(FullReason::TooManyChanges), refs);
         }
     }
     let mut shown = cursor.shown.clone();
+    shown.ids.clear();
     let mut text = Vec::new();
     let mut numbers = refs.numbering();
     for line in cap(&lines) {
@@ -132,6 +119,7 @@ enum Kind {
 }
 
 struct Line {
+    modal: bool,
     text: String,
     ids: Vec<NodeId>,
     count: usize,
@@ -142,6 +130,7 @@ struct Line {
 impl Line {
     fn change(text: String, ids: Vec<NodeId>, count: usize, kind: Kind) -> Self {
         Self {
+            modal: false,
             rows: text.lines().count(),
             text,
             ids,
@@ -152,6 +141,7 @@ impl Line {
 
     fn marker(text: String) -> Self {
         Self {
+            modal: false,
             rows: 1,
             text,
             ids: vec![],
@@ -175,26 +165,40 @@ fn records(
     let mut lines = Vec::new();
     let mut folded = HashMap::<String, usize>::new();
     let mut hidden = 0;
-    let mut hidden_hint = None;
-    for (position, record) in changes.records.iter().enumerate() {
+    let mut hidden_hint: Option<(usize, String)> = None;
+    let ordered = changes.records.iter().enumerate();
+    for (position, record) in ordered
+        .clone()
+        .filter(|(_, record)| opens_modal(record))
+        .chain(ordered.filter(|(_, record)| !opens_modal(record)))
+    {
         if matches!(record, Change::Value { id, .. } | Change::States { id, .. } if Some(*id) == delta.receipt_target)
         {
             continue;
         }
-        if let Some(command) = context.cut_hint(position, record) {
+        if !opens_modal(record)
+            && let Some((region, command)) = context.cut_hint(position, record)
+        {
             hidden += 1;
-            hidden_hint.get_or_insert(command.to_owned());
+            match hidden_hint {
+                None => hidden_hint = Some((region, command.to_owned())),
+                Some((first, _)) if first != region => {
+                    hidden_hint = Some((first, "tabref see".to_owned()))
+                }
+                _ => {}
+            }
             continue;
         }
         if let Some(line) = context.line(position, record) {
-            if line.rows == 1
+            if !line.modal
+                && line.rows == 1
                 && let Some(&index) = folded.get(&line.text)
             {
                 let previous: &mut Line = &mut lines[index];
                 previous.count += line.count;
                 previous.ids.extend(line.ids);
             } else {
-                if line.rows == 1 {
+                if !line.modal && line.rows == 1 {
                     folded.insert(line.text.clone(), lines.len());
                 }
                 lines.push(line);
@@ -206,7 +210,7 @@ fn records(
             let _ = write!(line.text, " ×{}", line.count);
         }
     }
-    if let Some(hint) = hidden_hint {
+    if let Some((_, hint)) = hidden_hint {
         let noun = if hidden == 1 { "change" } else { "changes" };
         lines.push(Line::marker(format!(
             "… {hidden} {noun} in parts not shown: {hint}"
@@ -249,7 +253,7 @@ fn cap(lines: &[Line]) -> Vec<Line> {
     let mut chars = 0;
     let mut result = Vec::new();
     for (position, line) in lines.iter().enumerate() {
-        if !line.text.starts_with("opened ") {
+        if !line.modal {
             rows += line.rows;
             chars += line.chars();
         }
@@ -260,6 +264,7 @@ fn cap(lines: &[Line]) -> Vec<Line> {
             break;
         }
         result.push(Line {
+            modal: line.modal,
             text: line.text.clone(),
             ids: line.ids.clone(),
             count: line.count,

@@ -373,6 +373,9 @@ fn help_lists_only_the_five_commands_and_the_setup_line() {
             .to_string()
             .contains("[REF]...")
     );
+    let usage = |verb| parse(&[verb, "--help"]).unwrap_err().to_string();
+    assert!(usage("see").contains("Usage: tabref see [OPTIONS] [T]"));
+    assert!(usage("do").contains("Usage: tabref do <VERB>"));
     let help = parse(&["--help"]).unwrap_err();
     assert_eq!(help.kind(), ErrorKind::DisplayHelp);
     let text = help.to_string();

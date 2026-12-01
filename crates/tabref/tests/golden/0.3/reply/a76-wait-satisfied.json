@@ -1,0 +1,5 @@
+{
+  "command": "tabref do wait --text Saved",
+  "kind": "wait_satisfied",
+  "session": {}
+}

@@ -2,11 +2,12 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 use tabref_core::contract::{BlockKind, Control, PageModel, Refusal, RefusalCode};
-use tabref_page::escape_line;
+use tabref_page::{cut_chars, escape_line, squash};
 
 use super::super::RefBook;
 use super::super::body::{Node, find};
-use super::super::tokens::{control_token, quote};
+use super::super::tokens::{escape_brackets, quote_label};
+use super::page_text::token as control_token;
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub(crate) struct ErrorText {
@@ -45,7 +46,10 @@ impl ErrorInput<'_> {
             Self::MalformedRef(reference) => (
                 "ref_malformed",
                 line(
-                    format!("{} is not a ref; refs look like e12", quote(reference)),
+                    format!(
+                        "{} is not a ref; refs look like e12",
+                        quote_label(reference)
+                    ),
                     None,
                 ),
                 false,
@@ -53,7 +57,7 @@ impl ErrorInput<'_> {
             Self::WaitTimeout { text, seconds } => (
                 "wait_timeout",
                 line(
-                    format!("{} did not appear in {seconds}s", quote(text)),
+                    format!("{} did not appear in {seconds}s", quote_label(text)),
                     None,
                 ),
                 true,
@@ -157,7 +161,7 @@ pub(crate) fn display_refusal(
                         };
                         candidates.push(format!(
                             "[{kind} {}]",
-                            escape_line(block.label.as_deref().unwrap_or(""), false)
+                            escape_brackets(&squash(block.label.as_deref().unwrap_or("")))
                         ));
                     }
                     _ => {}
@@ -166,19 +170,22 @@ pub(crate) fn display_refusal(
             let count = number("count").unwrap_or(refusal.candidates.len() as u64);
             match (refusal.code, field("kind") == Some("block")) {
                 (LocateNotFound, true) => line(
-                    format!("no scrollable block is labelled {}", quote(query)),
+                    format!(
+                        "no scrollable block is labelled {}",
+                        quote_label(&squash(query))
+                    ),
                     None,
                 ),
                 (LocateAmbiguous, true) => line(
                     format!(
                         "{count} blocks are labelled {}: {}",
-                        quote(query),
+                        quote_label(&squash(query)),
                         candidates.join(", ")
                     ),
                     Some("tabref do scroll down <ref of a control inside it>"),
                 ),
                 (LocateNotFound, false) => {
-                    let mut message = format!("no control matches {query}");
+                    let mut message = format!("no control matches {}", escape_brackets(query));
                     if candidates.is_empty() {
                         show_update = true;
                     } else {
@@ -187,7 +194,11 @@ pub(crate) fn display_refusal(
                     line(message, None)
                 }
                 _ => line(
-                    format!("{count} controls match {query}: {}", candidates.join(", ")),
+                    format!(
+                        "{count} controls match {}: {}",
+                        escape_brackets(query),
+                        candidates.join(", ")
+                    ),
                     Some("add nth N or in \"<text near it>\""),
                 ),
             }
@@ -195,7 +206,7 @@ pub(crate) fn display_refusal(
         LocateNthOutOfRange => line(
             format!(
                 "{} nth {} asks past the {} matches",
-                field("query")?,
+                escape_brackets(field("query")?),
                 number("nth")?,
                 number("count")?
             ),
@@ -210,7 +221,7 @@ pub(crate) fn display_refusal(
             None,
         ),
         LocateScopeNotFound => line(
-            format!("no text {} to look near", quote(field("scope")?)),
+            format!("no text {} to look near", quote_label(field("scope")?)),
             None,
         ),
         StaleRef => {
@@ -267,8 +278,12 @@ pub(crate) fn display_refusal(
                 CdpOptionUnavailable => line(
                     format!(
                         "{subject} has no option {}; options: {}",
-                        quote(field("query")?),
-                        words("options")?.join(" | ")
+                        quote_label(field("query")?),
+                        words("options")?
+                            .iter()
+                            .map(|option| option_label(option))
+                            .collect::<Vec<_>>()
+                            .join(" | ")
                     ),
                     None,
                 ),
@@ -278,8 +293,12 @@ pub(crate) fn display_refusal(
                         format!(
                             "{} options of {subject} match {}: {}",
                             options.len(),
-                            quote(field("query")?),
-                            options.join(", ")
+                            quote_label(field("query")?),
+                            options
+                                .iter()
+                                .map(|option| option_label(option))
+                                .collect::<Vec<_>>()
+                                .join(", ")
                         ),
                         None,
                     )
@@ -316,15 +335,30 @@ pub(crate) fn display_refusal(
         _ => match &refusal.legacy {
             Some(error) => {
                 let replace = |text: &str| -> Option<String> {
-                    if !text.contains("{subject}") {
-                        return Some(text.to_owned());
+                    if !text.contains("{subject}") && !text.contains("{ref}") {
+                        return Some(escape_brackets(text));
                     }
                     let target = context.target?;
                     let number = context.refs.number(&context.model.tab, target.id);
-                    Some(text.replace(
-                        "{subject}",
-                        &control_token(target, number, &context.model.url),
-                    ))
+                    let subject = control_token(target, number, &context.model.url);
+                    let mut output = String::new();
+                    let mut rest = text;
+                    while let Some(position) = rest.find('{') {
+                        output.push_str(&escape_brackets(&rest[..position]));
+                        rest = &rest[position..];
+                        if let Some(tail) = rest.strip_prefix("{subject}") {
+                            output.push_str(&subject);
+                            rest = tail;
+                        } else if let Some(tail) = rest.strip_prefix("{ref}") {
+                            let _ = write!(output, "e{}", number?);
+                            rest = tail;
+                        } else {
+                            output.push('{');
+                            rest = &rest[1..];
+                        }
+                    }
+                    output.push_str(&escape_brackets(rest));
+                    Some(output)
                 };
                 ErrorText {
                     message: replace(&error.message)?,
@@ -340,6 +374,10 @@ pub(crate) fn display_refusal(
         details,
         show_update,
     })
+}
+
+fn option_label(option: &str) -> String {
+    escape_brackets(&cut_chars(&squash(option), 40)).replace('|', "\\|")
 }
 
 fn line(message: impl Into<String>, hint: Option<&str>) -> ErrorText {

@@ -1,11 +1,16 @@
 use tabref_core::contract::{Block, BlockKind, Item};
-use tabref_page::{cut_chars, escape_line};
+use tabref_page::{cut_chars, escape_line, squash};
 
 use super::super::super::super::ref_book::Numbering;
-use super::super::super::super::tokens::{control_token, quote};
+use super::super::super::super::tokens::{escape_brackets, quote_label};
+use super::super::super::page_text::token;
 
 pub(super) fn text(value: &str) -> String {
-    quote(&cut_chars(value, 80))
+    quote_label(&cut_chars(value, 80))
+}
+
+pub(super) fn quoted_label(value: &str) -> String {
+    text(&squash(value))
 }
 
 pub(super) fn label(block: &Block) -> &str {
@@ -20,7 +25,7 @@ pub(super) fn block_name(block: &Block) -> String {
         .filter(|label| !label.is_empty())
         .map_or_else(
             || kind.to_owned(),
-            |label| format!("{kind} {}", text(label)),
+            |label| format!("{kind} {}", quoted_label(label)),
         )
 }
 
@@ -54,6 +59,7 @@ pub(super) fn block_type(kind: &BlockKind) -> &str {
 pub(super) fn item_text(
     item: &Item,
     quoted: bool,
+    limit: usize,
     numbers: &mut Numbering<'_>,
     url: &str,
 ) -> Option<String> {
@@ -64,22 +70,28 @@ pub(super) fn item_text(
             } else {
                 None
             };
-            Some(control_token(control, number, url))
+            let token = token(control, number, url);
+            Some(if limit == 40 {
+                cut_token(&token, limit)
+            } else {
+                token
+            })
         }
         Item::Text { text: value, .. } => Some(if quoted {
-            text(value)
+            quote_label(&cut_chars(value, limit))
         } else {
-            escape_line(&cut_chars(value, 80), false)
+            escape_brackets(&escape_line(&cut_chars(value, limit), false))
         }),
         Item::Block(block) if matches!(block.kind, BlockKind::Row | BlockKind::ListItem) => {
-            Some(text(
+            Some(quote_label(&cut_chars(
                 &block
                     .items
                     .iter()
                     .filter_map(flat_text)
                     .collect::<Vec<_>>()
                     .join(" | "),
-            ))
+                limit,
+            )))
         }
         Item::Block(block) => Some(block_name(block)),
         Item::Break { .. } => None,
@@ -100,6 +112,28 @@ fn flat_text(item: &Item) -> Option<String> {
         ),
         Item::Break { .. } => None,
     }
+}
+
+fn cut_token(token: &str, limit: usize) -> String {
+    let mut end = 0;
+    let mut quoted = false;
+    let mut chars = token.char_indices().peekable();
+    for _ in 0..limit - 3 {
+        let Some((_, ch)) = chars.next() else {
+            return token.to_owned();
+        };
+        if ch == '\\' {
+            chars.next();
+        } else if ch == '"' {
+            quoted = !quoted;
+        }
+        end = chars.peek().map_or(token.len(), |(position, _)| *position);
+    }
+    if chars.count() <= usize::from(!quoted) + 2 {
+        return token.to_owned();
+    }
+    let close = if quoted { "\"]" } else { "]" };
+    format!("{}…{close}", &token[..end])
 }
 
 pub(super) fn equal_content(left: &Item, right: &Item) -> bool {

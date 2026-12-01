@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 use tabref_core::contract::{
     Block, BlockKind, Change, ChangeSet, Item, NodeId, PageModel, redact_url,
 };
-use tabref_page::cut_chars;
 
 use super::super::super::RefBook;
 use super::super::super::body::Layout;
@@ -16,7 +15,7 @@ use super::{Delta, Kind, Line};
 mod format;
 mod moves;
 
-use format::{block_name, block_type, item_text, label, modal, text};
+use format::{block_name, block_type, item_text, label, modal, quoted_label, text};
 use moves::fold_pairs;
 
 pub(super) struct Entry<'a> {
@@ -125,7 +124,7 @@ impl<'a> RecordContext<'a> {
         }
     }
 
-    pub(super) fn cut_hint(&self, position: usize, record: &Change) -> Option<&str> {
+    pub(super) fn cut_hint(&self, position: usize, record: &Change) -> Option<(usize, &str)> {
         if self.skipped.contains(&position) {
             return None;
         }
@@ -134,10 +133,11 @@ impl<'a> RecordContext<'a> {
             .shown
             .cuts
             .iter()
-            .find(|region| {
+            .enumerate()
+            .find(|(_, region)| {
                 region.ids.contains(&id) || parent.is_some_and(|id| region.ids.contains(&id))
             })
-            .map(|region| region.command.as_str())
+            .map(|(index, region)| (index, region.command.as_str()))
     }
 
     pub(super) fn line(&mut self, position: usize, record: &Change) -> Option<Line> {
@@ -233,8 +233,8 @@ impl<'a> RecordContext<'a> {
                     format!(
                         "~ {} {} was {}",
                         block_type(kind),
-                        text(new.as_deref().unwrap_or("")),
-                        text(label(old))
+                        quoted_label(new.as_deref().unwrap_or("")),
+                        quoted_label(label(old))
                     ),
                     vec![*id],
                     Kind::Changed,
@@ -242,12 +242,12 @@ impl<'a> RecordContext<'a> {
             }
             Change::Moved { id, parent, .. } => return self.moved(position, *id, *parent),
             Change::Title { old, new } => (
-                format!("~ title {} -> {}", text(old), text(new)),
+                format!("~ title {} -> {}", quoted_label(old), quoted_label(new)),
                 vec![],
                 Kind::Text,
             ),
             Change::Url { old, new } => (
-                format!("~ -> {}", short_address(old, &redact_url(new))),
+                format!("~ -> {}", url_change(old, new)),
                 vec![],
                 Kind::Changed,
             ),
@@ -273,8 +273,12 @@ impl<'a> RecordContext<'a> {
     }
 
     fn item(&mut self, item: &Item, quote_text: bool) -> Option<String> {
+        self.limited_item(item, quote_text, 80)
+    }
+
+    fn limited_item(&mut self, item: &Item, quote_text: bool, limit: usize) -> Option<String> {
         let mut numbers = self.refs.numbering();
-        let text = item_text(item, quote_text, &mut numbers, &self.model.url);
+        let text = item_text(item, quote_text, limit, &mut numbers, &self.model.url);
         numbers.finish();
         text
     }
@@ -295,8 +299,7 @@ impl<'a> RecordContext<'a> {
             let first = items
                 .iter()
                 .take(3)
-                .filter_map(|item| self.item(item, true))
-                .map(|item| cut_chars(&item, 40))
+                .filter_map(|item| self.limited_item(item, true, 40))
                 .collect::<Vec<_>>();
             let ids = items.iter().take(3).map(|item| item.id()).collect();
             Some(Line::change(
@@ -316,7 +319,7 @@ impl<'a> RecordContext<'a> {
                 format!(
                     "~ moved {} to {}",
                     self.item(item, true)?,
-                    text(label(parent))
+                    quoted_label(label(parent))
                 ),
                 vec![id],
                 1,
@@ -363,7 +366,9 @@ impl<'a> RecordContext<'a> {
             }
             ids.extend(line.printed());
         }
-        Line::change(first, ids, 1, Kind::Added)
+        let mut line = Line::change(first, ids, 1, Kind::Added);
+        line.modal = modal;
+        line
     }
 }
 
@@ -371,6 +376,20 @@ fn in_block(block: Option<&Block>, model: &PageModel) -> String {
     block
         .filter(|block| block.id != model.body.id && block.id != model.dialogs.id)
         .and_then(|block| block.label.as_deref())
-        .map(|label| format!("in {}: ", text(label)))
+        .map(|label| format!("in {}: ", quoted_label(label)))
         .unwrap_or_default()
+}
+
+fn url_change(old: &str, new: &str) -> String {
+    let old_document = old.split_once('#').map_or(old, |(document, _)| document);
+    if let Some((document, fragment)) = new.split_once('#')
+        && document == old_document
+    {
+        return short_address(old, &format!("#{fragment}"));
+    }
+    short_address(old, &redact_url(new))
+}
+
+pub(super) fn opens_modal(record: &Change) -> bool {
+    matches!(record, Change::Added { item: Item::Block(block), .. } if modal(block))
 }

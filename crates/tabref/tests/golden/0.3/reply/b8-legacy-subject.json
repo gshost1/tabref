@@ -27,7 +27,7 @@
     "legacy": {
       "code": "ACTION_FAILED",
       "message": "{subject} cannot take focus",
-      "suggestion": "tabref see before retrying {subject}",
+      "suggestion": "tabref see before retrying {subject} (ref {ref})",
       "platform_detail": null,
       "details": null,
       "disposition": {

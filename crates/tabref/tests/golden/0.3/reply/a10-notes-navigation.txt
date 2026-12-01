@@ -3,5 +3,4 @@ notes: order 4411 · total $62.00 · ship to Lyon
 -> /cart "Cart"
 page changed: full view
 page "Cart" https://fixture.test/cart
-notes: order 4411 · total $62.00 · ship to Lyon
 -- 0 lines, 0 chars, all shown

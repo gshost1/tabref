@@ -1,11 +1,11 @@
 #![allow(dead_code, reason = "The 0.3 command wiring follows separately")]
 
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::ErrorKind;
 
 use serde::{Deserialize, Serialize};
-use tabref_core::{AppError, RefStore, create_private_dir, write_atomic};
+use tabref_core::{AppError, RefStore, create_private_dir, read_bounded, write_atomic};
 
 #[cfg(unix)]
 mod identity;
@@ -18,6 +18,8 @@ pub(crate) use notes::{NoteReceipt, NoteStep, NoteTooLong};
 
 const STATE: &str = "callers-v03.json";
 const LOCK: &str = "callers-v03.lock";
+const MAX_CALLERS: usize = 64;
+const MAX_STATE_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(transparent)]
@@ -28,6 +30,7 @@ pub(crate) struct CallerId(pub(crate) String);
 pub(crate) struct CallerState {
     pub(crate) cursors: BTreeMap<String, Cursor>,
     pub(crate) notes: Vec<String>,
+    last_used: usize,
 }
 
 #[derive(Debug)]
@@ -41,7 +44,7 @@ impl CallerStore {
     }
 
     pub(crate) fn read(&self, caller: &CallerId) -> Result<CallerState, AppError> {
-        Ok(self.read_all()?.remove(&caller.0).unwrap_or_default())
+        self.update(caller, |state| (state.clone(), false))
     }
 
     pub(crate) fn commit_after_success(
@@ -72,10 +75,12 @@ impl CallerStore {
         })
     }
 
-    fn read_all(&self) -> Result<BTreeMap<String, CallerState>, AppError> {
-        match fs::read(self.store.base_dir().join(STATE)) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(BTreeMap::new()),
+    fn read_all(&self) -> Result<(BTreeMap<String, CallerState>, bool), AppError> {
+        match read_bounded(&self.store.base_dir().join(STATE), MAX_STATE_BYTES) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)
+                .map_or_else(|_| (BTreeMap::new(), true), |states| (states, false))),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok((BTreeMap::new(), false)),
+            Err(error) if error.kind() == ErrorKind::InvalidData => Ok((BTreeMap::new(), true)),
             Err(error) => Err(error.into()),
         }
     }
@@ -95,13 +100,36 @@ impl CallerStore {
         }
         let lock = options.open(self.store.base_dir().join(LOCK))?;
         lock.lock()?;
-        let mut states = self.read_all()?;
-        let (result, changed) = apply(states.entry(caller.0.clone()).or_default());
-        if changed {
-            write_atomic(
-                &self.store.base_dir().join(STATE),
-                &serde_json::to_vec(&states)?,
-            )?;
+        let (mut states, rewrite) = self.read_all()?;
+        let existing = states.remove(&caller.0);
+        let present = existing.is_some();
+        let mut state = existing.unwrap_or_default();
+        let (result, changed) = apply(&mut state);
+        if present || changed || rewrite {
+            let mut ordered: Vec<_> = states.into_iter().collect();
+            ordered.sort_by_key(|(_, state)| state.last_used);
+            if present || changed {
+                ordered.push((caller.0.clone(), state));
+            }
+            let retain_from = ordered.len().saturating_sub(MAX_CALLERS);
+            let states: BTreeMap<_, _> = ordered
+                .into_iter()
+                .skip(retain_from)
+                .enumerate()
+                .map(|(rank, (id, mut state))| {
+                    state.last_used = rank;
+                    (id, state)
+                })
+                .collect();
+            let bytes = serde_json::to_vec(&states)?;
+            if bytes.len() as u64 > MAX_STATE_BYTES {
+                return Err(std::io::Error::new(
+                    ErrorKind::InvalidData,
+                    "caller state exceeds size limit",
+                )
+                .into());
+            }
+            write_atomic(&self.store.base_dir().join(STATE), &bytes)?;
         }
         Ok(result)
     }

@@ -4,7 +4,7 @@ use serde::Deserialize;
 use tabref_core::contract::Event;
 use tabref_page::cut_chars;
 
-use super::super::super::tokens::quote;
+use super::super::super::tokens::{escape_brackets, quote_label};
 use super::plain;
 
 const EVENT_LINES: usize = 5;
@@ -23,9 +23,7 @@ pub(super) fn events(
 ) -> Vec<String> {
     let mut lines: Vec<(String, usize)> = Vec::new();
     let mut dialogs = HashMap::<String, usize>::new();
-    let mut errors = 0;
-    let mut more_errors = 0;
-    let mut error_pos = None;
+    let mut errors = [0, 0];
     for event in events {
         let line = match event {
             Event::Dialog {
@@ -40,12 +38,14 @@ pub(super) fn events(
                     {
                         plain(answer)
                     }
-                    serde_json::Value::String(answer) => format!("answered {}", quote(answer)),
+                    serde_json::Value::String(answer) => {
+                        format!("answered {}", quote_label(answer))
+                    }
                     serde_json::Value::Bool(true) => "accepted".to_owned(),
                     serde_json::Value::Bool(false) => "dismissed".to_owned(),
                     _ => continue,
                 };
-                let line = format!("dialog {kind} {} {answer}", quote(message));
+                let line = format!("dialog {kind} {} {answer}", quote_label(message));
                 if let Some(&index) = dialogs.get(&line) {
                     lines[index].1 += 1;
                 } else {
@@ -80,26 +80,25 @@ pub(super) fn events(
                 }
             }
             Event::Exception { text, source } => {
-                errors += 1;
-                if errors > PAGE_ERROR_LINES {
-                    error_pos.get_or_insert(lines.len());
-                    more_errors += 1;
+                errors[0] += 1;
+                if errors[0] > PAGE_ERROR_LINES {
                     continue;
                 }
                 let source = source
                     .as_ref()
-                    .map(|source| format!(" ({})", plain(source)))
+                    .map(|source| format!(" ({source})"))
                     .unwrap_or_default();
-                cut_chars(&format!("page error: {}{source}", plain(text)), 160)
+                escape_brackets(&plain(&cut_chars(
+                    &format!("page error: {text}{source}"),
+                    160,
+                )))
             }
             Event::Console { level, text } if level == "error" => {
-                errors += 1;
-                if errors > PAGE_ERROR_LINES {
-                    error_pos.get_or_insert(lines.len());
-                    more_errors += 1;
+                errors[1] += 1;
+                if errors[1] > PAGE_ERROR_LINES {
                     continue;
                 }
-                cut_chars(&format!("console error: {}", plain(text)), 160)
+                escape_brackets(&plain(&cut_chars(&format!("console error: {text}"), 160)))
             }
             Event::Request { .. }
             | Event::Console { .. }
@@ -107,10 +106,6 @@ pub(super) fn events(
             | Event::Navigated { .. } => continue,
         };
         lines.push((line, 1));
-    }
-    if let Some(position) = error_pos {
-        let noun = if more_errors == 1 { "error" } else { "errors" };
-        lines.insert(position, (format!("… {more_errors} more page {noun}"), 1));
     }
     let more: usize = lines
         .iter()
@@ -131,6 +126,13 @@ pub(super) fn events(
     if more != 0 {
         let noun = if more == 1 { "event" } else { "events" };
         result.push(format!("… {more} more {noun}"));
+    }
+    for (index, kind) in ["page", "console"].into_iter().enumerate() {
+        let extra = errors[index].saturating_sub(PAGE_ERROR_LINES);
+        if extra != 0 {
+            let noun = if extra == 1 { "error" } else { "errors" };
+            result.push(format!("… {extra} more {kind} {noun}"));
+        }
     }
     result
 }

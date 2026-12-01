@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
+use std::fs;
+
 use super::*;
 use crate::cli::five::note_step;
 use crate::view::v03::reply::Shown;
@@ -41,7 +43,10 @@ fn commits_move_only_the_successful_callers_tab() {
     };
     let next = Cursor {
         version: 2,
-        ..first.clone()
+        shown: Shown {
+            ids: vec![NodeId(23)],
+            cuts: vec![],
+        },
     };
     assert!(
         store
@@ -73,6 +78,40 @@ fn commits_move_only_the_successful_callers_tab() {
             .unwrap()
     );
     assert_eq!(store.read(&ada).unwrap().cursors["tab-a"], next);
+}
+
+#[test]
+fn caller_state_recovers_corrupt_or_oversize_files_and_evicts_by_access() {
+    let store = store("bounded");
+    create_private_dir(store.store.base_dir()).unwrap();
+    let path = store.store.base_dir().join(STATE);
+    let caller = |index: usize| CallerId(index.to_string());
+    fs::write(&path, "{bad").unwrap();
+    assert!(store.read(&caller(0)).unwrap().notes.is_empty());
+    assert_eq!(fs::read(&path).unwrap(), b"{}");
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(MAX_STATE_BYTES + 1)
+        .unwrap();
+    assert!(store.read(&caller(0)).unwrap().notes.is_empty());
+    assert_eq!(fs::read(&path).unwrap(), b"{}");
+    for index in 0..MAX_CALLERS {
+        store
+            .apply_note(&caller(index), NoteStep::Pin(index.to_string()))
+            .unwrap()
+            .unwrap();
+    }
+    assert_eq!(store.read(&caller(0)).unwrap().notes, ["0"]);
+    store
+        .apply_note(&caller(MAX_CALLERS), NoteStep::Clear)
+        .unwrap()
+        .unwrap();
+    let (states, _) = store.read_all().unwrap();
+    assert_eq!(states.len(), MAX_CALLERS);
+    assert!(states.contains_key("0"));
+    assert!(!states.contains_key("1"));
 }
 
 #[test]

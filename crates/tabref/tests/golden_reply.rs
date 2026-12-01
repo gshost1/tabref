@@ -58,6 +58,7 @@ enum Case {
         outcome: Box<ActionOutcome>,
         look: Look,
         before: Option<PageModel>,
+        url_before: Option<String>,
         new_tab: Option<Box<RecordedTab>>,
         #[serde(default)]
         downloads: BTreeMap<String, DownloadDisplay>,
@@ -78,6 +79,7 @@ enum Case {
         #[serde(default)]
         clear: bool,
     },
+    WaitSatisfied,
 }
 
 #[derive(Deserialize)]
@@ -113,7 +115,7 @@ impl RecordedError {
     }
 }
 
-fn replay(replay: Replay) -> Reply {
+fn replay(replay: Replay, json_golden: &Path, differences: &mut String) -> Reply {
     let session = replay.session;
     let refs = session
         .refs
@@ -134,7 +136,6 @@ fn replay(replay: Replay) -> Reply {
         since: None,
         cursor: session.cursor.as_ref(),
         receipt_target: None,
-        full_notes: &[],
     };
     match replay.case {
         Case::View { model, options } => {
@@ -154,6 +155,7 @@ fn replay(replay: Replay) -> Reply {
             outcome,
             look,
             before,
+            url_before,
             new_tab,
             downloads,
         } => {
@@ -162,6 +164,10 @@ fn replay(replay: Replay) -> Reply {
                 outcome: &outcome,
                 look: &look,
                 before: before.as_ref(),
+                url_before: url_before
+                    .as_deref()
+                    .or_else(|| before.as_ref().map(|model| model.url.as_str()))
+                    .unwrap_or(&look.model.url),
                 cursor: session.cursor.as_ref(),
                 notes: &session.notes,
                 new_tab: new_tab.as_deref().map(|tab| NewTab {
@@ -175,6 +181,9 @@ fn replay(replay: Replay) -> Reply {
             assert_eq!(serde_json::to_value(&json).unwrap()["digest"], reply.digest);
             let wire = serde_json::to_string(&json).unwrap();
             assert!(wire.find("\"digest\":").unwrap() < wire.find("\"data\":").unwrap());
+            if json_golden.exists() {
+                diff(json_golden, &format!("{wire}\n"), differences);
+            }
             reply
         }
         Case::Refusal {
@@ -220,6 +229,12 @@ fn replay(replay: Replay) -> Reply {
             let json = serde_json::to_value(error_json(&replay.command, &reply, &display)).unwrap();
             assert_eq!(json["error"]["code"], display.code);
             assert_eq!(json["error"]["details"], display.details);
+            assert_eq!(json["digest"], reply.digest);
+            if json_golden.exists() {
+                let wire =
+                    serde_json::to_string(&error_json(&replay.command, &reply, &display)).unwrap();
+                diff(json_golden, &format!("{wire}\n"), differences);
+            }
             reply
         }
         Case::Error { error, look } => render_error(
@@ -247,6 +262,7 @@ fn replay(replay: Replay) -> Reply {
                 ),
             }
         }
+        Case::WaitSatisfied => v03::reply::render_wait_satisfied(&session.notes),
     }
 }
 
@@ -273,7 +289,7 @@ fn reply_goldens_match() {
         let fixture: Replay = serde_json::from_slice(&fs::read(&path).unwrap())
             .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         assert!(!fixture.command.is_empty(), "{}", path.display());
-        let reply = replay(fixture);
+        let reply = replay(fixture, &path.with_extension("wire"), &mut differences);
         diff(&path.with_extension("txt"), &reply.text, &mut differences);
         let digest = path.with_extension("digest");
         if digest.exists() || !reply.digest.is_empty() {
