@@ -31,3 +31,35 @@ fn io_errors_become_internal_errors() {
     assert_eq!(error.code, ErrorCode::Internal);
     assert_eq!(error.kind(), Some("io"));
 }
+
+#[test]
+fn serde_matches_the_daemon_wire_error() {
+    let error = AppError::new(ErrorCode::StaleRef, "gone")
+        .with_suggestion("snap again")
+        .with_platform_detail("loader changed")
+        .with_details(json!({ "kind": "cdp_document_replaced" }))
+        .with_disposition(DeliverySemantics::not_delivered());
+    let wire = json!({
+        "code": "STALE_REF",
+        "message": "gone",
+        "suggestion": "snap again",
+        "platform_detail": "loader changed",
+        "details": {"kind": "cdp_document_replaced"},
+        "disposition": {"delivery": "not_delivered", "retry": "safe"}
+    });
+    assert_eq!(serde_json::to_value(&error).unwrap(), wire);
+    assert_eq!(serde_json::from_value::<AppError>(wire).unwrap(), error);
+}
+
+#[test]
+fn wire_unknown_code_falls_back_to_internal() {
+    let error = AppError::internal("kept");
+    let mut wire = serde_json::to_value(&error).unwrap();
+    wire["code"] = json!("NEW_DAEMON_CODE");
+    assert_eq!(
+        serde_json::from_value::<AppError>(wire.clone()).unwrap(),
+        error
+    );
+    wire["code"] = json!(42);
+    assert!(serde_json::from_value::<AppError>(wire).is_err());
+}

@@ -1,6 +1,6 @@
 # Engine ⇄ surface contract, tabref 0.3
 
-Status: v2 (2026-11-30), folds in the engine, surface and gates lead reviews
+Status: v3 (2026-11-30), folds in the engine, surface and gates lead reviews
 (`worker-reports/mirror-0.3/lead-{engine,surface,gates}.md`) and agent-data-gen's §4 review
 (`agent-data-gen-section4.md`); finding ids in brackets (E- engine, B/N surface, G- gates, ADG-).
 Owner: the 0.3 orchestrator. Changes go through the orchestrator only; each change bumps
@@ -76,9 +76,10 @@ Frames    { stats: FrameStats, skipped: Vec<SkippedFrame> }
 Truncation{ frames: Vec<{ frame: String, nodes_left: u32 }> }
 ```
 
-- `dialogs` is a synthetic container Block (kind `Dialogs`, its own NodeId) whose items are the dialog
+- `dialogs` is a synthetic container Block (kind `BlockKind::Dialogs`, its own NodeId) whose items are the dialog
   blocks, so a dialog opening is `Added { parent: dialogs.id }` and an element lifted into an overlay
   is `Moved` [B8, E-F2].
+- MirrorEngine keeps `Control.states` in canonical `STATE_ORDER`; LegacyEngine keeps 0.2's order (it never produces ChangeSets, so `apply` never sees its models).
 - Text run ids anchor on the run's first DOM text node; a run that splits or merges is
   `Removed` + `Added` [E-F1].
 - `ref_order`: every ref-able node in 0.2's order (accessibility pre-order, OOPIFs grafted at their
@@ -101,13 +102,14 @@ ChangeSet { from: u64, to: u64, navigated: bool, overflow: bool, coverage: Cover
             churn: Vec<NodeId>, records: Vec<Change> }
 Coverage  { unread_frames: u32, unchecked_blocks: u32 }
 Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
-          | Removed  { id: NodeId, item: Item }              // the item as it was [B5]
+          | Removed  { id: NodeId, item: Item }              // the item at removal [B5]
           | Moved    { id: NodeId, parent: NodeId, after: Option<NodeId> }
           | Text     { id: NodeId, old: String, new: String }
           | Value    { id: NodeId, old: Option<String>, new: Option<String> }
           | States   { id: NodeId, added: Vec<String>, removed: Vec<String> }
           | Replaced { id: NodeId, item: Item }              // Text or Control, any other field [B4]
-          | BlockMeta{ id: NodeId, kind: BlockKind, key: Option<String>, label: Option<String> }
+          | BlockMeta{ id: NodeId, kind: BlockKind, key: Option<String>, label: Option<String>,
+                       stable: Option<StableKey> }
           | Meta     { frames: Frames, truncated: Option<Truncation>, ref_order: Vec<RefNode> }
           | Title    { old: String, new: String }
           | Url      { old: String, new: String }
@@ -116,7 +118,8 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 - **Reading records:** `after: None` = first child. `Added` carries only nodes new to the model; an
   `Added` Block carries its subtree and no separate records follow for its children. A node already
   in the model enters a new parent only by `Moved` [E-F2]. `Replaced` never targets a Block
-  (use `BlockMeta`). `Meta` appears at most once per set, last.
+  (use `BlockMeta`). Compare `Removed.item` with the item at the moment of removal in `apply`.
+  `Meta` appears at most once per set, last.
 - **Invariant:** for every ChangeSet with `navigated == false && overflow == false`,
   `apply(model(from), set) == model(to)` [G-F1].
 - **Net change:** `changes_since` returns the net change over the range: at most one
@@ -128,8 +131,11 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
   records: [] }`. `Gone` only for a version this instance never issued (salt mismatch, restart) or one
   older than history (`history_versions`, default 64, or `record_cap` records, whichever is less)
   [G-F2, E-F13].
-- **Order is fixed** so recordings replay byte for byte: records sort by the affected node's document
-  order (body before dialogs; `Title`, `Url` first, `Meta` last), ties by variant order above [ADG-8].
+- **Order is fixed** so recordings replay byte for byte: dependencies first (a `Moved` out of a block
+  precedes its `Removed`; a parent's `Added` precedes anything placed in it). Independent records sort
+  by the affected node's document order (body before dialogs), using the old model (`from`) for
+  `Removed` and the new model (`to`) for other nodes; ties by variant order above. `Title`, `Url` are
+  first and `Meta` last [ADG-8].
 - **Background churn:** `ChangeSet.churn: Vec<NodeId>` lists ids that changed in at least 2 of the last
   8 versions before the range began (tickers, clocks). The surface prints the action's own changes
   first and folds churn ids into one line [ADG-5].
@@ -158,14 +164,18 @@ Action   = Click { count: u8 /* 1..=3 */ } | Fill { text } | Type { text } | App
          | Select { option: String } | SetChecked(bool) | Press { key, in_target: bool }
          | Focus | Hover | Scroll(ScrollTo) | Upload { files: Vec<PathBuf> }
 ScrollTo = Into(NodeId) | By { dx: f64, dy: f64 } | Until { text: String } | End
-Refusal  { code: RefusalCode, details: serde_json::Value, candidates: Vec<NodeId> }
+Refusal  { code: RefusalCode, details: serde_json::Value, candidates: Vec<NodeId>,
+           legacy: Option<AppError> }
 ActionOutcome { target: NodeId, delivery: Delivery, settle: Settle, changes: Since,
                 events: Vec<Event>, readback: Option<Readback>, legacy: Option<LegacyReport> }
 Delivery = Delivered { verified: bool } | Uncertain { code: UncertainCode, details: serde_json::Value }
 Readback = Field { value: Option<String> } | Selected { label, value }
          | Files { names: Vec<String>, via: String }
          | Scroll { moved_px: i32, at_end: bool, site: String } | Focus { focused: bool }
-LegacyReport { page: PageChanges, settle: SettleOutcome }   // contract::legacy, deleted in 0.4
+LegacyReport { page: PageChanges, settle: SettleOutcome, readback: Option<LegacyReadback>,
+               error: Option<AppError> }
+LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcome)
+               | Upload(UploadOutcome) | Scroll(ScrollOutcome) | Focus { kept: bool }
 ```
 
 - `Err(Refusal)` = nothing was sent. `RefusalCode` and `UncertainCode` are closed enums in core;
@@ -175,6 +185,11 @@ LegacyReport { page: PageChanges, settle: SettleOutcome }   // contract::legacy,
 - There is no NotDelivered inside an outcome: once input was sent, the result is `Ok` with
   `Delivered` or `Uncertain` (PR #118/#120 rule holds by type). A transport drop mid-settle returns
   `Uncertain` with the settle and changes seen so far.
+- LegacyEngine retains the original `AppError` in `Refusal.legacy` for a refusal and in
+  `LegacyReport.error` for an error after delivery. MirrorEngine leaves these fields `None`.
+  `AppError` uses the existing daemon wire shape. `LegacyReport`, `LegacyReadback`, and the
+  legacy readback outcome types live in `contract::legacy`; the legacy fields and types are
+  deleted in 0.4.
 - Stated so they can be tested [G-F8]: `changes.from` = version just before dispatch, `to` = version at
   settle end; `readback` is `Some` for Fill/Type/Append/Select/Upload/Scroll/Focus;
   `events` = events stamped in [dispatch start, settle end]; a removed `Target::Id` = `cdp_node_gone`.
@@ -184,18 +199,30 @@ LegacyReport { page: PageChanges, settle: SettleOutcome }   // contract::legacy,
 
 ## 6. Queries
 
-- `look(tab, root: Option<NodeId>, since: Option<u64>) -> Look { model: PageModel, since:
-  Option<Since> }`: model and changes from the same version (`model.version == changes.to`) [B6].
+- Every `Engine` call except `act` returns `Result<T, AppError>`, using 0.2's existing
+  `tabref-core::AppError` type and codes unchanged so `--format 0.2` error lines stay byte-identical.
+  This includes `changes_since` (§4) and `events_since` (§8). `act` still returns
+  `Result<ActionOutcome, Refusal>`; a transport error before input was sent is a `Refusal` using
+  the matching existing code.
+- `look(tab, root: Option<NodeId>, since: Option<u64>, deadline: Deadline) -> Result<Look, AppError>`.
+  `Look { model: PageModel, since: Option<Since> }`: model and changes from the same version
+  (`model.version == changes.to`) [B6].
   `root` scopes the model to one node (0.2 `snap eN` / `--root`); MirrorEngine may return the
   subtree, and the format spec says whether that diff from 0.2 is accepted [E-F7].
-- `search(tab, text, role) -> Vec<Hit>`, whole page, hidden included.
+- `search(tab, text, role, deadline: Deadline) -> Result<Vec<Hit>, AppError>`, whole page, hidden included.
   `Hit { hits: usize, section: Vec<String>, line: String, control: Option<Control>, hidden: bool,
   expander: Option<Control> }` (0.2's TextMatch with ids) [N1, E-F10].
-- `read_element(tab, NodeId) -> ElementReading`, `wait(tab, WaitFor, Deadline) -> WaitOutcome`.
+- `read_element(tab, NodeId, deadline: Deadline) -> Result<ElementReading, AppError>`,
+  `wait(tab, WaitFor, Deadline) -> Result<WaitOutcome, AppError>`.
+  `WaitFor` covers text, gone, url, idle, element state, and download. The element-state condition
+  and result reuse `ElementState` and `StateWait`.
   `main_text` is dropped; `read` uses the model's main block, picked by the surface [N3].
-- `eval(tab, expr) -> Json`; `screenshot(tab, Option<NodeId>) -> Png`.
-- `tabs() -> Vec<TabInfo { id, index, url, title }>`; `open(url, new_tab) -> OpenOutcome { tab, url,
-  title, settle, events }`; `close(tab)`. Which tab is current is the surface's, per caller [N4].
+- `eval(tab, expr, deadline: Deadline) -> Result<Json, AppError>`;
+  `screenshot(tab, Option<NodeId>, deadline: Deadline) -> Result<Png, AppError>`.
+- `tabs() -> Result<Vec<TabInfo>, AppError>`, with `TabInfo { id, index, url, title }`;
+  `open(url, new_tab, deadline: Deadline) -> Result<OpenOutcome, AppError>`, with
+  `OpenOutcome { tab, url, title, settle, events }`; `close(tab) -> Result<(), AppError>`.
+  Which tab is current is the surface's, per caller [N4].
 - The ~70 remaining direct `tabref_page` uses in the surface (focus watch, page info, bot check,
   capture reuse, downloads, raw DomTree users) are mapped to trait calls in Appendix A, written
   jointly by the engine and surface leads in their first PRs. Until a use is mapped it may keep
@@ -268,7 +295,9 @@ outside your area: ask the orchestrator; do not make it.
    byte-identical to the v0.2.1 binary on `bench/golden/script-0.2.txt` (views, receipts, each refusal
    code, waits, tabs, dialogs, downloads, change reports, empty and no-change pages, cut markers, and
    `--json` of each). Allowed normalizations only: `@sXXXX:` prefixes removed, fixture port → `PORT`,
-   temp paths → `TMP`, `\b\d+ms\b` → `Nms`. Goldens are captured by running the v0.2.1 tag binary,
+   temp paths → `TMP`, `\b\d+ ?ms\b` → `Nms`, `"elapsed_ms":\d+` → `"elapsed_ms":N`,
+   target ids (8 or 32 hex characters in tabs/close output) → `TARGET`, and the PID printed by
+   `close --browser` → `PID`. Goldens are captured by running the v0.2.1 tag binary,
    never by blessing new code [G-F5].
 4. Conformance suite (offline `apply` tests on recorded streams + live tests per §2-§8) green on both
    engines; rows that don't apply to legacy assert `Gone`, not a wrong set.
