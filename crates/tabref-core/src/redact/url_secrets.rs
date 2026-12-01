@@ -4,6 +4,7 @@
 //! stays byte for byte.
 
 use std::borrow::Cow;
+use std::sync::LazyLock;
 
 /// Query keys whose values are never printed. A key matches once its
 /// percent escapes are decoded, its case folded and its `-` and `_`
@@ -31,7 +32,21 @@ pub const SECRET_QUERY_KEYS: &[&str] = &[
     "session",
     "sid",
     "jwt",
+    "ticket",
+    "sessionid",
+    "pass",
+    "pwd",
+    "otp",
+    "client_assertion",
+    "SAMLResponse",
 ];
+
+static NORMALISED_QUERY_KEYS: LazyLock<Vec<Vec<u8>>> = LazyLock::new(|| {
+    SECRET_QUERY_KEYS
+        .iter()
+        .map(|key| normalised(key.as_bytes()))
+        .collect()
+});
 
 /// A key that ends in one of these, normalised as for
 /// [`SECRET_QUERY_KEYS`], is secret too: `csrf_token`, `webhookSecret`,
@@ -40,11 +55,6 @@ pub const SECRET_KEY_SUFFIXES: &[&str] = &["token", "secret", "signature", "pass
 
 /// What a secret value is printed as.
 pub const REDACTED: &str = "REDACTED";
-
-/// A fragment holding any of these, after decoding and without regard to
-/// case, is dropped whole, as is one with a secret key anywhere in it
-/// (`#/reset?key=…`, `#state=1&code=…`).
-const FRAGMENT_MARKS: &[&str] = &["token=", "code=", "key="];
 
 /// `url` with its `user:password@` part and the values of its secret
 /// query keys replaced by `REDACTED`, and a fragment holding a secret
@@ -95,10 +105,13 @@ pub fn redact_url(url: &str) -> Cow<'_, str> {
 
 /// The title to print for a page at `url`. Chrome titles an untitled page
 /// with its address, without the scheme or `user:password@` and with
-/// spaces and other characters unescaped; a title that starts with the
-/// address up to its query, compared after decoding, is redacted as an
-/// address is. Any other title is printed as it is.
+/// spaces and other characters unescaped. When the URL needs redaction,
+/// a title that starts with the decoded address up to its query is
+/// redacted as an address is. Any other title is printed as it is.
 pub fn shown_title<'a>(title: &'a str, url: &str) -> Cow<'a, str> {
+    if matches!(redact_url(url), Cow::Borrowed(_)) {
+        return Cow::Borrowed(title);
+    }
     let bare = percent_decoded(title.trim());
     let is_address = !bare.is_empty()
         && address_heads(url)
@@ -123,9 +136,7 @@ fn secret_name(decoded: &[u8]) -> bool {
         .map(normalised)
         .filter(|part| !part.is_empty())
         .any(|part| {
-            SECRET_QUERY_KEYS
-                .iter()
-                .any(|secret| normalised(secret.as_bytes()) == part)
+            NORMALISED_QUERY_KEYS.contains(&part)
                 || SECRET_KEY_SUFFIXES
                     .iter()
                     .any(|suffix| part.ends_with(suffix.as_bytes()))
@@ -145,12 +156,7 @@ fn secret_pair(pair: &str) -> bool {
 
 fn secret_fragment(fragment: &str) -> bool {
     let decoded = percent_decoded(fragment);
-    let folded = decoded.to_ascii_lowercase();
-    FRAGMENT_MARKS.iter().any(|mark| {
-        folded
-            .windows(mark.len())
-            .any(|window| window == mark.as_bytes())
-    }) || decoded
+    decoded
         .split(|byte| matches!(byte, b'&' | b'?' | b'#' | b';' | b'/'))
         .filter_map(|pair| {
             let at = pair.iter().position(|byte| *byte == b'=')?;

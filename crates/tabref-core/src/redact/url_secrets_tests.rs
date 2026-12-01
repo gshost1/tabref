@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use super::{
     REDACTED, SECRET_KEY_SUFFIXES, SECRET_QUERY_KEYS, redact_url, secret_key, shown_title,
 };
@@ -17,6 +19,51 @@ fn every_listed_key_has_its_value_redacted() {
 }
 
 #[test]
+fn additional_credential_keys_match_across_spellings() {
+    for (plain, mixed, hyphenated, underscored) in [
+        ("ticket", "TiCkEt", "tic-ket", "tic_ket"),
+        ("sessionid", "SessionID", "session-id", "session_id"),
+        ("pass", "PaSs", "pa-ss", "pa_ss"),
+        ("pwd", "PwD", "p-wd", "p_wd"),
+        ("otp", "OtP", "o-tp", "o_tp"),
+        (
+            "client_assertion",
+            "Client_Assertion",
+            "client-assertion",
+            "clientassertion",
+        ),
+        (
+            "SAMLResponse",
+            "sAmLrEsPoNsE",
+            "SAML-Response",
+            "SAML_Response",
+        ),
+    ] {
+        for key in [plain, mixed, hyphenated, underscored] {
+            for spelling in [key.to_owned(), format!("outer[{key}]")] {
+                assert_eq!(
+                    shown(&format!("https://a.test/?{spelling}=v")),
+                    format!("https://a.test/?{spelling}=REDACTED")
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release timing bound")]
+fn redacting_a_two_megabyte_query_stays_under_the_release_budget() {
+    let pair = "filter[sort]=date&";
+    let query = pair.repeat(2_000_000 / pair.len());
+    let url = format!("https://a.test/?{query}token=synthetic");
+    let started = Instant::now();
+    let redacted = redact_url(&url);
+    let elapsed = started.elapsed();
+    assert_eq!(redacted, format!("https://a.test/?{query}token=REDACTED"));
+    assert!(elapsed < Duration::from_millis(200), "{elapsed:?}");
+}
+
+#[test]
 fn every_suffix_makes_a_key_secret() {
     for suffix in SECRET_KEY_SUFFIXES {
         for key in [
@@ -30,6 +77,7 @@ fn every_suffix_makes_a_key_secret() {
     for key in [
         "csrf_token",
         "pageToken",
+        "nextPageToken",
         "webhookSecret",
         "X-Goog-Signature",
         "new_password",
@@ -191,6 +239,13 @@ fn any_other_fragment_is_kept() {
         shown("https://a.test/doc#/route?page=2"),
         "https://a.test/doc#/route?page=2"
     );
+    for url in [
+        "https://a.test/#barcode=123",
+        "https://a.test/#monkey=capuchin",
+        "https://a.test/#/search?zipcode=12345",
+    ] {
+        assert!(matches!(redact_url(url), std::borrow::Cow::Borrowed(_)));
+    }
 }
 
 #[test]
@@ -254,4 +309,14 @@ fn a_title_without_the_userinfo_or_trailing_slash_is_the_address() {
 fn a_title_is_kept_even_when_it_looks_like_a_query() {
     let url = "https://a.test/p";
     assert_eq!(shown_title("Docs ?token=x", url), "Docs ?token=x");
+}
+
+#[test]
+fn a_host_prefixed_title_is_kept_unless_its_url_needs_redaction() {
+    let title = "a.test — Home #1 key=foo";
+    assert_eq!(shown_title(title, "https://a.test/"), title);
+    assert_eq!(
+        shown_title("a.test/?key=foo", "https://a.test/?key=foo"),
+        "a.test/?key=REDACTED"
+    );
 }
