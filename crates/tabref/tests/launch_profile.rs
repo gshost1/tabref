@@ -263,9 +263,11 @@ fn a_profile_keeps_its_data_and_its_running_browser_is_reused() {
     assert_ne!(pid_relaunched, pid);
     assert!(
         read.stdout.contains("yes"),
-        "the profile lost its data: {}{}",
+        "the profile lost its data: {}{}\nclose --browser output: {}{}",
         read.stdout,
-        read.stderr
+        read.stderr,
+        closed.stdout,
+        closed.stderr
     );
 }
 
