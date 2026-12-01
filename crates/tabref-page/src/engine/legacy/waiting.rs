@@ -94,7 +94,7 @@ impl LegacyEngine<'_> {
     }
 
     fn wait_download(&mut self, tab: &TabId, deadline: Deadline) -> Result<WaitOutcome, AppError> {
-        self.enable_action_downloads(deadline)?;
+        crate::enable_downloads(self.connection, self.download_folder.as_deref(), deadline)?;
         loop {
             if let Some(done) = self
                 .downloads
@@ -210,6 +210,34 @@ mod tests {
     use super::super::action_tests::engine_with_id;
     use crate::CdpConnection;
     use crate::act::act_fixture::{deadline, proven, resolved, session};
+
+    #[test]
+    fn download_wait_propagates_a_rejected_download_policy() {
+        let transport = ScriptedTransport::new().expect_error(
+            "Browser.setDownloadBehavior",
+            -32000,
+            "Download behavior rejected",
+        );
+        let sent = transport.sent_log();
+        let mut connection = CdpConnection::new(transport.boxed());
+        let error = engine_with_id(&mut connection)
+            .wait(&session().target_id, WaitFor::Download, deadline())
+            .unwrap_err();
+        assert!(tabref_cdp::is_protocol_error(&error));
+        assert!(
+            error
+                .platform_detail
+                .as_deref()
+                .unwrap()
+                .contains("Download behavior rejected")
+        );
+        let sent = sent.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(
+            sent[0]["params"],
+            json!({"behavior":"default","eventsEnabled":true})
+        );
+    }
 
     #[test]
     fn id_wait_timeouts_use_the_full_ref_placeholder_for_every_state() {
