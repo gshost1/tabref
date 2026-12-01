@@ -67,10 +67,16 @@ impl Recording {
         let Some(path) = &self.verify else {
             return Ok(());
         };
-        let have = signatures(mirror);
-        let want = signatures(legacy);
-        let mut missed = difference(&want, &have);
-        let mut extra = difference(&have, &want);
+        let mut missed = Vec::new();
+        let mut extra = Vec::new();
+        compare_outline(&legacy.body, &mirror.body, "body", &mut missed, &mut extra);
+        compare_outline(
+            &legacy.dialogs,
+            &mirror.dialogs,
+            "dialogs",
+            &mut missed,
+            &mut extra,
+        );
         compare_order(
             "ref_order",
             refs(legacy),
@@ -85,10 +91,6 @@ impl Recording {
             &mut missed,
             &mut extra,
         );
-        for entry in &mut extra {
-            *entry = format!("stale: {entry}");
-        }
-        missed.extend(extra.iter().cloned());
         if !replayed {
             missed.push("change replay".into());
         }
@@ -134,33 +136,44 @@ fn compare_order(
     missed: &mut Vec<String>,
     extra: &mut Vec<String>,
 ) {
-    for i in 0..want.len().max(have.len()) {
-        if want.get(i) == have.get(i) {
-            continue;
-        }
-        if let Some(value) = want.get(i) {
-            missed.push(format!("{field}[{i}]:{value}"));
-        }
-        if let Some(value) = have.get(i) {
-            extra.push(format!("{field}[{i}]:{value}"));
-        }
-    }
+    compare_entries(
+        |i| format!("{field}[{i}]"),
+        &want.into_iter().enumerate().collect(),
+        &have.into_iter().enumerate().collect(),
+        missed,
+        extra,
+    );
 }
 
-fn signatures(model: &PageModel) -> BTreeMap<String, usize> {
-    fn visit(block: &Block, ancestors: &mut Vec<BlockKind>, counts: &mut BTreeMap<String, usize>) {
-        ancestors.push(match block.kind {
-            BlockKind::AlertDialog => BlockKind::Dialog,
-            _ => block.kind.clone(),
-        });
-        let path = format!("{ancestors:?}");
-        *counts.entry(format!("{path}:block")).or_default() += 1;
-        for item in &block.items {
-            match item {
+fn compare_outline(
+    want: &Block,
+    have: &Block,
+    root: &str,
+    missed: &mut Vec<String>,
+    extra: &mut Vec<String>,
+) {
+    fn visit(
+        block: &Block,
+        path: &mut Vec<usize>,
+        entries: &mut BTreeMap<Vec<usize>, String>,
+        preformatted: bool,
+    ) {
+        let kind = match &block.kind {
+            BlockKind::AlertDialog => &BlockKind::Dialog,
+            kind => kind,
+        };
+        let preformatted = preformatted || *kind == BlockKind::Pre;
+        entries.insert(path.clone(), format!("block:{kind:?}"));
+        for (index, item) in block.items.iter().enumerate() {
+            path.push(index);
+            let signature = match item {
                 Item::Text { text, .. } => {
-                    for token in text.split_whitespace() {
-                        *counts.entry(format!("{path}:text:{token}")).or_default() += 1;
-                    }
+                    let text = if preformatted {
+                        text.as_str()
+                    } else {
+                        text.trim()
+                    };
+                    Some(format!("text:{text:?}"))
                 }
                 Item::Control(control) => {
                     let mut states: Vec<_> = control.states.iter().map(String::as_str).collect();
@@ -173,31 +186,64 @@ fn signatures(model: &PageModel) -> BTreeMap<String, usize> {
                             *state,
                         )
                     });
-                    *counts
-                        .entry(format!(
-                            "{path}:{}:{:?}:{:?}:{states:?}:{:?}",
-                            control.role, control.name, control.value, control.href
-                        ))
-                        .or_default() += 1;
+                    Some(format!(
+                        "{}:{:?}:{:?}:{states:?}:{:?}",
+                        control.role, control.name, control.value, control.href
+                    ))
                 }
-                Item::Block(block) => visit(block, ancestors, counts),
-                Item::Break { .. } => {}
+                Item::Block(block) => {
+                    visit(block, path, entries, preformatted);
+                    None
+                }
+                Item::Break { .. } => Some("break".to_owned()),
+            };
+            if let Some(signature) = signature {
+                entries.insert(path.clone(), signature);
             }
+            path.pop();
         }
-        ancestors.pop();
     }
-    let mut counts = BTreeMap::new();
-    visit(&model.body, &mut vec![], &mut counts);
-    visit(&model.dialogs, &mut vec![], &mut counts);
-    counts
+
+    let (mut expected, mut actual) = (BTreeMap::new(), BTreeMap::new());
+    visit(want, &mut vec![], &mut expected, false);
+    visit(have, &mut vec![], &mut actual, false);
+    compare_entries(
+        |path| format!("{root}{path:?}"),
+        &expected,
+        &actual,
+        missed,
+        extra,
+    );
 }
 
-fn difference(a: &BTreeMap<String, usize>, b: &BTreeMap<String, usize>) -> Vec<String> {
-    a.iter()
-        .flat_map(|(key, count)| {
-            std::iter::repeat_n(key.clone(), count.saturating_sub(*b.get(key).unwrap_or(&0)))
-        })
-        .collect()
+fn compare_entries<K: Ord>(
+    describe: impl Fn(&K) -> String,
+    expected: &BTreeMap<K, String>,
+    actual: &BTreeMap<K, String>,
+    missed: &mut Vec<String>,
+    extra: &mut Vec<String>,
+) {
+    let mut displaced = BTreeMap::new();
+    for (path, value) in expected {
+        if actual.get(path) != Some(value) {
+            missed.push(format!("{}:{value}", describe(path)));
+            *displaced.entry(value).or_insert(0) += 1;
+        }
+    }
+    for (path, value) in actual {
+        if expected.get(path) == Some(value) {
+            continue;
+        }
+        let entry = if let Some(count) = displaced.get_mut(value).filter(|count| **count > 0) {
+            *count -= 1;
+            format!("misplaced: {}:{value}", describe(path))
+        } else {
+            let entry = format!("stale: {}:{value}", describe(path));
+            extra.push(entry.clone());
+            entry
+        };
+        missed.push(entry);
+    }
 }
 
 fn write_json(path: &Path, value: &impl Serialize) -> Result<(), AppError> {
@@ -214,4 +260,116 @@ fn append(path: &Path, value: &impl Serialize) -> Result<(), AppError> {
     file.write_all(&encoded)?;
     file.flush()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tabref_core::contract::NodeId;
+
+    fn block(items: Vec<Item>) -> Block {
+        Block {
+            id: NodeId(0),
+            kind: BlockKind::Paragraph,
+            items,
+            key: None,
+            label: None,
+            stable: None,
+            rows_below: None,
+        }
+    }
+
+    fn text(text: &str) -> Item {
+        Item::Text {
+            id: NodeId(0),
+            text: text.into(),
+        }
+    }
+
+    fn differences(want: Block, have: Block) -> (Vec<String>, Vec<String>) {
+        let (mut missed, mut extra) = (Vec::new(), Vec::new());
+        compare_outline(&want, &have, "body", &mut missed, &mut extra);
+        (missed, extra)
+    }
+
+    #[test]
+    fn detects_reordered_words() {
+        let (missed, extra) =
+            differences(block(vec![text("one two")]), block(vec![text("two one")]));
+        assert_eq!(
+            missed,
+            [
+                "body[0]:text:\"one two\"",
+                "stale: body[0]:text:\"two one\""
+            ]
+        );
+        assert_eq!(extra, ["stale: body[0]:text:\"two one\""]);
+    }
+
+    #[test]
+    fn detects_reordered_items_without_stale_leftovers() {
+        let (missed, extra) = differences(
+            block(vec![text("one"), text("two")]),
+            block(vec![text("two"), text("one")]),
+        );
+        assert_eq!(
+            missed,
+            [
+                "body[0]:text:\"one\"",
+                "body[1]:text:\"two\"",
+                "misplaced: body[0]:text:\"two\"",
+                "misplaced: body[1]:text:\"one\"",
+            ]
+        );
+        assert!(extra.is_empty());
+    }
+
+    #[test]
+    fn detects_moves_between_same_kind_siblings() {
+        let (missed, extra) = differences(
+            block(vec![
+                Item::Block(block(vec![text("keep")])),
+                Item::Block(block(vec![text("move")])),
+            ]),
+            block(vec![
+                Item::Block(block(vec![text("keep"), text("move")])),
+                Item::Block(block(vec![])),
+            ]),
+        );
+        assert_eq!(
+            missed,
+            [
+                "body[1, 0]:text:\"move\"",
+                "misplaced: body[0, 1]:text:\"move\""
+            ]
+        );
+        assert!(extra.is_empty());
+    }
+
+    #[test]
+    fn detects_a_missing_or_stale_break() {
+        let with_break = block(vec![text("one"), Item::Break { id: NodeId(1) }]);
+        let without_break = block(vec![text("one")]);
+        assert_eq!(
+            differences(with_break.clone(), without_break.clone()),
+            (vec!["body[1]:break".into()], vec![])
+        );
+        assert_eq!(
+            differences(without_break, with_break),
+            (
+                vec!["stale: body[1]:break".into()],
+                vec!["stale: body[1]:break".into()]
+            )
+        );
+    }
+
+    #[test]
+    fn normalizes_text_edge_whitespace_only_outside_preformatted_blocks() {
+        let mut want = block(vec![text(" one two ")]);
+        let mut have = block(vec![text("one two")]);
+        assert_eq!(differences(want.clone(), have.clone()), (vec![], vec![]));
+        want.kind = BlockKind::Pre;
+        have.kind = BlockKind::Pre;
+        assert!(!differences(want, have).0.is_empty());
+    }
 }
