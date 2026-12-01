@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 20 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 21 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -130,10 +130,13 @@ Examples:
   the same block, does not print (the token already carries it); the same text next to a control in another block
   still prints: `Status [e8 select Status …]` prints `[e8 select Status …]`, and
   `[e35 radio Public reply] Public reply` prints `[e35 radio Public reply]`.
-- Short items share a line: consecutive controls and text items of at most 40 characters in one block print on one
-  line up to 110 printed characters (indent and escapes included), controls separated by one space and a text item
-  from its neighbours by ` · `: `Type · [e35 radio Public reply (checked)] [e36 radio Internal note]`. Headings,
-  longer text, code, lists, tables and nested blocks start their own line.
+- Form items share a line: a run of consecutive items in one block that contains at least one form control
+  (`textbox`, `select`, `checkbox`, `radio`, `switch`, `slider`, `stepper`), made of those controls, buttons and text
+  items of at most 40 characters, prints on one line up to 110 printed characters (indent and escapes included),
+  controls separated by one space and a text item from its neighbours by ` · `:
+  `Type · [e35 radio Public reply (checked)] [e36 radio Internal note]`. Prose is never split or joined this way: a
+  run with no form control (text, links, buttons) keeps its usual layout, and headings, longer text, code, lists,
+  tables and nested blocks start their own line.
 
 ## A5. Footer, budgets and cut markers
 
@@ -178,7 +181,7 @@ on its own line just before the view, so a model can learn why:
 |---|---|
 | First look by this caller at this document (or tab / app) | `first look: full view` |
 | The {subject} navigated to a new document [C§4 `navigated`], or `Gone` [C§4] | `page changed: full view` |
-| `overflow` [C§4], or the rendered delta is ≥ 60% of the rendered full view | `too many changes: full view` |
+| `overflow` [C§4] | `too many changes: full view` |
 | An action opened a modal block (dialog; desktop: window, sheet, menu) | `opened <kind> "<label>":` then that block in full (not the whole view) |
 
 - `first look` does not print for a plain `{see}`: `{see}` always prints the full view, so it needs no reason.
@@ -271,7 +274,7 @@ event or notes line:
 | Delta | its first line | `ok click [e12 button Add to cart (disabled)]; ~ in "Cart": "Cart (0)" -> "Cart (1)"` |
 | Opened a modal block | `opened dialog "Sign in":` | `ok click [e4 button Sign in]; opened dialog "Sign in":` |
 | Nothing changed | `no visible page change` (with its `; not checked: …`) | `ok click [e5 button Save]; no visible page change` |
-| Full view for a reason (§A6) | the reason line | `ok click [e3 button Sort]; too many changes: full view` |
+| Full view for a reason (§A6) | the reason line | `ok click [e3 button Load all]; too many changes: full view` |
 | No effect line (`note`, a `wait` that met its text at once) | none | the receipt alone |
 | Error | none | the error line alone |
 
@@ -320,14 +323,19 @@ background churn line last.
 
 ## A9. Delta cap
 
-- At most **30 lines** or **2,000 characters** of delta, whichever comes first, in the order of §A8.
-- Past the cap: one summary line, then nothing more:
+- At most **12 change lines** or **800 characters** of them, whichever comes first, in the order of §A8 (the
+  action's own changes first, background churn last). Change lines are the `+`, `-` and `~` lines.
+- Outside the cap (never counted, never cut): an opened modal block printed in full (§A6) and a `closed <kind>`
+  line, the reorder line with its first 3 items, navigation and new-tab lines (Part B), `no visible page change`
+  (with its suffix), and the full view under `page changed: full view` or `first look: full view` (a view, not a
+  delta).
+- Past the cap: one summary line, fixed text with counts, then nothing more:
   `… 182 more changes (150 text, 30 added, 2 removed): {see}`
   The counts list only non-zero kinds, in this order: `text`, `added`, `removed`, `changed` (Value, States,
   Replaced, BlockMeta), `moved`. They cover every change left unprinted, including the ones a cut-off
   `… N changes in parts not shown` line would have counted; `churn` places are not changes and are not counted.
-- If the delta as rendered (before the cap) is ≥ 60% of the full view as rendered, print the full view instead,
-  with `too many changes: full view` (§A6).
+- There is no switch to a full view because a delta is long: past the cap the summary line points at `{see}`,
+  which is one command away. Only `overflow` [C§4] prints `too many changes: full view` (§A6).
 
 ## A10. Notes line
 
@@ -594,8 +602,7 @@ gone (an old ref fails `stale_ref`).
 
 Settled with deskref 2.0 (orchestrator, 2026-11-30; deskref's `spec/format-2.0.md` defers to Part A):
 `no visible page change`, `page changed: full view`, snake_case codes with tabref's names for shared rows
-(§A11), `ref_other_tab` in the core and `ref_other_app` in deskref's appendix, bracketed tokens, the 30-line /
-2,000-character cap, the 60% rule, `verified` in `--json` only, notes through `do note`, tool-neutral
+(§A11), `ref_other_tab` in the core and `ref_other_app` in deskref's appendix, bracketed tokens, the delta cap (now 12 lines / 800 characters with no 60% switch, DRAFT 21, deskref told), `verified` in `--json` only, notes through `do note`, tool-neutral
 `option_unavailable` / `option_ambiguous` / `not_editable` (§A11, §B8), the scroll marker for a block with no ref
 (§A5, §A14; tabref resolves it through contract §5 `Target::Block(label)`, merged 2026-11-30 in #145).
 
@@ -611,6 +618,6 @@ unloaded-rows marker (§A5), and `BlockKind::AlertDialog` feeds `alert "<label>"
 
 Still open:
 
-1. The 60% full-view rule and the 30-line / 2,000-character cap are first values. S3 measures them on
-   agent-data-gen's 2,843 dev rows with real deltas (asked for through the orchestrator) and may move them with
-   agent-data-gen's yes.
+1. The 12-line / 800-character delta cap (replacing 30 lines / 2,000 characters and the 60% full-view switch,
+   agreed with agent-data-gen with the §A9 conditions) is checked on agent-data-gen's dev rows before freezing;
+   it may move with agent-data-gen's yes.
