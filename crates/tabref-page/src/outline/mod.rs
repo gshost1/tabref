@@ -5,6 +5,7 @@
 //! boundaries, link addresses, select options, classes that mark repeated
 //! siblings, and which content the page hides.
 
+pub(crate) mod attribute_text;
 pub(crate) mod block;
 pub(crate) mod block_kind;
 pub(crate) mod build;

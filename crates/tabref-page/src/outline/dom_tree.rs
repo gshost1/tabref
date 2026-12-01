@@ -1,18 +1,25 @@
 use super::dom_node::DomNode;
+use crate::secret_memory::DocKey;
 
 /// One captured document: the target whose session read it, its frame,
-/// its address and base address, and its nodes with the document node at
-/// index 0.
+/// the loader of the document (empty when unknown), its address and base
+/// address, and its nodes with the document node at index 0.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DomTree {
     pub target_id: String,
     pub frame_id: String,
+    pub loader_id: String,
     pub url: String,
     pub base_url: String,
     pub nodes: Vec<DomNode>,
 }
 
 impl DomTree {
+    /// The document this tree is, for the remembered password fields.
+    pub(crate) fn doc(&self) -> DocKey<'_> {
+        DocKey::new(&self.target_id, Some(&self.loader_id))
+    }
+
     pub fn node(&self, index: usize) -> Option<&DomNode> {
         self.nodes.get(index)
     }

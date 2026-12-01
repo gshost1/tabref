@@ -106,11 +106,13 @@ fn legacy_readbacks_and_post_delivery_errors_round_trip() {
         verified: true,
         assigned: Some(assigned),
         previous: None,
+        secret: false,
     };
     let append = AppendOutcome {
         previous: "old".into(),
         observed: "old+".into(),
         verified: true,
+        secret: false,
     };
     let select = SelectOutcome {
         value: "2".into(),

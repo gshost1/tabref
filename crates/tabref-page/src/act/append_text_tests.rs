@@ -17,7 +17,7 @@ fn read_back(transport: ScriptedTransport, value: &str) -> ScriptedTransport {
     transport
         .expect(
             "Runtime.callFunctionOn",
-            json!({ "result": { "type": "string", "value": value } }),
+            json!({ "result": { "type": "object", "value": { "text": value } } }),
         )
         .expect("Runtime.releaseObject", json!({}))
 }
@@ -120,4 +120,25 @@ fn only_the_whole_typed_text_after_the_old_content_verifies() {
     assert!(appended("Once", " a\n", "Once a\n"));
     assert!(appended("Once\n", "x", "Once\nx"));
     assert!(!appended("12", "3", "312"));
+}
+
+#[test]
+fn a_secret_field_reads_back_hidden_and_still_verifies() {
+    let transport = read_back(
+        prepared(json!({
+            "editable": true,
+            "before": "hunter",
+            "caret": "set",
+            "secret": { "inputType": "text", "textSecurity": "disc" },
+        }))
+        .expect("Input.insertText", json!({})),
+        "hunter2",
+    );
+    let mut connection = CdpConnection::new(transport.boxed());
+
+    let outcome = append_text(&mut connection, &session(), &token(903), "2", deadline()).unwrap();
+
+    assert!(outcome.verified && outcome.secret);
+    assert_eq!(outcome.previous, crate::HIDDEN_VALUE);
+    assert_eq!(outcome.observed, crate::HIDDEN_VALUE);
 }

@@ -269,7 +269,7 @@ fn a_missing_or_ambiguous_target_fails_with_candidates_and_stops_the_batch() {
         stopped.stderr
     );
     assert!(
-        stopped.stderr.contains("step 2 `fill \"Pirce\" 1`"),
+        stopped.stderr.contains("step 2 `fill \"Pirce\" ••••••••`"),
         "{}",
         stopped.stderr
     );

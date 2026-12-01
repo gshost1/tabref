@@ -3,8 +3,9 @@ use tabref_core::{AppError, Deadline};
 
 use super::dom_parse::{CAPTURED_STYLES, parse_capture};
 use super::dom_tree::DomTree;
+use crate::tree::capture_loaders::tag_loaders;
 use crate::{CdpConnection, PageSession};
-use tabref_cdp::{is_protocol_error, is_target_gone};
+use tabref_cdp::{is_protocol_error, is_target_gone, list_frames};
 
 /// Captures every document the session's target renders (its main document
 /// first, then its in-process iframes) with one `DOMSnapshot.captureSnapshot`,
@@ -14,12 +15,15 @@ pub fn capture_dom(
     session: &PageSession,
     deadline: Deadline,
 ) -> Result<Vec<DomTree>, AppError> {
-    let reply = connection.call(
+    let mut reply = connection.call(
         "DOMSnapshot.captureSnapshot",
         json!({ "computedStyles": CAPTURED_STYLES }),
         Some(&session.session_id),
         deadline,
     )?;
+    if let Ok(frames) = list_frames(connection, session, deadline) {
+        tag_loaders(&mut reply, &session.target_id, &frames);
+    }
     Ok(parse_capture(&reply, &session.target_id))
 }
 

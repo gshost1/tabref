@@ -47,7 +47,7 @@ pub use model::{
     Block, Control, Frames, Item, NodeId, PageModel, RefNode, StableKey, TabId, TruncatedFrame,
     Truncation,
 };
-pub use redact::{SECRET_QUERY_KEYS, redact_url};
+pub use redact::{HIDDEN_VALUE, SECRET_QUERY_KEYS, redact_url};
 pub use scope_kind::ScopeKind;
 pub use select_option::SelectOption;
 pub use settle::{EngineConfig, Settle, SettleConfig, SettleEnd};

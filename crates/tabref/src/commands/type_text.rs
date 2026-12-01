@@ -1,6 +1,6 @@
 use serde_json::json;
 use tabref_core::{AppError, Deadline};
-use tabref_page::{ActionNeed, LocateIntent, append_text};
+use tabref_page::{ActionNeed, LocateIntent, append_text, shown_value};
 
 use super::act_target::{ActTarget, resolve_target};
 use super::acted::Acted;
@@ -44,6 +44,7 @@ pub(crate) fn act(
     let effects = session.finish_action(&watched, deadline)?;
     let previous = tail(&typed.previous);
     let observed = tail(&typed.observed);
+    let asked = shown_value(typed.secret, text);
     let mut summary = format!(
         "{} {} -> {}",
         target.label,
@@ -51,7 +52,7 @@ pub(crate) fn act(
         quote_text(&observed)
     );
     if !typed.verified {
-        summary.push_str(&format!(" (asked to add {})", quote_text(text)));
+        summary.push_str(&format!(" (asked to add {})", quote_text(&asked)));
     }
     Ok(Acted {
         verb: "type",
@@ -63,7 +64,7 @@ pub(crate) fn act(
             "observed": observed,
             "previous_chars": typed.previous.chars().count(),
             "observed_chars": typed.observed.chars().count(),
-            "typed": text,
+            "typed": asked,
             "verified": typed.verified,
         }),
         effects: Some(effects),
