@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 11 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 12 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -83,7 +83,7 @@ one `{see}` away.
 - Value: double-quoted, one line (newlines print as `⏎`), cut at 80 characters with `…`; `"` and `\` inside it
   print as `\"` and `\\`, and `[`/`]` as `\[`/`\]`. The token prints the same in a view, a delta, a receipt and
   an error. Old values (`was "…"`), delta text and `; asked "…"` follow the same value rules. Password and secure
-  fields print `"••••"` when they hold a value and `""` when empty.
+  fields print `"••••••••"` when they hold a value and `""` when empty.
 - Options: only when the engine read them; the first 20, each cut at 40 characters, then `| … N more`. A `|` inside
   an option prints as `\|`.
 - States, in this order when several apply: `focused`, `selected`, `checked`, `mixed`, `expanded`, `collapsed`,
@@ -211,7 +211,7 @@ history tools keep both as the digest (§A7.6).
 - A readback that differs from what was asked prints both: `ok fill [e3 textbox Price = "62.00"]; asked "62"`.
   `fill` compares the whole value; `type` and `append` compare only the end of the value with the typed text. No
 readback (the engine read no value) prints no `; asked`.
-  A password or secure field never prints `; asked` (its value prints `"••••"`, §A3).
+  A password or secure field never prints `; asked` (its value prints `"••••••••"`, §A3).
 - `verified` [C§5 `Delivered { verified }`] adds nothing to the text; it is in `--json`.
 
 ### A7.2 Settle line (second line, only when the wait was cut)
@@ -353,6 +353,12 @@ hint: <one suggestion>
   close, `ref_other_tab`), the reply adds the delta since this caller's cursor, or the full view under the §A6
   rules.
 - A refused command moves no cursor [C§4].
+- A `do` with several steps prints, in order, the reply of each step that ran, then the failed step's error reply,
+  then, when steps were left, one line `1 step after it did not run` / `<N> steps after it did not run`. `--json`
+  carries the same error with `"failed_step"` (1-based) and `"steps_done"` (the data of the steps that ran) in
+  `error.details`.
+- A list of matching candidates (`locate_ambiguous`) prints at most 3 tokens, then `, … <N> more`
+  (`, … 1 more`); `--json` keeps the full list.
 
 Core codes (both tools print these lines; Part B / the desktop appendix add only their own codes):
 
@@ -406,7 +412,7 @@ Top-level keys print in this order:
 `"version": "0.3"`; deskref its own. `data` holds the contract values with refs added:
 `view` (PageModel / AppModel), `outcome` (ActionOutcome), `changes`, `events`, `notes`. An action reply also
 carries `"digest"` (§A7.6) at the top level, next to `"text"`. Password and secure values are masked in `data`
-exactly as in text (`"••••"`, or `""` when empty): in the view, readbacks and `Value` records. `StableKey`, `verified`,
+exactly as in text (`"••••••••"`, or `""` when empty): in the view, readbacks and `Value` records. `StableKey`, `verified`,
 `coverage` and refusal `details` appear only here.
 
 ## A14. Targets

@@ -344,6 +344,13 @@ outside your area: ask the orchestrator; do not make it.
    never by blessing new code [G-F5].
 4. Conformance suite (offline `apply` tests on recorded streams + live tests per §2-§8) green on both
    engines; rows that don't apply to legacy assert `Gone`, not a wrong set.
+   **LegacyEngine exemptions** (it is 0.2.1's behaviour behind the trait, kept byte-identical and
+   deleted in 0.4; its rows assert 0.2's behaviour, never skip silently, and MirrorEngine is held to the
+   strict rule): version bumps on every look (§4 no-bump rule binds mirror only); a reinserted element
+   keeps its id (token hash, §2); an unresolvable id is `stale_ref` as in 0.2, never `cdp_node_gone`
+   (§5); Select fires 0.2's synthetic input/change events (§5); settle keeps 0.2.1's constants, ignores
+   `EngineConfig.settle`, and reports only what 0.2 knew (`Quiet`, or `Capped` at 0.2's cap; never
+   `Busy`) (§7); console and request events are empty (§8); no per-frame node budget (§3).
    4b. **Prototype go/no-go** (George, 2026-11-30), `bench/mirror/gonogo.py`, free, local, laptop
    [G-F13]: on 3 dev pages, (a) `see` right after a page change (legacy can't serve it from its
    capture cache): median CLI wall time ≥ 5× faster than legacy; snaps of an unchanged page are reported,
@@ -351,7 +358,11 @@ outside your area: ask the orchestrator; do not make it.
    checked by `TABREF_MIRROR_VERIFY=<file>`: after each settle the engine builds a fresh legacy outline
    and compares it with its model and with `apply`, appending one JSON line per step to `<file>`
    (`{tab, version, missed: [...], extra: [...], shadow_gaps: n}`); the harness sums `missed` and
-   reports `shadow_gaps` separately. `daemon status` reports the running engine. A miss goes to George;
+   reports `shadow_gaps` separately. `missed` lists every difference between the mirror model and the
+   fresh legacy outline in either direction (structure, text, states, href; a stale leftover is a
+   missed removal); `extra` is only the stale-leftover part of `missed`, never added to it. A line is
+   written after every settle that ends a `look`, `act` or `wait` on a mirror tab, and flushed before
+   the call returns. `daemon status` reports the running engine. A miss goes to George;
    we don't switch to engine-internal timings.
 5. MirrorEngine becomes default when, in order [G-F12]: (a) gate 4 green on both engines;
    (b) 0.2.1 goldens through MirrorEngine identical after ref renaming (§2); (c) free gates:
