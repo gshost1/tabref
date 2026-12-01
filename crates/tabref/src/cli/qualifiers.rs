@@ -1,4 +1,4 @@
-use clap::{ArgAction, ArgMatches, Command as ClapCommand, Error, error::ErrorKind};
+use clap::{Arg, ArgAction, ArgMatches, Command as ClapCommand, Error, error::ErrorKind};
 use tabref_page::{Locator, Word};
 
 use super::command::Command;
@@ -27,12 +27,7 @@ pub(super) fn command(mut command: ClapCommand) -> ClapCommand {
             } else {
                 1
             };
-            let sub = sub.mut_arg("target", |arg| {
-                arg.index(index)
-                    .num_args(1..)
-                    .action(ArgAction::Append)
-                    .allow_negative_numbers(true)
-            });
+            let sub = sub.mut_arg("target", |arg| target_arg(arg).index(index));
             match *name {
                 "fill" | "type" => sub.mut_arg("text", |arg| arg.index(2)),
                 "select" => sub.mut_arg("option", |arg| arg.index(2)),
@@ -45,6 +40,12 @@ pub(super) fn command(mut command: ClapCommand) -> ClapCommand {
     command
 }
 
+pub(super) fn target_arg(arg: Arg) -> Arg {
+    arg.num_args(1..)
+        .action(ArgAction::Append)
+        .allow_negative_numbers(true)
+}
+
 pub(super) fn target(matches: &ArgMatches) -> Result<Option<String>, Error> {
     let Some((name, args)) = matches.subcommand() else {
         return Ok(None);
@@ -52,6 +53,10 @@ pub(super) fn target(matches: &ArgMatches) -> Result<Option<String>, Error> {
     if !ACTIONS.contains(&name) {
         return Ok(None);
     }
+    target_for(name, args)
+}
+
+pub(super) fn target_for(name: &str, args: &ArgMatches) -> Result<Option<String>, Error> {
     let mut words: Vec<&str> = args
         .get_many::<String>("target")
         .into_iter()

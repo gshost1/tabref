@@ -50,7 +50,7 @@ pub fn check_order(from: &PageModel, to: &PageModel, set: &ChangeSet) -> Result<
     let mut pending = vec![0; records.len()];
     for (a, first) in records.iter().enumerate() {
         for (b, second) in records.iter().enumerate() {
-            if a != b && precedes(first, second, &from, &added_by) {
+            if a != b && precedes(first, second, &from, &to, &added_by) {
                 successors[a].push(b);
                 pending[b] += 1;
             }
@@ -100,8 +100,11 @@ fn precedes(
     first: &Record<'_>,
     second: &Record<'_>,
     from: &DocumentOrder,
+    to: &DocumentOrder,
     added_by: &HashMap<NodeId, NodeId>,
 ) -> bool {
+    let removed_anchor =
+        |anchor: &NodeId| !to.nodes.contains_key(anchor) && from.contains(second.id, *anchor);
     match (first.change, second.change) {
         (
             Change::Added { .. },
@@ -111,8 +114,7 @@ fn precedes(
                 || after.is_some_and(|anchor| added_by.get(&anchor) == Some(&first.id))
         }
         (Change::Moved { after, .. }, Change::Removed { .. }) => {
-            from.contains(second.id, first.id)
-                || after.is_some_and(|anchor| from.contains(second.id, anchor))
+            from.contains(second.id, first.id) || after.as_ref().is_some_and(removed_anchor)
         }
         (
             Change::Moved { parent, .. },
@@ -136,7 +138,7 @@ fn precedes(
                     && !from.contains(second.id, *parent)
         }
         (Change::Added { after, .. }, Change::Removed { .. }) => {
-            after.is_some_and(|anchor| from.contains(second.id, anchor))
+            after.as_ref().is_some_and(removed_anchor)
         }
         (Change::Removed { .. }, Change::Removed { .. }) => from.contains(second.id, first.id),
         _ => false,
