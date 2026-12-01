@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 22 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 23 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -326,9 +326,12 @@ background churn line last.
 ## A9. Delta cap
 
 - At most **12 change lines** or **800 characters** of them, whichever comes first, in the order of §A8 (the
-  action's own changes first, background churn last). Change lines are the `+`, `-` and `~` lines.
+  action's own changes first, background churn last). Every printed row of a change counts: a `+`, `-` or `~`
+  line, and each indented item row under an added block (`+ <kind> "<label>":`). The 800 characters count each
+  row plus its newline.
 - Outside the cap (never counted, never cut): an opened modal block printed in full (§A6) and a `closed <kind>`
-  line, the reorder line with its first 3 items, navigation and new-tab lines (Part B), `no visible page change`
+  line, the reorder line with its first 3 items, navigation, URL (`~ -> /path`) and new-tab lines (Part B), the
+  churn line (`~ also changing on its own: …`, always printed, last), `no visible page change`
   (with its suffix), and the full view under `page changed: full view` or `first look: full view` (a view, not a
   delta).
 - Past the cap: one summary line, fixed text with counts, then nothing more:
