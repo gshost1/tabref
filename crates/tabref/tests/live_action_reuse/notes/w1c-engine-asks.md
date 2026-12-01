@@ -547,7 +547,7 @@ a popup, the capturing handler removes itself and calls
 click/button, dblclick/button, mousemove/button, keydown/input, input/input
 (type and fill), change/select, change/input[type=checkbox], and focus/input.
 Use `--cdp "$WS" --timeout 5000`, a fresh no-daemon connection, and the same
-snapshot for both commands. Left: direct 0.2 build from `6bf7027`. Right:
+snapshot for both commands. Left: direct 0.2 build from `25a02fb4`. Right:
 `a3f2be6` CLI with the W1d adapter and the untouched base engine. Run
 `click e6`, `double-click e6`, `hover e6`, `press Enter e1`,
 `type e1 new`, `fill e1 new`, `select e2 Second`, `check e5`,
