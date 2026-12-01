@@ -104,7 +104,9 @@ impl Engine for MirrorEngine {
             return Err(deadline.timeout_error());
         }
         let before = self.before_verify(tab);
-        self.sync_and_verify(tab, before.as_ref(), deadline)?;
+        let synced = self.sync_look(tab, deadline);
+        let verified = self.verify_settle(tab, before.as_ref(), deadline);
+        synced.and(verified)?;
         self.model_look(tab, root, since)
     }
 

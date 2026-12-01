@@ -117,6 +117,19 @@ impl MirrorEngine {
     }
 
     pub(super) fn sync(&mut self, tab: &TabId, deadline: Deadline) -> Result<(), AppError> {
+        self.sync_coverage(tab, deadline, false)
+    }
+
+    pub(super) fn sync_look(&mut self, tab: &TabId, deadline: Deadline) -> Result<(), AppError> {
+        self.sync_coverage(tab, deadline, true)
+    }
+
+    fn sync_coverage(
+        &mut self,
+        tab: &TabId,
+        deadline: Deadline,
+        look: bool,
+    ) -> Result<(), AppError> {
         self.hold(tab, deadline)?;
         self.collect_observations(tab);
         if self.connection.with_tab(tab, |conn, page, _, _| {
@@ -133,7 +146,7 @@ impl MirrorEngine {
             .tabs
             .get_mut(tab)
             .ok_or_else(|| AppError::stale_ref(tab))?;
-        let events = self
+        let (events, refresh) = self
             .connection
             .with_tab(tab, |conn, _, mirror, pending| {
                 let frames: Vec<_> = mirror
@@ -141,24 +154,44 @@ impl MirrorEngine {
                     .map(|world| world.frame_id.clone())
                     .collect();
                 state.visibility_unchecked = 0;
+                let mut refresh = !look || state.frames.len() != frames.len();
                 for frame in frames {
-                    match mirror.flush_coverage(conn, &frame, deadline) {
-                        Ok((_, skipped)) => {
+                    refresh |= !state.frames.contains_key(&frame);
+                    let coverage = if look {
+                        mirror.look_coverage(conn, &frame, deadline)
+                    } else {
+                        mirror
+                            .flush_coverage(conn, &frame, deadline)
+                            .map(|(seq, skipped)| (seq, skipped, true))
+                    };
+                    match coverage {
+                        Ok((_, skipped, flushed)) => {
+                            refresh |= flushed;
                             state.visibility_unchecked =
                                 state.visibility_unchecked.saturating_add(skipped);
                         }
-                        Err(error) if missing_context(&error) => {}
+                        Err(error) if missing_context(&error) => refresh = true,
                         Err(error) => return Err(error),
                     }
                 }
                 pending.extend(mirror.pump(conn, deadline)?);
-                Ok::<_, AppError>(pending.drain(..).collect::<Vec<_>>())
+                Ok::<_, AppError>((pending.drain(..).collect::<Vec<_>>(), refresh))
             })
             .ok_or_else(|| AppError::stale_ref(tab))??;
         state
             .history
             .set_unchecked_visibility(state.visibility_unchecked);
-        let result = self.process(tab, events, deadline);
+        let result = if refresh
+            || !events.is_empty()
+            || !state.events.is_empty()
+            || state.refresh.is_some()
+            || state.publish_pending.is_some()
+            || state.history.current().is_none()
+        {
+            self.process(tab, events, deadline)
+        } else {
+            Ok(())
+        };
         self.collect_observations(tab);
         result
     }

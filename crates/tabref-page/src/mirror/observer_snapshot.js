@@ -88,8 +88,13 @@
   let uncheckedVisibility = 0;
   let visibilityRemaining = null;
   let visibilityStyle = '';
+  let checkedEnvironment;
+  let checkedSeq;
+  const visibilityEvents = ['scroll', 'pointerover', 'pointerout', 'pointerdown', 'pointerup',
+    'focusin', 'focusout', 'animationstart', 'animationend', 'animationcancel',
+    'transitionrun', 'transitionend', 'transitioncancel', 'fullscreenchange', 'toggle'];
 
-  function visibilityStyleState() {
+  function visibilityStyleState(layout) {
     const sheets = [];
     for (const id of roots) {
       const root = node(id);
@@ -101,7 +106,21 @@
         sheets.push([sheet.disabled, sheet.media.mediaText, rules]);
       }
     }
-    return JSON.stringify([environment().layout, location.href, sheets]);
+    return JSON.stringify([layout, location.href, sheets]);
+  }
+
+  function lookCoverage() {
+    collect(observer.takeRecords());
+    checkLate();
+    checkControls();
+    const current = environment();
+    if (queue.length || overflow || fresh.size || checkedSeq !== seq ||
+        uncheckedVisibility || JSON.stringify(current) !== checkedEnvironment ||
+        visibilityStyleState(current.layout) !== visibilityStyle) {
+      const [nextSeq, skipped] = flushCoverage();
+      return [nextSeq, skipped, true];
+    }
+    return [seq, 0, false];
   }
 
   function visibilityFacts(element) {
@@ -113,7 +132,7 @@
     const changed = [];
     uncheckedVisibility = 0;
     if (!trackFacts) return changed;
-    const style = visibilityStyleState();
+    const style = visibilityStyleState(environment().layout);
     if (style !== visibilityStyle) {
       visibilityRemaining = null;
       visibilityStyle = style;

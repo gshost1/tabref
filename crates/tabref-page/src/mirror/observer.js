@@ -344,6 +344,8 @@
 
   function flushCoverage() {
     const seq = flush();
+    checkedEnvironment = JSON.stringify(environment());
+    checkedSeq = seq;
     return [seq, uncheckedVisibility];
   }
 
@@ -367,6 +369,7 @@
     clearTimeout(timer);
     observer.disconnect();
     removeEventListener('resize', layoutChanged);
+    for (const type of visibilityEvents) removeEventListener(type, layoutChanged, true);
     document.removeEventListener('load', sheetLoaded, true);
     for (const id of roots) {
       const root = node(id);
@@ -375,8 +378,9 @@
     delete globalThis[key];
   }
 
-  globalThis[key] = {dump, facts, flush, flushCoverage, node, idOf, doc, stop, environment};
+  globalThis[key] = {dump, facts, flush, flushCoverage, lookCoverage, node, idOf, doc, stop, environment};
   addEventListener('resize', layoutChanged);
+  for (const type of visibilityEvents) addEventListener(type, layoutChanged, true);
   document.addEventListener('load', sheetLoaded, true);
   observe(document);
   sweepShadows(document);
