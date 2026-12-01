@@ -11,7 +11,7 @@ use crate::act::act_fixture::{deadline, proven, resolved, session, token};
 use crate::engine::control_id;
 use crate::tree::snapshot_fixture::main_frame_only;
 
-fn capture() -> ScriptedTransport {
+pub(super) fn capture() -> ScriptedTransport {
     let dom = json!({
         "strings": ["#document", "BUTTON", "#text", "Go", "MAIN", "block", "visible", "static"],
         "documents": [{
@@ -41,7 +41,7 @@ fn capture() -> ScriptedTransport {
         .expect("Target.setAutoAttach", json!({}))
 }
 
-fn look_capture() -> ScriptedTransport {
+pub(super) fn look_capture() -> ScriptedTransport {
     capture()
         .expect(
             "Page.getLayoutMetrics",
@@ -53,7 +53,7 @@ fn look_capture() -> ScriptedTransport {
         )
 }
 
-fn identity(name: &str, ignored: bool) -> Value {
+pub(super) fn identity(name: &str, ignored: bool) -> Value {
     json!({"nodes":[{
         "nodeId":"1", "backendDOMNodeId":9, "ignored":ignored,
         "role":{"type":"role","value":"button"},

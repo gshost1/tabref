@@ -59,7 +59,7 @@ impl LegacyEngine<'_> {
                             Ok((page, token))
                         }),
                     Target::Locate(_) => self
-                        .resolve(tab, target, LocateIntent::Read, deadline, None)
+                        .resolve_control(tab, &target, (LocateIntent::Read, false), deadline, None)
                         .map(|target| (target.page, target.token)),
                     _ => return Err(super::refusals::target_kind()),
                 };
