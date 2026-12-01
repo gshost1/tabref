@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 16 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 17 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -474,7 +474,8 @@ Commands named in printed lines use these forms only (never `snap`, `find`, `rea
 of the page, tried in this order: the block whose label is exactly the name (several fail `locate_ambiguous` with
 block tokens); else the section under the heading with that text; else the control, as in §A14. So
 `tabref see "Billing"` shows the Billing region even when a button is also named Billing. (Web only: deskref's
-`snap` takes no positional label.)
+`snap` takes no positional label.) `tabref do scroll down "Rows"` (also with `--until`) uses the same order for a plain name:
+the scrollable block labelled exactly `Rows` first, else the control.
 
 ## B2. Page header
 
@@ -557,7 +558,7 @@ beyond command names. In the 0.3 format three engine codes print as the core's t
 | Code | Line |
 |---|---|
 | `cdp_click_intercepted` | `error cdp_click_intercepted: another element covers [e5 button Save]: [e88 button Accept all]` + `hint: close it first: tabref do click e88` |
-| `cdp_node_gone` | `error cdp_node_gone: [e5 button Save] left the page before input was sent` + the delta |
+| `cdp_node_gone` | an element that left the page between resolve and input: `error cdp_node_gone: [e5 button Save] left the page before input was sent` + the delta / a ref whose element the engine already saw removed (MirrorEngine; LegacyEngine says `stale_ref` here): the §A11 `stale_ref` line and rules with this code, `error cdp_node_gone: e12 is gone (was [e12 button Save])` |
 | `tab_busy` | `error tab_busy: another command is acting in this tab` + `hint: retry after it ends` |
 
 ## B9. Root views
