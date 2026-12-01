@@ -1,10 +1,14 @@
 use std::path::PathBuf;
 
 use serde_json::json;
+use tabref_core::contract::legacy::LegacyReadback;
+use tabref_core::contract::{ActOptions, Action, Engine, Target};
 use tabref_core::{AppError, ErrorCode};
 use tabref_page::{FileInputVia, LocateIntent, UploadOutcome, upload_files, upload_input_files};
 
 use super::act_target::resolve_target;
+use super::action_report::styled;
+use super::legacy_engine_call::BoundRef;
 use super::target_spec::{TargetSpec, looks_like_css};
 #[path = "upload_css.rs"]
 mod css;
@@ -27,16 +31,49 @@ pub(crate) fn run(
     } else {
         let explain = |error: AppError| css_explained(error, target);
         let spec = TargetSpec::from_arg(target).map_err(explain)?;
-        let target =
-            resolve_target(session, &spec, LocateIntent::Click, deadline).map_err(explain)?;
-        let uploaded = upload_files(
-            session.connection(),
-            &target.session,
-            &target.token,
-            files,
-            deadline,
-        )?;
-        (uploaded, target.label)
+        if let Some(bound) = BoundRef::lookup(session, &spec, |_| true).map_err(explain)? {
+            let label = styled(&bound.target().label());
+            let uploaded = bound.call(session, |engine, tab, id| {
+                let report = engine
+                    .act(
+                        tab,
+                        Target::Id(id),
+                        Action::Upload {
+                            files: files.to_vec(),
+                        },
+                        ActOptions {
+                            follow_late_navigation: false,
+                        },
+                        deadline,
+                    )
+                    .map_err(|refusal| {
+                        refusal.legacy.unwrap_or_else(|| {
+                            AppError::internal("Legacy upload refused without an error")
+                        })
+                    })?
+                    .legacy
+                    .ok_or_else(|| AppError::internal("Legacy upload returned no receipt"))?;
+                if let Some(error) = report.error {
+                    return Err(error);
+                }
+                match report.readback {
+                    Some(LegacyReadback::Upload(uploaded)) => Ok(uploaded),
+                    _ => Err(AppError::internal("Legacy upload returned no files")),
+                }
+            })?;
+            (uploaded, label)
+        } else {
+            let target =
+                resolve_target(session, &spec, LocateIntent::Click, deadline).map_err(explain)?;
+            let uploaded = upload_files(
+                session.connection(),
+                &target.session,
+                &target.token,
+                files,
+                deadline,
+            )?;
+            (uploaded, target.label)
+        }
     };
     let text = summary(&uploaded, &label);
     Ok(Outcome::new(

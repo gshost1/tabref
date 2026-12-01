@@ -1,11 +1,13 @@
+use std::collections::HashSet;
 use std::io::{Read, Write};
+use std::net::Shutdown;
 use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 pub struct Proxy {
     pub endpoint: String,
-    captures: Arc<AtomicUsize>,
+    methods: Arc<Mutex<Vec<String>>>,
+    sessions: Arc<Mutex<HashSet<String>>>,
 }
 
 impl Proxy {
@@ -19,8 +21,10 @@ impl Proxy {
             .websocket_url
             .as_url()
             .replace(&format!(":{upstream}/"), &format!(":{port}/"));
-        let captures = Arc::new(AtomicUsize::new(0));
-        let counter = Arc::clone(&captures);
+        let methods = Arc::new(Mutex::new(Vec::new()));
+        let sessions = Arc::new(Mutex::new(HashSet::new()));
+        let observed_methods = Arc::clone(&methods);
+        let observed_sessions = Arc::clone(&sessions);
         std::thread::spawn(move || {
             for client in listener.incoming() {
                 let client = client.unwrap();
@@ -29,7 +33,8 @@ impl Proxy {
                 let _ = server.set_nodelay(true);
                 let mut incoming = client.try_clone().unwrap();
                 let mut outgoing = server.try_clone().unwrap();
-                let captures = Arc::clone(&counter);
+                let methods = Arc::clone(&observed_methods);
+                let sessions = Arc::clone(&observed_sessions);
                 std::thread::spawn(move || {
                     let mut parser = Requests::default();
                     let mut bytes = [0; 65536];
@@ -37,22 +42,78 @@ impl Proxy {
                         if n == 0 {
                             break;
                         }
-                        parser.feed(&bytes[..n], &captures);
+                        parser.feed(&bytes[..n], |value| {
+                            if let Some(method) = value["method"].as_str() {
+                                methods.lock().unwrap().push(method.to_owned());
+                            }
+                        });
                         if outgoing.write_all(&bytes[..n]).is_err() {
                             break;
                         }
                     }
+                    let _ = outgoing.shutdown(Shutdown::Both);
                 });
                 std::thread::spawn(move || {
-                    let _ = std::io::copy(&mut &server, &mut &client);
+                    let mut parser = Requests::default();
+                    let mut bytes = [0; 65536];
+                    let mut attached = HashSet::new();
+                    while let Ok(n) = (&server).read(&mut bytes) {
+                        if n == 0 {
+                            break;
+                        }
+                        parser.feed(&bytes[..n], |value| {
+                            let Some(id) = value["params"]["sessionId"].as_str() else {
+                                return;
+                            };
+                            match value["method"].as_str() {
+                                Some("Target.attachedToTarget")
+                                    if value["params"]["targetInfo"]["type"] == "page" =>
+                                {
+                                    attached.insert(id.to_owned());
+                                    sessions.lock().unwrap().insert(id.to_owned());
+                                }
+                                Some("Target.detachedFromTarget") => {
+                                    attached.remove(id);
+                                    sessions.lock().unwrap().remove(id);
+                                }
+                                _ => {}
+                            }
+                        });
+                        if (&client).write_all(&bytes[..n]).is_err() {
+                            break;
+                        }
+                    }
+                    sessions.lock().unwrap().retain(|id| !attached.contains(id));
+                    let _ = client.shutdown(Shutdown::Both);
                 });
             }
         });
-        Self { endpoint, captures }
+        Self {
+            endpoint,
+            methods,
+            sessions,
+        }
     }
 
     pub fn captures(&self) -> usize {
-        self.captures.load(Ordering::SeqCst)
+        self.methods
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|method| *method == "Accessibility.getFullAXTree")
+            .count()
+    }
+
+    pub fn mark(&self) -> usize {
+        self.methods.lock().unwrap().len()
+    }
+
+    pub fn since(&self, mark: usize) -> Vec<String> {
+        self.methods.lock().unwrap()[mark..].to_vec()
+    }
+
+    pub fn attached(&self) -> usize {
+        self.sessions.lock().unwrap().len()
     }
 }
 
@@ -64,7 +125,7 @@ struct Requests {
 }
 
 impl Requests {
-    fn feed(&mut self, bytes: &[u8], captures: &AtomicUsize) {
+    fn feed(&mut self, bytes: &[u8], mut observe: impl FnMut(serde_json::Value)) {
         self.bytes.extend_from_slice(bytes);
         if !self.upgraded {
             let Some(end) = self.bytes.windows(4).position(|p| p == b"\r\n\r\n") else {
@@ -107,9 +168,8 @@ impl Requests {
                     self.message.push(self.bytes[offset + i] ^ mask);
                 }
                 if self.bytes[0] & 128 != 0 {
-                    let value: serde_json::Value = serde_json::from_slice(&self.message).unwrap();
-                    if value["method"] == "Accessibility.getFullAXTree" {
-                        captures.fetch_add(1, Ordering::SeqCst);
+                    if let Ok(value) = serde_json::from_slice(&self.message) {
+                        observe(value);
                     }
                     self.message.clear();
                 }
