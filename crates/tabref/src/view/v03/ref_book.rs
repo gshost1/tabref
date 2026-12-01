@@ -1,11 +1,13 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::fs::File;
 
 use tabref_core::contract::{Block, Control, Item, NodeId, PageModel};
 use tabref_core::{AppError, RefStore};
 
-use super::counter::{lock_numbering, next_number, write_next_number};
+use super::counter::book::{Entry, RefIndex, TabRefs, parse_number, tab_key};
+use super::counter::{lock_numbering, lock_state, next_number, write_next_number};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RefError {
@@ -24,46 +26,116 @@ impl fmt::Display for RefError {
     }
 }
 
+struct Storage {
+    store: RefStore,
+    tabs: RefCell<HashMap<String, TabRefs>>,
+    index: RefCell<Option<RefIndex>>,
+    active: RefCell<Option<(String, File)>>,
+    error: RefCell<Option<AppError>>,
+}
+
+impl Storage {
+    /// Hold the tab lock across numbering and printing. The session lock
+    /// is nested inside it only when accessing the shared counter or index.
+    fn begin(&self, tab: &str, numbering: bool) -> Result<(Option<File>, u32), AppError> {
+        if self
+            .active
+            .borrow()
+            .as_ref()
+            .is_some_and(|(active, _)| active != tab)
+        {
+            self.flush();
+        }
+        let new_tab = if self.active.borrow().is_none() {
+            let key = tab_key(tab);
+            let lock = lock_state(&self.store, &format!("{key}.lock"))?;
+            Some((key, lock))
+        } else {
+            None
+        };
+        let session = if numbering {
+            lock_numbering(&self.store).ok()
+        } else {
+            None
+        };
+        let next = next_number(&self.store);
+        if let Some((key, lock)) = new_tab {
+            let refs = TabRefs::load(&self.store, &key, next);
+            self.tabs.borrow_mut().insert(tab.to_owned(), refs);
+            self.active.replace(Some((tab.to_owned(), lock)));
+        }
+        Ok((session, next))
+    }
+
+    fn flush(&self) {
+        if let Some((tab, _lock)) = self.active.take()
+            && let Some(refs) = self.tabs.borrow_mut().get_mut(&tab)
+        {
+            let changed_membership = refs.added;
+            if let Err(error) = refs.save(&self.store, &tab) {
+                self.error.replace(Some(error));
+            }
+            if changed_membership {
+                self.index.take();
+            }
+        }
+    }
+
+    fn tab<T>(&self, tab: &str, read: impl FnOnce(&TabRefs) -> T) -> T {
+        let mut tabs = self.tabs.borrow_mut();
+        if let Some(refs) = tabs.get(tab) {
+            return read(refs);
+        }
+        let refs = TabRefs::load(&self.store, &tab_key(tab), next_number(&self.store));
+        let result = read(&refs);
+        tabs.insert(tab.to_owned(), refs);
+        result
+    }
+
+    fn owner_tab(&self, number: u32) -> Option<String> {
+        self.index
+            .borrow_mut()
+            .get_or_insert_with(|| RefIndex::load(&self.store).0)
+            .owner(number)
+    }
+}
+
 pub(crate) struct RefBook {
-    store: Option<RefStore>,
+    storage: Option<Storage>,
     tab: String,
     next: u32,
-    by_tab: HashMap<String, HashMap<NodeId, u32>>,
-    owners: HashMap<u32, (String, NodeId)>,
-    error: Option<AppError>,
+    memory: HashMap<String, HashMap<NodeId, u32>>,
 }
 
 impl RefBook {
     pub(crate) fn open(store: RefStore, tab: &str) -> Self {
         let mut book = Self::memory(tab, 1, HashMap::new());
-        book.store = Some(store);
+        book.storage = Some(Storage {
+            store,
+            tabs: RefCell::default(),
+            index: RefCell::default(),
+            active: RefCell::default(),
+            error: RefCell::default(),
+        });
         book
     }
 
     pub(crate) fn memory(
         tab: &str,
         next: u32,
-        by_tab: HashMap<String, HashMap<NodeId, u32>>,
+        memory: HashMap<String, HashMap<NodeId, u32>>,
     ) -> Self {
-        let owners = by_tab
-            .iter()
-            .flat_map(|(tab, refs)| {
-                refs.iter()
-                    .map(|(&id, &number)| (number, (tab.clone(), id)))
-            })
-            .collect();
         Self {
-            store: None,
+            storage: None,
             tab: tab.to_owned(),
             next,
-            by_tab,
-            owners,
-            error: None,
+            memory,
         }
     }
 
     pub(crate) fn select_tab(&mut self, tab: &str) {
         if self.tab != tab {
+            self.flush();
             tab.clone_into(&mut self.tab);
         }
     }
@@ -79,70 +151,98 @@ impl RefBook {
 
     pub(crate) fn owner(&self, reference: &str) -> Result<(String, NodeId), RefError> {
         let number = parse_number(reference).ok_or(RefError::Malformed)?;
-        let stored;
-        let (owner, id) = if let Some((owner, id)) = self.owners.get(&number) {
-            (owner.as_str(), *id)
+        if let Some(storage) = &self.storage {
+            let (tab, entry) = self.entry(storage, number).ok_or(RefError::StaleRef)?;
+            Ok((tab, entry.0))
         } else {
-            stored = self
-                .store
-                .as_ref()
-                .and_then(|store| store.read_state(&owner_key(number)))
-                .ok_or(RefError::StaleRef)?;
-            let (id, owner) = stored.split_once('\n').ok_or(RefError::StaleRef)?;
-            (owner, NodeId(id.parse().map_err(|_| RefError::StaleRef)?))
-        };
-        Ok((owner.to_owned(), id))
+            self.memory
+                .iter()
+                .find_map(|(tab, refs)| {
+                    refs.iter()
+                        .find(|(_, n)| **n == number)
+                        .map(|(&id, _)| (tab.clone(), id))
+                })
+                .ok_or(RefError::StaleRef)
+        }
+    }
+
+    fn entry(&self, storage: &Storage, number: u32) -> Option<(String, Entry)> {
+        if let Some(entry) = storage.tab(&self.tab, |refs| refs.entries.get(&number).cloned()) {
+            return Some((self.tab.clone(), entry));
+        }
+        let tab = storage.owner_tab(number)?;
+        storage
+            .tab(&tab, |refs| refs.entries.get(&number).cloned())
+            .map(|entry| (tab, entry))
     }
 
     pub(crate) fn retired_token(&self, reference: &str) -> Option<String> {
-        self.store
-            .as_ref()?
-            .read_state(&identity_key(parse_number(reference)?))
+        let (_, (_, token)) = self.entry(self.storage.as_ref()?, parse_number(reference)?)?;
+        token
     }
 
     pub(crate) fn remember_printed(&self, model: &PageModel, ids: &[NodeId]) {
-        fn visit(book: &RefBook, model: &PageModel, block: &Block, ids: &HashSet<NodeId>) {
+        fn visit<'a>(
+            block: &'a Block,
+            ids: &HashSet<NodeId>,
+            found: &mut HashMap<NodeId, &'a Control>,
+        ) {
             for item in &block.items {
                 match item {
-                    Item::Block(child) => visit(book, model, child, ids),
+                    Item::Block(child) => visit(child, ids, found),
                     Item::Control(control) if ids.contains(&control.id) => {
-                        book.remember_control(control, &model.tab);
+                        found.insert(control.id, control);
                     }
                     _ => {}
                 }
             }
         }
-        if self.store.is_some() {
-            let ids = ids.iter().copied().collect();
+        if self.storage.is_some() && !ids.is_empty() {
+            let wanted = ids.iter().copied().collect();
+            let mut found = HashMap::new();
             for block in [&model.dialogs, &model.body] {
-                visit(self, model, block, &ids);
+                visit(block, &wanted, &mut found);
+            }
+            for id in ids {
+                if let Some(control) = found.get(id) {
+                    self.remember_control(control, &model.tab);
+                }
             }
         }
+        self.flush();
     }
 
     pub(crate) fn remember_control(&self, control: &Control, tab: &str) {
-        if let Some(store) = &self.store
-            && let Some(number) = self.number(tab, control.id)
+        let Some(storage) = &self.storage else {
+            return;
+        };
+        if storage.error.borrow().is_some() {
+            return;
+        }
+        if storage
+            .active
+            .borrow()
+            .as_ref()
+            .is_none_or(|(active, _)| active != tab)
         {
-            let key = identity_key(number);
-            let token = super::tokens::retired_token(control, Some(number));
-            if store.read_state(&key).as_deref() != Some(token.as_str()) {
-                let _ = store.write_state(&key, &token);
+            if let Err(error) = storage.begin(tab, false) {
+                storage.error.replace(Some(error));
+                return;
             }
+        }
+        if let Some(refs) = storage.tabs.borrow_mut().get_mut(tab) {
+            refs.remember(control.id, |number| {
+                super::tokens::retired_token(control, Some(number))
+            });
         }
     }
 
     pub(crate) fn number(&self, tab: &str, id: NodeId) -> Option<u32> {
-        self.by_tab
-            .get(tab)
-            .and_then(|refs| refs.get(&id).copied())
-            .or_else(|| {
-                self.store
-                    .as_ref()?
-                    .read_state(&node_key(tab, id))?
-                    .parse()
-                    .ok()
-            })
+        if let Some(storage) = &self.storage {
+            storage.tab(tab, |refs| refs.by_node.get(&id).copied())
+        } else {
+            self.memory.get(tab)?.get(&id).copied()
+        }
     }
 
     pub(crate) fn tab(&self) -> &str {
@@ -150,31 +250,50 @@ impl RefBook {
     }
 
     pub(super) fn numbering(&mut self) -> Numbering<'_> {
-        let lock = self.store.as_ref().and_then(|store| {
-            let lock = lock_numbering(store).ok();
-            self.next = self.next.max(next_number(store));
-            lock
-        });
+        let lock = self
+            .storage
+            .as_ref()
+            .and_then(|storage| match storage.begin(&self.tab, true) {
+                Ok((lock, next)) => {
+                    self.next = self.next.max(next);
+                    lock
+                }
+                Err(error) => {
+                    storage.error.replace(Some(error));
+                    None
+                }
+            });
         let next = self.next;
         Numbering {
             book: self,
             _lock: lock,
-            start: next,
             next,
             pending: HashMap::new(),
             ordered: Vec::new(),
         }
     }
 
+    fn flush(&self) {
+        if let Some(storage) = &self.storage {
+            storage.flush();
+        }
+    }
+
     pub(crate) fn take_error(&mut self) -> Option<AppError> {
-        self.error.take()
+        self.flush();
+        self.storage.as_ref()?.error.take()
+    }
+}
+
+impl Drop for RefBook {
+    fn drop(&mut self) {
+        self.flush();
     }
 }
 
 pub(super) struct Numbering<'a> {
     book: &'a mut RefBook,
     _lock: Option<File>,
-    start: u32,
     next: u32,
     pending: HashMap<NodeId, u32>,
     ordered: Vec<NodeId>,
@@ -213,57 +332,23 @@ impl Numbering<'_> {
             return;
         }
         self.book.next = self.next;
-        if let Err(error) = self.save() {
-            self.book.error = Some(error);
-            return;
-        }
-        for id in self.ordered {
-            let number = self.pending[&id];
-            self.book
-                .by_tab
-                .entry(self.book.tab.clone())
-                .or_default()
-                .insert(id, number);
-            self.book.owners.insert(number, (self.book.tab.clone(), id));
+        let tab = &self.book.tab;
+        if let Some(storage) = &self.book.storage {
+            if storage.active.borrow().is_none() {
+                return;
+            }
+            if let Err(error) = write_next_number(&storage.store, self.next) {
+                storage.error.replace(Some(error));
+                return;
+            }
+            if let Some(refs) = storage.tabs.borrow_mut().get_mut(tab) {
+                for id in self.ordered {
+                    refs.insert(id, self.pending[&id]);
+                }
+            }
+        } else {
+            let refs = self.book.memory.entry(tab.clone()).or_default();
+            refs.extend(self.pending);
         }
     }
-
-    fn save(&self) -> Result<(), AppError> {
-        let Some(store) = &self.book.store else {
-            return Ok(());
-        };
-        write_next_number(store, self.next)?;
-        for (id, number) in self.ordered.iter().zip(self.start..) {
-            store.write_state(&owner_key(number), &format!("{}\n{}", id.0, self.book.tab))?;
-            store.write_state(&node_key(&self.book.tab, *id), &number.to_string())?;
-        }
-        Ok(())
-    }
-}
-
-fn owner_key(number: u32) -> String {
-    format!("refs-v03-owner-{number}")
-}
-
-fn parse_number(reference: &str) -> Option<u32> {
-    reference
-        .strip_prefix('e')
-        .filter(|digits| {
-            !digits.starts_with('0') && digits.bytes().all(|byte| byte.is_ascii_digit())
-        })?
-        .parse()
-        .ok()
-}
-
-fn identity_key(number: u32) -> String {
-    format!("refs-v03-identity-{number}")
-}
-
-fn node_key(tab: &str, id: NodeId) -> String {
-    let mut key = String::from("refs-v03-tab-");
-    for byte in tab.bytes() {
-        let _ = write!(key, "{byte:02x}");
-    }
-    let _ = write!(key, "-{}", id.0);
-    key
 }
