@@ -291,6 +291,19 @@ fn adopted_field_read_and_upload_keep_the_direct_trace() {
                 &["js"],
             );
         };
+        js("document.querySelector('input').checkVisibility = () => false; true");
+        let shot_args = workloads[4].0;
+        let hidden = call(binary, store.base_dir(), &proxy, shot_args, "");
+        assert_eq!(hidden.status.code(), Some(1));
+        assert!(hidden.stdout.is_empty());
+        let short = field.rsplit_once(':').unwrap().1;
+        assert_eq!(
+            String::from_utf8(hidden.stderr).unwrap(),
+            format!(
+                "error ACTION_FAILED (element_hidden): {short} textfield \"Field\" is hidden (not rendered); open the section, tab or menu that holds it first\n"
+            )
+        );
+        js("delete document.querySelector('input').checkVisibility; true");
         js(HIDE_THEN_REMOVE);
         let (gone, trace) = measure(binary, store.base_dir(), &proxy, (workloads[3].0, ""), warm);
         assert!(!gone.status.success());

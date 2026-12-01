@@ -34,7 +34,7 @@ pub(crate) fn run(
             if let Some(bound) = BoundRef::lookup(session, &spec, |_| true)? {
                 let label = styled(&bound.target().label());
                 let shot = bound
-                    .call(session, |engine, tab, id| {
+                    .call_with_subject(session, &label, |engine, tab, id| {
                         engine.screenshot(tab, Some(id), deadline)
                     })
                     .map_err(|error| hidden_hint(session, error))?;

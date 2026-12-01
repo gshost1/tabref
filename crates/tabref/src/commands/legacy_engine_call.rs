@@ -77,6 +77,16 @@ impl BoundRef {
         session: &mut Session,
         call: impl FnOnce(&mut LegacyEngine<'_>, &TabId, NodeId) -> Result<T, AppError>,
     ) -> Result<T, AppError> {
+        let subject = self.target.label();
+        self.call_with_subject(session, &subject, call)
+    }
+
+    pub(super) fn call_with_subject<T>(
+        self,
+        session: &mut Session,
+        subject: &str,
+        call: impl FnOnce(&mut LegacyEngine<'_>, &TabId, NodeId) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
         let tab = &self.target.tab_id;
         let launched = session.launched_by_tabref();
         let folder = download_folder(session).ok().flatten();
@@ -96,7 +106,7 @@ impl BoundRef {
             error_for_target(
                 error,
                 Some(RefWords {
-                    subject: &self.target.label(),
+                    subject,
                     ref_id: &self.target.ref_id,
                     entry: &self.target.entry,
                 }),
