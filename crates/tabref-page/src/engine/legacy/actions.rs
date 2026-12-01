@@ -11,6 +11,7 @@ use tabref_core::contract::{
 use super::LegacyEngine;
 use super::action_dispatch::{checked_report, standalone_error, standalone_outcome};
 use super::queries::millis;
+use super::refusal_details::ResolutionDetails;
 use super::refusals::{
     after_delivery, delivery_after_input, input_error, refusal, target_kind, uncertain,
 };
@@ -30,6 +31,7 @@ impl LegacyEngine<'_> {
         action: Action,
         opts: ActOptions,
         deadline: Deadline,
+        details: &mut ResolutionDetails,
     ) -> Result<ActionOutcome, Refusal> {
         if deadline.is_expired() {
             return Err(refusal(deadline.timeout_error()));
@@ -48,8 +50,8 @@ impl LegacyEngine<'_> {
             Action::Hover => (LocateIntent::Hover, ActionNeed::Hover),
             Action::Focus => (LocateIntent::Click, ActionNeed::Press),
             Action::Press { .. } => (LocateIntent::Click, ActionNeed::Press),
-            Action::Scroll(scroll) => return self.scroll(tab, target, scroll, deadline),
-            Action::Upload { files } => return self.upload(tab, target, files, deadline),
+            Action::Scroll(scroll) => return self.scroll(tab, target, scroll, deadline, details),
+            Action::Upload { files } => return self.upload(tab, target, files, deadline, details),
         };
         let follow_late = opts.follow_late_navigation
             && matches!(
@@ -70,11 +72,13 @@ impl LegacyEngine<'_> {
                 },
             ) => return Err(refusal(target_kind())),
             (Target::Locate(_), Action::Focus) => Some(
-                field_then_control(|intent| self.resolve(tab, target.clone(), intent, deadline))
-                    .map_err(refusal)?,
+                field_then_control(|intent| {
+                    self.resolve(tab, target.clone(), intent, deadline, Some(details))
+                })
+                .map_err(refusal)?,
             ),
             _ => Some(
-                self.resolve(tab, target, intent, deadline)
+                self.resolve(tab, target, intent, deadline, Some(details))
                     .map_err(refusal)?,
             ),
         };

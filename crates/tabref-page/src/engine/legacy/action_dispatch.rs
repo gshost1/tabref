@@ -11,6 +11,7 @@ use tabref_core::contract::{
 use super::LegacyEngine;
 use super::id::element_id;
 use super::queries::millis;
+use super::refusal_details::ResolutionDetails;
 use super::refusals::{delivery_after_input, input_error, refusal, target_kind};
 use super::resolve::Resolved;
 use crate::{
@@ -61,13 +62,14 @@ impl LegacyEngine<'_> {
         }
     }
 
-    #[allow(clippy::result_large_err)]
+    #[allow(clippy::result_large_err, clippy::too_many_arguments)]
     pub(super) fn upload(
         &mut self,
         tab: &TabId,
         target: Target,
         files: &[PathBuf],
         deadline: Deadline,
+        details: &mut ResolutionDetails,
     ) -> Result<ActionOutcome, Refusal> {
         let started = Instant::now();
         let before = self.connection.input_sends();
@@ -83,7 +85,7 @@ impl LegacyEngine<'_> {
             }
             Target::Id(_) | Target::Locate(_) => {
                 let target = self
-                    .resolve(tab, target, LocateIntent::Click, deadline)
+                    .resolve(tab, target, LocateIntent::Click, deadline, Some(details))
                     .map_err(refusal)?;
                 (
                     target.id,
