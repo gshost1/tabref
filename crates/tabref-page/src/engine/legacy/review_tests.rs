@@ -267,7 +267,7 @@ fn actions_reject_a_relabelled_id_before_input() {
     assert_eq!(refused.code, RefusalCode::StaleRef);
     assert_eq!(
         refused.legacy.unwrap().message,
-        "{ref} changed since its snapshot"
+        "{ref} changed since its snapshot{fresh}"
     );
 }
 
@@ -302,7 +302,12 @@ fn old_document_ids_are_stale_and_non_element_ids_are_the_wrong_kind() {
             )
             .unwrap_err();
         assert_eq!(error.code, RefusalCode::StaleRef);
-        assert_eq!(error.legacy.unwrap().kind(), Some("cdp_document_replaced"));
+        let legacy = error.legacy.unwrap();
+        assert_eq!(legacy.kind(), Some("cdp_document_replaced"));
+        assert_eq!(
+            legacy.message,
+            "Frame F no longer shows the document DOM node 9 was read from{fresh}"
+        );
     }
     assert_eq!(
         engine
