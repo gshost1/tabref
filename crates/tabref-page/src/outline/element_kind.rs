@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use super::attribute_text::attribute_text;
 use super::block_kind::BlockKind;
 use super::control::Control;
 use super::control_build::control_of;
@@ -31,13 +32,6 @@ pub(crate) fn pre_control_text<'a>(
     ]
     .into_iter()
     .chain(attribute_text(&tree.nodes[index]))
-}
-
-pub(crate) fn attribute_text(node: &DomNode) -> impl Iterator<Item = String> + '_ {
-    ["aria-label", "title", "alt", "placeholder", "value"]
-        .into_iter()
-        .filter_map(|name| node.attr(name))
-        .map(squash)
 }
 
 pub(crate) fn ref_near<'a>(input: &'a OutlineInput, dom: &DomTree, at: usize) -> Option<&'a str> {

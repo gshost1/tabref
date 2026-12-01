@@ -3,8 +3,9 @@ use std::collections::{HashMap, HashSet};
 use super::block_kind::BlockKind;
 use super::control::Control;
 use super::dom_tree::DomTree;
+use super::attribute_text::attribute_text;
 use super::element_kind::{
-    add_pre_pointers, attribute_text, has_svg_name, heading_path, is_heading_text, matching_field,
+    add_pre_pointers, has_svg_name, heading_path, is_heading_text, matching_field,
     node_outside_svg, pre_control_text, ref_near, search_control, search_coverage, semantic_kind,
     skipped_nodes, svg_metadata, svg_search_text, version_badge,
 };

@@ -12,6 +12,7 @@ use crate::act::drawn_element::CONTROLS;
 use crate::act::element_errors::{script_failed, stale};
 use crate::act::gate_script::GATE;
 use crate::act::remote_element::{prove_document, with_element};
+use crate::secret_value::{reported_secret, shown_value};
 use crate::{CdpConnection, ElementToken, PageSession};
 
 const RESERVE: Duration = Duration::from_millis(50);
@@ -42,7 +43,8 @@ const WAIT_STATE: &str = r"function(want, budget, shown, press, controls) {
   };
   const settled = state => holds(state) || state === 'gone';
   const first = now();
-  if (settled(first)) return { held: holds(first), now: first };
+  const inputType = el.localName === 'input' ? el.type : null;
+  if (settled(first)) return { held: holds(first), now: first, inputType };
   return new Promise(resolve => {
     let done = false;
     let observer = null;
@@ -56,7 +58,7 @@ const WAIT_STATE: &str = r"function(want, budget, shown, press, controls) {
       el.removeEventListener('change', check);
       clearInterval(timer);
       clearTimeout(limit);
-      resolve({ held: holds(state), now: state });
+      resolve({ held: holds(state), now: state, inputType });
     };
     const check = () => { const state = now(); if (settled(state)) finish(state); };
     observer = new MutationObserver(check);
@@ -158,16 +160,30 @@ fn read_outcome(reply: &Value, token: &ElementToken) -> Result<StateWait, AppErr
             .and_then(|value| value.get("held"))
             .and_then(Value::as_bool)
             == Some(true),
-        now: value
-            .and_then(|value| value.get("now"))
-            .and_then(Value::as_str)
-            .unwrap_or("unknown")
-            .to_owned(),
+        now: shown_state(
+            value
+                .and_then(|value| value.get("now"))
+                .and_then(Value::as_str)
+                .unwrap_or("unknown"),
+            value.is_some_and(reported_secret),
+        ),
     };
     if !outcome.held && outcome.now == "gone" {
         return Err(stale(token, "the node is no longer in its document"));
     }
     Ok(outcome)
+}
+
+/// The state a wait reports, with the value of a password input hidden:
+/// `value "••••••••"` for `value "hunter2"`.
+pub(crate) fn shown_state(now: &str, secret: bool) -> String {
+    match now.strip_prefix("value ") {
+        Some(quoted) if secret => {
+            let value = serde_json::from_str::<String>(quoted).unwrap_or_default();
+            format!("value {}", json!(shown_value(true, &value)))
+        }
+        _ => now.to_owned(),
+    }
 }
 
 #[cfg(test)]

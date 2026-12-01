@@ -4,6 +4,7 @@ use super::dom_display::collect_inline;
 use super::dom_facts::DomFacts;
 use super::dom_ids::{collect_clickable, collect_dom_ids};
 use super::owner_box::collect_owner_boxes;
+use super::secret_fields::collect_secret_fields;
 use super::owner_boxes::OwnerBoxes;
 use crate::outline::dom_parse::CAPTURED_STYLES;
 
@@ -32,6 +33,7 @@ impl FrameDom {
                 ids: collect_dom_ids(&capture),
                 clickable: collect_clickable(&capture),
                 inline: collect_inline(&capture),
+                secret: collect_secret_fields(&capture),
             },
             boxes: collect_owner_boxes(&capture),
             capture,

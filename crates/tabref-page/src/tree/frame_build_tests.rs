@@ -145,3 +145,20 @@ fn a_wrapper_that_only_takes_focus_is_still_transparent() {
     let roots = build(raw, &HashMap::new());
     assert_eq!(roots[0].children[0].node.role, "link");
 }
+
+#[test]
+fn the_value_of_a_password_input_is_hidden_at_a_fixed_length() {
+    let dom = DomFacts {
+        secret: std::collections::HashSet::from([10]),
+        ..DomFacts::default()
+    };
+    let context = FrameContext {
+        target_id: "T1",
+        frame_id: "F1",
+        loader_id: "L1",
+        dom: &dom,
+    };
+    let roots = build_frame(nodes(sample()), &context);
+    let field = &roots[0].children[2];
+    assert_eq!(field.node.identity.value.as_deref(), Some(crate::HIDDEN_VALUE));
+}

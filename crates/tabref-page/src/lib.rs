@@ -9,6 +9,7 @@ mod act;
 mod locate;
 mod outline;
 mod page;
+mod secret_value;
 mod settle;
 mod tree;
 
@@ -75,6 +76,7 @@ pub use outline::text_runs::{
 };
 pub use outline::text_search::search_text;
 pub use outline::url_resolve::{origin_of, resolve_href, short_href};
+pub use secret_value::{HIDDEN_VALUE, shown_value};
 pub use page::capture_watch::{
     CaptureWatch, IDLE_WAIT_MS, arm_capture_watch, check_capture_watch, has_closed_shadow_root,
 };

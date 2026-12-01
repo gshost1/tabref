@@ -9,6 +9,7 @@ use super::input_value_kind::InputValueKind;
 use super::key_press::press_key;
 use super::remote_element::{call_function, with_element};
 use super::value_target::ValueTarget;
+use crate::secret_value::{reported_secret, shown_value};
 use crate::{CdpConnection, ElementToken, PageSession};
 
 const PREPARE_FILL: &str = r"function() {
@@ -29,7 +30,7 @@ const PREPARE_FILL: &str = r"function() {
   this.focus();
   if (control) {
     try { this.select(); } catch (error) { return { editable: false, reason: 'no text selection' }; }
-    return { editable: true, before: String(this.value) };
+    return { editable: true, before: String(this.value), inputType: tag === 'input' ? this.type : null };
   }
   const shown = this.innerText !== undefined ? this.innerText : this.textContent;
   const doc = this.ownerDocument;
@@ -56,6 +57,7 @@ const READ_FILLED: &str = r"function() {
 /// assigned `text` in its own format instead (a number input too), and one
 /// part of such an input,
 /// such as its hours field, is `ACTION_NOT_SUPPORTED` naming the input.
+/// The value of a password input comes back hidden, before and after.
 pub fn fill(
     connection: &mut CdpConnection,
     session: &PageSession,
@@ -104,17 +106,17 @@ pub fn fill(
                 call_function(connection, session, object, script(READ_FILLED), deadline)?
                     .as_str()
                     .map(str::to_owned);
-            let previous = prepared
-                .get("before")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+            let secret = reported_secret(&prepared);
+            let shown = |value: &str| shown_value(secret, value);
+            let previous = prepared.get("before").and_then(Value::as_str).map(shown);
             Ok(FillOutcome {
                 verified: observed
                     .as_deref()
                     .is_some_and(|observed| observed.trim_end_matches('\n') == text),
-                observed,
+                observed: observed.as_deref().map(shown),
                 assigned: None,
                 previous,
+                secret,
             })
         },
     )

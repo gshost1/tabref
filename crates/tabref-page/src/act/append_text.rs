@@ -6,6 +6,7 @@ use super::element_call::ElementCall;
 use super::element_errors::not_editable;
 use super::key_press::press_key;
 use super::remote_element::{call_function, with_element};
+use crate::secret_value::{reported_secret, shown_value};
 use crate::{CdpConnection, ElementToken, PageSession};
 
 const PREPARE_APPEND: &str = r"function() {
@@ -26,11 +27,12 @@ const PREPARE_APPEND: &str = r"function() {
   if (!focused) return { editable: false, reason: 'did not take focus' };
   if (control) {
     const before = String(this.value);
+    const inputType = tag === 'input' ? this.type : null;
     try {
       this.setSelectionRange(before.length, before.length);
-      return { editable: true, before, caret: 'set' };
+      return { editable: true, before, caret: 'set', inputType };
     } catch (error) {
-      return { editable: true, before, caret: 'end-key' };
+      return { editable: true, before, caret: 'end-key', inputType };
     }
   }
   const doc = this.ownerDocument;
@@ -59,6 +61,7 @@ const READ_APPENDED: &str = r"function() {
 /// that takes its value whole (number, date, time, ...) is refused with the
 /// advice to use `fill`. The caret is moved past the last character; an
 /// input with no selection API (`email`) gets an End key press instead.
+/// The value of a password input comes back hidden, before and after.
 pub fn append_text(
     connection: &mut CdpConnection,
     session: &PageSession,
@@ -107,10 +110,12 @@ pub fn append_text(
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned();
+            let secret = reported_secret(&prepared);
             Ok(AppendOutcome {
                 verified: appended(&previous, text, &observed),
-                previous,
-                observed,
+                previous: shown_value(secret, &previous),
+                observed: shown_value(secret, &observed),
+                secret,
             })
         },
     )

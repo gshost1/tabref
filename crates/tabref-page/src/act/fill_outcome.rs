@@ -7,13 +7,16 @@ use super::assigned_input::AssignedInput;
 /// (`maxlength`) or reject input, so `verified` can be false after a
 /// delivered edit. `assigned` is set when the element is an input that
 /// takes its value whole, such as a date or time input. `previous` is what
-/// the element held before, when it could be read.
+/// the element held before, when it could be read. `secret` is set for a
+/// password input, whose `previous` and `observed` are hidden, and whose
+/// requested text is then not printed either.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FillOutcome {
     pub observed: Option<String>,
     pub verified: bool,
     pub assigned: Option<AssignedInput>,
     pub previous: Option<String>,
+    pub secret: bool,
 }
 
 impl FillOutcome {
