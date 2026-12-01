@@ -3,6 +3,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use tabref_cdp::is_timeout;
 use tabref_core::{
     AppError, Deadline,
     contract::{Event, Settle, SettleEnd, TabId},
@@ -15,7 +16,7 @@ use crate::settle::{
 
 use super::super::shared::outcomes::millis;
 use super::MirrorEngine;
-use super::delivery::frame_detached;
+use super::delivery::{frame_detached, frame_id, read_can_keep_delivery};
 
 const SAMPLE: Duration = Duration::from_millis(10);
 const TURN_CAP: Duration = Duration::from_millis(100);
@@ -24,7 +25,7 @@ const LATE_NAVIGATION: Duration = Duration::from_millis(60);
 pub(super) struct ActionSettlement {
     tracker: SettleTracker,
     loading_children: HashSet<String>,
-    child_load_ended: bool,
+    ended_children: HashSet<String>,
 }
 
 impl ActionSettlement {
@@ -38,20 +39,27 @@ impl ActionSettlement {
                 "Page.frameStartedLoading" => {
                     self.loading_children.insert(frame.to_owned());
                 }
-                "Page.frameStoppedLoading" | "Page.frameDetached" => {
-                    self.child_load_ended |= self.loading_children.remove(frame);
+                "Page.frameStoppedLoading" | "Page.frameDetached"
+                    if self.loading_children.remove(frame) =>
+                {
+                    self.ended_children.insert(frame.to_owned());
                 }
                 _ => {}
             }
         }
     }
 
-    fn retry_child_sync(&self, error: &AppError, retrying: bool) -> bool {
-        self.child_transition(retrying) && (missing_context(error) || frame_detached(error))
-    }
-
-    fn child_transition(&self, retrying: bool) -> bool {
-        retrying || self.child_load_ended || !self.loading_children.is_empty()
+    /// Some CDP reads return no frame ID; only those use the tab-wide transition.
+    fn child_transition(&self, error: &AppError, retrying: Option<&AppError>) -> bool {
+        if let Some(frame) = frame_id(error) {
+            self.loading_children.contains(frame)
+                || self.ended_children.contains(frame)
+                || retrying.and_then(frame_id) == Some(frame)
+        } else {
+            retrying.is_some()
+                || !self.ended_children.is_empty()
+                || !self.loading_children.is_empty()
+        }
     }
 }
 
@@ -81,7 +89,7 @@ impl MirrorEngine {
             .settlement = Some(ActionSettlement {
             tracker: SettleTracker::new(tab),
             loading_children: HashSet::new(),
-            child_load_ended: false,
+            ended_children: HashSet::new(),
         });
         let end = self.run_settle(tab, start, follow_late, deadline);
         if let Some(state) = self.tabs.get_mut(tab) {
@@ -119,12 +127,9 @@ impl MirrorEngine {
             .ok_or_else(|| AppError::stale_ref(tab))?;
         if let Err(error) = turn {
             self.collect_observations(tab);
-            let child_transition = self
-                .tabs
-                .get(tab)
-                .and_then(|state| state.settlement.as_ref())
-                .is_some_and(|settlement| settlement.child_transition(false));
-            if !self.keeps_delivery(&error, child_transition) {
+            if is_timeout(&error) {
+                self.probe_after_timeout(deadline)?;
+            } else if !read_can_keep_delivery(&error, self.connection.is_closed(), false) {
                 return Err(error);
             }
         }
@@ -132,14 +137,14 @@ impl MirrorEngine {
         let mut late_until = None;
         let mut last_change = Instant::now();
         let mut version = self.tabs[tab].history.current().map(|model| model.version);
-        let mut retrying_child_sync = false;
+        let mut retrying_child_sync = None;
         loop {
             if let Some(settlement) = self
                 .tabs
                 .get_mut(tab)
                 .and_then(|state| state.settlement.as_mut())
             {
-                settlement.child_load_ended = false;
+                settlement.ended_children.clear();
             }
             let sync = if limit.is_expired() {
                 Ok(())
@@ -155,11 +160,13 @@ impl MirrorEngine {
                 .as_ref()
                 .ok_or_else(|| AppError::internal("Missing action settlement tracker"))?;
             let tracker = &settlement.tracker;
-            let child_transition = settlement.child_transition(retrying_child_sync);
-            if sync
-                .as_ref()
-                .is_err_and(|error| !self.keeps_delivery(error, child_transition))
-            {
+            let child_transition = sync.as_ref().is_err_and(|error| {
+                settlement.child_transition(error, retrying_child_sync.as_ref())
+            });
+            if sync.as_ref().is_err_and(|error| {
+                is_timeout(error)
+                    || !read_can_keep_delivery(error, self.connection.is_closed(), child_transition)
+            }) {
                 return sync.map(|()| SettleEnd::Capped);
             }
             if deadline.is_expired() {
@@ -171,11 +178,8 @@ impl MirrorEngine {
             } else {
                 SettleWait::Navigation
             };
-            let retry = sync
-                .as_ref()
-                .is_err_and(|error| settlement.retry_child_sync(error, retrying_child_sync));
             if limit.is_expired() {
-                if sync.is_err() || retrying_child_sync || state.process_dirty {
+                if sync.is_err() || retrying_child_sync.is_some() || state.process_dirty {
                     return Ok(SettleEnd::Capped);
                 }
                 return Ok(match wait {
@@ -183,17 +187,21 @@ impl MirrorEngine {
                     SettleWait::QuietUntil(_) | SettleWait::Done => SettleEnd::Quiet,
                 });
             }
-            retrying_child_sync = retry;
-            if retry {
+            if let Err(error) = &sync
+                && child_transition
+                && (missing_context(error) || frame_detached(error))
+            {
+                retrying_child_sync = sync.err();
                 std::thread::sleep(limit.remaining().min(SAMPLE));
                 continue;
             }
+            retrying_child_sync = None;
             sync?;
             if state.process_dirty {
                 std::thread::sleep(limit.remaining().min(SAMPLE));
                 continue;
             }
-            if settlement.child_load_ended {
+            if !settlement.ended_children.is_empty() {
                 continue;
             }
             let current = state.history.current().map(|model| model.version);
@@ -234,5 +242,34 @@ impl MirrorEngine {
             }
             std::thread::sleep(limit.remaining().min(SAMPLE));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::engine::mirror::delivery::with_failed_frame;
+
+    #[test]
+    fn a_known_detached_frame_must_match_the_child_transition() {
+        let mut settlement = ActionSettlement {
+            tracker: SettleTracker::new("top"),
+            loading_children: HashSet::from(["child".into()]),
+            ended_children: HashSet::new(),
+        };
+        let error = AppError::internal("AX read failed")
+            .with_details(json!({"kind": "cdp_protocol_error"}))
+            .with_platform_detail("Frame is detached.");
+        let child = with_failed_frame(error.clone(), "child");
+        let top = with_failed_frame(error.clone(), "top");
+        assert!(settlement.child_transition(&child, None));
+        assert!(settlement.child_transition(&error, None));
+        assert!(!settlement.child_transition(&top, None));
+        assert!(!settlement.child_transition(&with_failed_frame(error, "sibling"), None));
+        settlement.loading_children.clear();
+        assert!(settlement.child_transition(&child, Some(&child)));
+        assert!(!settlement.child_transition(&top, Some(&child)));
     }
 }

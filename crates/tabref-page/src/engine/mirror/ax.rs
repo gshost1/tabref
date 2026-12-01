@@ -14,7 +14,10 @@ use crate::tree::{
     web_roles::{is_frame_owner_role, map_cdp_role},
 };
 
-use super::replay::{FrameDom, Impact};
+use super::{
+    delivery::with_failed_frame,
+    replay::{FrameDom, Impact},
+};
 
 #[path = "native_ax.rs"]
 mod native;
@@ -154,11 +157,10 @@ impl AxCache {
                     )
                 })
                 .collect();
-            for ((id, backend), reply) in
-                wanted
-                    .iter()
-                    .zip(conn.call_all(&calls, Some(&world.session_id), deadline)?)
-            {
+            let replies = conn
+                .call_all(&calls, Some(&world.session_id), deadline)
+                .map_err(|error| with_failed_frame(error, &world.frame_id))?;
+            for ((id, backend), reply) in wanted.iter().zip(replies) {
                 let found = parse_nodes(reply)?
                     .iter()
                     .find(|node| node.backend_dom_node_id == Some(*backend))
@@ -283,7 +285,10 @@ fn full_tree(
         Some(&world.session_id),
         deadline,
     )?;
-    parse_nodes(conn.reply(id, deadline)?)
+    parse_nodes(
+        conn.reply(id, deadline)
+            .map_err(|error| with_failed_frame(error, &world.frame_id))?,
+    )
 }
 
 fn preorder(nodes: &[CdpAxNode]) -> Vec<&CdpAxNode> {

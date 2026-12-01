@@ -142,8 +142,8 @@ impl Engine for MirrorEngine {
             {
                 Ok(id) => result.target = id,
                 Err(error) => {
-                    if !self.keeps_delivery(&error, false)
-                        && matches!(result.delivery, Delivery::Delivered { .. })
+                    if matches!(result.delivery, Delivery::Delivered { .. })
+                        && !self.keeps_delivery(&error, false, deadline)
                     {
                         result.delivery = uncertain(&error);
                     }
@@ -172,6 +172,10 @@ impl Engine for MirrorEngine {
         } else {
             self.sync(tab, deadline)
         };
+        let sync_uncertain = matches!(result.delivery, Delivery::Delivered { .. })
+            && synced
+                .as_ref()
+                .is_err_and(|error| !self.keeps_delivery(error, false, deadline));
         let verified = self.verify_settle(tab, before.as_ref(), deadline);
         self.collect_observations(tab);
         if let Some(state) = self.tabs.get_mut(tab) {
@@ -197,10 +201,16 @@ impl Engine for MirrorEngine {
             };
         }
         if matches!(result.delivery, Delivery::Delivered { .. }) {
-            let error = [synced.as_ref().err(), verified.as_ref().err()]
-                .into_iter()
-                .flatten()
-                .find(|error| !self.keeps_delivery(error, false));
+            let error = synced
+                .as_ref()
+                .err()
+                .filter(|_| sync_uncertain)
+                .or_else(|| {
+                    verified
+                        .as_ref()
+                        .err()
+                        .filter(|error| !self.keeps_delivery(error, false, deadline))
+                });
             if let Some(error) = error {
                 result.delivery = uncertain(error);
             } else if self.connection.is_closed() {

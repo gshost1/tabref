@@ -1,7 +1,8 @@
 use serde_json::json;
-use tabref_core::{AppError, ErrorCode};
+use tabref_cdp::{CdpConnection, ScriptedTransport, is_timeout};
+use tabref_core::{AppError, Deadline, ErrorCode, contract::EngineConfig};
 
-use super::keeps_delivery;
+use super::{MirrorEngine, read_can_keep_delivery};
 
 fn protocol(message: &str) -> AppError {
     AppError::new(ErrorCode::ActionFailed, "DevTools rejected a read")
@@ -16,15 +17,14 @@ fn only_known_transient_read_errors_keep_delivery() {
         protocol("No node with given id found"),
         protocol("Cannot find context with specified id"),
         protocol("Execution context was destroyed."),
-        AppError::timeout("read timed out"),
     ] {
-        assert!(keeps_delivery(&error, false, false), "{error:?}");
-        assert!(!keeps_delivery(&error, true, true), "{error:?}");
+        assert!(read_can_keep_delivery(&error, false, false), "{error:?}");
+        assert!(!read_can_keep_delivery(&error, true, true), "{error:?}");
     }
     let frame = protocol("Frame is detached.");
-    assert!(keeps_delivery(&frame, false, true));
-    assert!(!keeps_delivery(&frame, false, false));
-    assert!(!keeps_delivery(&frame, true, true));
+    assert!(read_can_keep_delivery(&frame, false, true));
+    assert!(!read_can_keep_delivery(&frame, false, false));
+    assert!(!read_can_keep_delivery(&frame, true, true));
 }
 
 #[test]
@@ -38,7 +38,40 @@ fn lost_and_unclassified_reads_make_delivery_uncertain_even_during_child_navigat
         protocol("Object couldn't be returned by value"),
         AppError::internal("Frame is detached."),
     ] {
-        assert!(!keeps_delivery(&error, false, false), "{error:?}");
-        assert!(!keeps_delivery(&error, false, true), "{error:?}");
+        assert!(!read_can_keep_delivery(&error, false, false), "{error:?}");
+        assert!(!read_can_keep_delivery(&error, false, true), "{error:?}");
     }
+}
+
+#[test]
+fn a_timed_out_read_only_keeps_delivery_if_the_browser_responds() {
+    for responds in [true, false] {
+        let transport = ScriptedTransport::new().expect_silence("Runtime.evaluate");
+        let transport = if responds {
+            transport.expect("Browser.getVersion", json!({"product": "Chrome/144"}))
+        } else {
+            transport.expect_silence("Browser.getVersion")
+        };
+        let mut mirror = MirrorEngine::new(
+            CdpConnection::new(transport.boxed()),
+            EngineConfig::default(),
+        );
+        let deadline = Deadline::after(1_000).unwrap();
+        let error = mirror
+            .connection()
+            .call("Runtime.evaluate", json!({}), Some("page"), deadline)
+            .unwrap_err();
+        assert!(is_timeout(&error));
+        assert_eq!(mirror.keeps_delivery(&error, false, deadline), responds);
+    }
+}
+
+#[test]
+fn an_expired_action_deadline_leaves_no_time_to_probe() {
+    let mut mirror = MirrorEngine::new(
+        CdpConnection::new(ScriptedTransport::new().boxed()),
+        EngineConfig::default(),
+    );
+    let deadline = Deadline::after(0).unwrap();
+    assert!(!mirror.keeps_delivery(&deadline.timeout_error(), false, deadline));
 }

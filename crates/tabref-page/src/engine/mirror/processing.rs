@@ -14,6 +14,7 @@ pub(super) const MAX_SEED_ATTEMPTS: u8 = 3;
 use super::{
     MirrorEngine, MirrorModelStore,
     ax::AxWork,
+    delivery::with_failed_frame,
     live::{Frame, Tab, read_facts},
     project::Input,
     replay::Impact,
@@ -100,7 +101,7 @@ impl MirrorEngine {
                                 incomplete = true;
                                 continue;
                             }
-                            Err(error) => return Err(error),
+                            Err(error) => return Err(with_failed_frame(error, key)),
                         };
                     modal_changed |= frame
                         .environment

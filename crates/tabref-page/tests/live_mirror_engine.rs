@@ -22,7 +22,8 @@ mod round_one;
 
 use serde_json::json;
 use tabref_core::contract::{
-    ActOptions, Action, Deadline, Engine, EngineConfig, Item, Since, Target, WaitFor, apply,
+    ActOptions, Action, Deadline, Engine, EngineConfig, Item, Locator, Since, Target, WaitFor,
+    apply,
 };
 use tabref_page::LegacyEngine;
 use tabref_page::engine::{MirrorConnection, MirrorEngine};
@@ -78,6 +79,49 @@ fn shared_and_owned_looks_return_equal_models_on_both_engines() {
     assert_eq!(scoped.model.as_ref(), &scoped_owned.model);
     assert_eq!(full_again.model.as_ref(), &full_again_owned.model);
     assert_eq!(full_again.model.body, shared.model.body);
+}
+
+#[test]
+fn the_first_look_can_be_scoped_without_affecting_a_full_look() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[(
+        "/",
+        "<main><button>Go</button><button>Outside</button></main>",
+    )]);
+    let chrome = launch();
+    let mut connection = connect_to(&chrome);
+    let page = open_tab(&mut connection, &format!("http://127.0.0.1:{port}/"));
+    let tab = &page.target_id;
+    let check = |engine: &mut dyn Engine| {
+        let root = engine
+            .resolve(
+                tab,
+                &Target::Locate(Locator {
+                    name: Some("Go".into()),
+                    ..Locator::default()
+                }),
+                None,
+                deadline(),
+            )
+            .unwrap();
+        let scoped = engine
+            .look_shared(tab, Some(root), None, deadline())
+            .unwrap();
+        let full = engine.look_shared(tab, None, None, deadline()).unwrap();
+        assert_ne!(scoped.model.body, full.model.body);
+        assert!(full.model.ref_order.iter().any(|entry| entry.id == root));
+        assert_eq!(full.model.ref_order.len(), 2);
+    };
+    let mut mirror = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    check(&mut mirror);
+    mirror.shutdown(deadline());
+    check(&mut LegacyEngine::new(
+        &mut connection,
+        EngineConfig::default(),
+        None,
+    ));
 }
 
 #[test]

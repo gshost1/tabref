@@ -11,8 +11,8 @@ use tabref_core::{
 use crate::mirror::{Facts, FrameWorld, Mirror, MirrorEvent, NodeId as DomId, missing_context};
 
 use super::{
-    MirrorConnection, MirrorModelStore, ModelHistory, ax::AxCache, project::Projection,
-    replay::FrameDom,
+    MirrorConnection, MirrorModelStore, ModelHistory, ax::AxCache, delivery::with_failed_frame,
+    project::Projection, replay::FrameDom,
 };
 
 pub struct MirrorEngine {
@@ -190,7 +190,7 @@ impl MirrorEngine {
                                 state.visibility_unchecked.saturating_add(skipped);
                         }
                         Err(error) if missing_context(&error) => refresh = true,
-                        Err(error) => return Err(error),
+                        Err(error) => return Err(with_failed_frame(error, &frame)),
                     }
                 }
                 pending.extend(mirror.pump(conn, deadline)?);
@@ -267,7 +267,8 @@ pub(super) fn read_facts(
         return Ok(HashMap::new());
     }
     Ok(mirror
-        .facts(conn, &world.frame_id, &ids, deadline)?
+        .facts(conn, &world.frame_id, &ids, deadline)
+        .map_err(|error| with_failed_frame(error, &world.frame_id))?
         .into_iter()
         .map(|facts| (facts.id, facts))
         .collect())
