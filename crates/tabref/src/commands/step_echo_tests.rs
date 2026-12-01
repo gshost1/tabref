@@ -63,6 +63,22 @@ fn a_waited_value_and_what_follows_it_are_never_echoed() {
     );
     assert_eq!(hidden("wait e4 is VALUE=x"), "wait e4 is value=••••••••");
     assert_eq!(
+        hidden(r#"expect "Pw is value=zebra quartz""#),
+        r#"expect "Pw is value=••••••••""#
+    );
+    assert_eq!(
+        hidden(r#"wait "Pw is value=zebra""#),
+        r#"wait "Pw is value=••••••••""#
+    );
+    assert_eq!(
+        hidden(r#"expect Pw "is value=zebra""#),
+        r#"expect Pw "is value=••••••••""#
+    );
+    assert_eq!(
+        hidden(r#"expect gone "Pw value=zebra""#),
+        r#"expect gone "Pw value=••••••••""#
+    );
+    assert_eq!(
         hidden(r#"expect "User" is enabled"#),
         r#"expect "User" is enabled"#
     );

@@ -16,7 +16,7 @@ pub(crate) fn load(store: &RefStore) {
 }
 
 /// Saves what this process remembers, merged with what another process
-/// saved since, for the next command. A failed write only loses the
+/// saved since, for the next command; an empty set clears a saved one. A failed write only loses the
 /// memory of a toggle, so it is not an error of the command.
 pub(crate) fn save(store: &RefStore) {
     let before = store.read_state(STATE_FILE);
@@ -24,7 +24,7 @@ pub(crate) fn save(store: &RefStore) {
     let Ok(text) = serde_json::to_string(&password_fields()) else {
         return;
     };
-    if before.as_deref() != Some(text.as_str()) && text != "[]" {
+    if before.as_deref() != Some(text.as_str()) && (before.is_some() || text != "[]") {
         let _ = store.write_state(STATE_FILE, &text);
     }
 }

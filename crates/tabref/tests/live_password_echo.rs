@@ -39,7 +39,8 @@ const WORDS: &[&str] = &[
 
 const RATE: &str = r#"<!doctype html><title>Rate</title>
 <button onclick="this.textContent='Rated'">Rate • 4.5</button>
-<a href="/about">Home • About</a>"#;
+<a href="/about">Home • About</a>
+<button>Code <span style="-webkit-text-security:disc">1234</span></button>"#;
 
 const LOGIN: &str = r#"<!doctype html><title>Login</title>
 <label>U1 <input type=password value=a1></label>
@@ -246,7 +247,18 @@ fn a_waited_value_with_a_target_that_is_not_an_element_is_refused() {
         "expect Password is value=zebra quartz\n",
         "expect Password is \"value=zebra quartz\"\n",
         "wait Password is value=zebra\n",
+        "expect \"Pw is value=zebra quartz\"\n",
+        "wait \"Pw is value=zebra\"\n",
+        "expect Pw \"is value=zebra\"\n",
     ] {
+        let text = batch(&tabref, &["--timeout", "4000"], steps);
+        assert!(!text.ok, "{}", printed(&text));
+        assert_hidden(steps, &text);
+        assert!(
+            printed(&text).contains("INVALID_ARGS"),
+            "{}",
+            printed(&text)
+        );
         let run = batch(&tabref, &["--json", "--timeout", "4000"], steps);
         assert!(!run.ok, "{}", printed(&run));
         assert_hidden(steps, &run);
@@ -259,6 +271,11 @@ fn a_waited_value_with_a_target_that_is_not_an_element_is_refused() {
                 .contains("needs an element"),
             "{error}"
         );
+    }
+    for flags in [&[][..], &["--json"][..]] {
+        let gone = batch(&tabref, flags, "expect gone \"Pw value=zebra\"\n");
+        assert!(gone.ok, "{}", printed(&gone));
+        assert_hidden("gone wait", &gone);
     }
 }
 
@@ -286,7 +303,12 @@ fn a_lone_bullet_in_a_name_stays_and_can_be_clicked() {
     let snap = tabref.ok(&["snap"]);
     assert!(snap.stdout.contains("button Rate • 4.5"), "{}", snap.stdout);
     assert!(snap.stdout.contains("Home • About"), "{}", snap.stdout);
-    assert!(!snap.stdout.contains(HIDDEN), "{}", snap.stdout);
+    assert!(
+        snap.stdout.contains(&format!("button Code {HIDDEN}]")),
+        "{}",
+        snap.stdout
+    );
+    assert!(!snap.stdout.contains("Rate ••"), "{}", snap.stdout);
     tabref.ok(&["click", "Rate • 4.5"]);
     let after = tabref.ok(&["snap"]);
     assert!(after.stdout.contains("button Rated"), "{}", after.stdout);

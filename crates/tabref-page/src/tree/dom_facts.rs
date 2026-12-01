@@ -5,8 +5,7 @@ use std::collections::{HashMap, HashSet};
 /// nodes the renderer reports as responding to mouse clicks, the nodes
 /// laid out inline, inside the line of text around them, the password
 /// inputs and what is inside them, whose value is never printed, and
-/// whether there was a capture at all (without one, nothing is known to
-/// be plain).
+/// whether there was a capture at all.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DomFacts {
     pub(crate) captured: bool,

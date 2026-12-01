@@ -164,13 +164,7 @@ pub(crate) fn convert(node: &CdpAxNode, raw_role: &str, context: &FrameContext<'
     let secret = node
         .backend_dom_node_id
         .is_some_and(|backend| context.dom.secret.contains(&backend));
-    let masked = |text: String| {
-        if secret || !context.dom.captured {
-            hide_bullet_runs(&text)
-        } else {
-            text
-        }
-    };
+    let masked = |text: String| hide_bullet_runs(&text);
     let identity = NodeIdentity {
         retained_object,
         name: text(&node.text.name).map(masked),
