@@ -3,6 +3,7 @@ use tabref_cdp::PageTarget;
 use tabref_core::AppError;
 
 use crate::output::outcome::Outcome;
+use crate::output::url_secrets::{redact_url, shown_title};
 use crate::session::Session;
 use crate::view::node_line::quote_text;
 
@@ -26,8 +27,8 @@ pub(crate) fn tab_list(tabs: &[PageTarget], current: &str) -> Outcome {
             let mark = if tab.target_id == current { '*' } else { ' ' };
             format!(
                 "{mark}[{index}] {} {} id={}",
-                quote_text(&tab.title),
-                tab.url,
+                quote_text(&shown_title(&tab.title, &tab.url)),
+                redact_url(&tab.url),
                 short_id(&tab.target_id)
             )
         })
@@ -39,8 +40,8 @@ pub(crate) fn tab_list(tabs: &[PageTarget], current: &str) -> Outcome {
             json!({
                 "index": index,
                 "id": tab.target_id,
-                "url": tab.url,
-                "title": tab.title,
+                "url": redact_url(&tab.url),
+                "title": shown_title(&tab.title, &tab.url),
                 "current": tab.target_id == current,
             })
         })

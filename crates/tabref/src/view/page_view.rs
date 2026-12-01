@@ -16,6 +16,7 @@ use super::view_options::ViewOptions;
 use super::view_scope::ViewScope;
 use super::view_subject::ViewSubject;
 use crate::output::outcome::Outcome;
+use crate::output::url_secrets::{redact_url, shown_title};
 
 /// Prints the page from `input` as `options` and `scope` say: a header,
 /// dialogs and overlays first, the content in reading order within the
@@ -111,8 +112,8 @@ pub(crate) fn page_view(
 fn header(subject: &ViewSubject<'_>, options: &ViewOptions) -> String {
     let mut text = format!(
         "page {} {}",
-        quote_text(subject.info.title.trim()),
-        subject.info.url
+        quote_text(&shown_title(subject.info.title.trim(), &subject.info.url)),
+        redact_url(&subject.info.url)
     );
     if let (RefStyle::Short, Some(snapshot)) = (options.refs, subject.snapshot_id) {
         if subject.ref_count > 0 {
@@ -130,8 +131,8 @@ fn data(
 ) -> serde_json::Value {
     json!({
         "snapshot_id": subject.snapshot_id,
-        "url": subject.info.url,
-        "title": subject.info.title,
+        "url": redact_url(&subject.info.url),
+        "title": shown_title(&subject.info.title, &subject.info.url),
         "ref_count": subject.ref_count,
         "unreadable_frames": unread_frames(subject.skipped_frames),
         "skipped_frames": subject.skipped_frames,

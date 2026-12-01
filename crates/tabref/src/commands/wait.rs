@@ -14,6 +14,7 @@ use super::download_wait::wait_download;
 use super::target_spec::TargetSpec;
 use super::wait_condition::Condition;
 use crate::output::outcome::Outcome;
+use crate::output::url_secrets::redact_url;
 use crate::session::Session;
 use crate::view::find_matches::find_matches;
 
@@ -72,7 +73,7 @@ pub(crate) fn wait_for(
             let page = session.page()?;
             let reached = wait_for_url(session.connection(), &page, part, deadline)?
                 .ok_or_else(|| timed_out(condition, deadline))?;
-            Ok((reached, Value::Null))
+            Ok((redact_url(&reached).into_owned(), Value::Null))
         }
         Condition::Idle => {
             let page = session.page()?;

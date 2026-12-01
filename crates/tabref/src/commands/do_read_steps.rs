@@ -19,12 +19,13 @@ use super::find;
 use super::new_tab::{in_new_tab, new_tab_address, open_tab};
 use super::open::normalize_url;
 use super::open_settle::settle_after;
-use super::page_url::{resolve_url, short_url};
+use super::page_url::{resolve_url, shown_url};
 use super::page_view::{current_page_view, record_unread, unread_note};
 use super::step_done::StepDone;
 use super::target_spec::TargetSpec;
 use super::wait::wait_for;
 use super::wait_condition::Condition;
+use crate::output::url_secrets::{redact_url, shown_title};
 use crate::session::Session;
 use crate::view::node_line::quote_text;
 
@@ -124,7 +125,11 @@ fn opened_line(
                 let mut data = kept.data;
                 data["action"] = json!("open");
                 return Ok((
-                    format!("ok open {url}: {}", kept.text.replace('\n', "; ")),
+                    format!(
+                        "ok open {}: {}",
+                        redact_url(url),
+                        kept.text.replace('\n', "; ")
+                    ),
                     data,
                 ));
             }
@@ -136,7 +141,7 @@ fn opened_line(
         if !started.is_empty() {
             let lines: Vec<String> = started.iter().map(download_line).collect();
             let downloads: Vec<Value> = started.iter().map(download_json).collect();
-            let text = format!("ok open {url}: {}{said}", lines.join("; "));
+            let text = format!("ok open {}: {}{said}", redact_url(url), lines.join("; "));
             let mut data =
                 json!({ "action": "open", "opened": "download", "downloads": downloads });
             if !dialogs.is_empty() {
@@ -152,10 +157,14 @@ fn opened_line(
         let info = PageInfo::read(session.connection(), &page.target_id, deadline)?;
         let text = format!(
             "ok open {} {}{said}",
-            short_url(from, &info.url),
-            quote_text(&info.title)
+            shown_url(from, &info.url),
+            quote_text(&shown_title(&info.title, &info.url))
         );
-        let mut data = json!({ "action": "open", "url": info.url, "title": info.title });
+        let mut data = json!({
+            "action": "open",
+            "url": redact_url(&info.url),
+            "title": shown_title(&info.title, &info.url),
+        });
         if !dialogs.is_empty() {
             data["dialogs"] = json!(dialogs);
         }
@@ -178,7 +187,7 @@ pub(crate) fn expect_step(
     let (detail, extra) = wait_for(session, &condition, deadline, false)?;
     let mut text = format!("ok {}", step.source);
     match condition {
-        Condition::Url(_) => text.push_str(&format!(" ({})", short_url(&detail, &detail))),
+        Condition::Url(_) => text.push_str(&format!(" ({})", shown_url(&detail, &detail))),
         Condition::Download => text.push_str(&format!(": {detail}")),
         _ => {}
     }
