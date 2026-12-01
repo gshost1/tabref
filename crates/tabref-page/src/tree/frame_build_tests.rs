@@ -160,5 +160,8 @@ fn the_value_of_a_password_input_is_hidden_at_a_fixed_length() {
     };
     let roots = build_frame(nodes(sample()), &context);
     let field = &roots[0].children[2];
-    assert_eq!(field.node.identity.value.as_deref(), Some(crate::HIDDEN_VALUE));
+    assert_eq!(
+        field.node.identity.value.as_deref(),
+        Some(crate::HIDDEN_VALUE)
+    );
 }

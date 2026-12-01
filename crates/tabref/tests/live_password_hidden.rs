@@ -100,12 +100,14 @@ fn a_failing_batch_after_a_fill_hides_the_password_in_its_page_view() {
     assert!(!run.ok, "{}", printed(&run));
     assert_hidden("do failure view", &run);
     assert!(
-        run.stderr.contains(&format!("textbox Password = \"{HIDDEN}\" (type=password)")),
+        run.stderr
+            .contains(&format!("textbox Password = \"{HIDDEN}\" (type=password)")),
         "{}",
         run.stderr
     );
     assert!(
-        run.stderr.contains(&format!("ok fill \"Password\" \"\" -> \"{HIDDEN}\"")),
+        run.stderr
+            .contains(&format!("ok fill \"Password\" \"\" -> \"{HIDDEN}\"")),
         "{}",
         run.stderr
     );
@@ -151,11 +153,16 @@ fn page_views_readings_and_searches_hide_password_values() {
     let snap = tabref.ok(&["snap"]);
     assert_hidden("snap", &snap);
     assert!(
-        snap.stdout.contains(&format!("textbox Old = \"{HIDDEN}\" (type=password)")),
+        snap.stdout
+            .contains(&format!("textbox Old = \"{HIDDEN}\" (type=password)")),
         "{}",
         snap.stdout
     );
-    assert!(snap.stdout.contains("textbox User = \"alice\""), "{}", snap.stdout);
+    assert!(
+        snap.stdout.contains("textbox User = \"alice\""),
+        "{}",
+        snap.stdout
+    );
     assert_hidden("snap --json", &tabref.ok(&["--json", "snap"]));
     assert_hidden("read", &tabref.ok(&["read"]));
     let found = tabref.ok(&["find", "attrsecret9"]);
@@ -204,7 +211,9 @@ fn a_value_wait_and_a_revealed_field_hide_the_password() {
     let revealed = tabref.ok(&["click", "More"]);
     assert_hidden("change report", &revealed);
     assert!(
-        revealed.stdout.contains(&format!("textfield \"PIN\" value=\"{HIDDEN}\"")),
+        revealed
+            .stdout
+            .contains(&format!("textfield \"PIN\" value=\"{HIDDEN}\"")),
         "{}",
         revealed.stdout
     );

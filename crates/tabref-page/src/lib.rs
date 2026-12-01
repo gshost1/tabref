@@ -76,7 +76,6 @@ pub use outline::text_runs::{
 };
 pub use outline::text_search::search_text;
 pub use outline::url_resolve::{origin_of, resolve_href, short_href};
-pub use secret_value::{HIDDEN_VALUE, shown_value};
 pub use page::capture_watch::{
     CaptureWatch, IDLE_WAIT_MS, arm_capture_watch, check_capture_watch, has_closed_shadow_root,
 };
@@ -84,6 +83,7 @@ pub use page::evaluate::evaluate;
 pub use page::page_info::PageInfo;
 pub use page::page_text::page_text;
 pub use page::scroll_site::ScrollSite;
+pub use secret_value::{HIDDEN_VALUE, shown_value};
 pub use settle::action_settle::{follow_late_navigation, settle_action, watch_navigation};
 pub use settle::dialog_json::{DIALOG_OPENING, dialog_json, drain_dialogs, mark_other_tab};
 pub use settle::download_events::{

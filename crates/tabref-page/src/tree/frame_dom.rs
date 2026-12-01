@@ -4,8 +4,8 @@ use super::dom_display::collect_inline;
 use super::dom_facts::DomFacts;
 use super::dom_ids::{collect_clickable, collect_dom_ids};
 use super::owner_box::collect_owner_boxes;
-use super::secret_fields::collect_secret_fields;
 use super::owner_boxes::OwnerBoxes;
+use super::secret_fields::collect_secret_fields;
 use crate::outline::dom_parse::CAPTURED_STYLES;
 
 /// What one target's DOM capture gives a snapshot: the facts its tree build
