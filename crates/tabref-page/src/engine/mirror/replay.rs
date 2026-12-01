@@ -39,7 +39,14 @@ impl FrameDom {
             url: dump.url,
             title: dump.title,
             roots: dump.roots,
-            nodes: dump.nodes.into_iter().map(|node| (node.id, node)).collect(),
+            nodes: dump
+                .nodes
+                .into_iter()
+                .map(|mut node| {
+                    node.mask_password();
+                    (node.id, node)
+                })
+                .collect(),
             parents,
             nodes_left: dump.nodes_left,
             opaque: dump.opaque.into_iter().collect(),
@@ -146,6 +153,7 @@ impl FrameDom {
     fn edit(&mut self, id: NodeId, impact: &mut Impact, edit: impl FnOnce(&mut Node)) {
         if let Some(node) = self.nodes.get_mut(&id) {
             edit(node);
+            node.mask_password();
             impact.touched.insert(id);
         } else {
             self.unknown(impact);
@@ -216,7 +224,8 @@ impl FrameDom {
                 offset += 1;
             }
             self.parents.insert(root, target);
-            for node in tree.nodes {
+            for mut node in tree.nodes {
+                node.mask_password();
                 let id = node.id;
                 if self.nodes.contains_key(&id) {
                     return Err(AppError::internal("Mirror added a still-live node"));

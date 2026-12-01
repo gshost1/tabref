@@ -66,11 +66,12 @@ impl AxCache {
                 Err(error) if is_node_gone(&error) => None,
                 Err(error) => return Err(error),
             };
-            if let Some(id) = id.filter(|id| dom.nodes.contains_key(id)) {
+            if let Some((id, element)) = id.and_then(|id| Some((id, dom.nodes.get(&id)?))) {
                 if !cache.backends.contains_key(&id) {
                     cache.order.push(id);
                 }
-                if let Some(control) = control {
+                if let Some(mut control) = control {
+                    super::password::mask_ax(element, &mut control);
                     cache.controls.insert(id, control);
                 }
                 cache.backends.insert(id, backend);
@@ -87,7 +88,7 @@ impl AxCache {
         deadline: Deadline,
     ) -> Result<Vec<NodeId>, AppError> {
         let mut work = self.begin_refresh(dom, impact);
-        self.resume_refresh((conn, mirror, world), &mut work, deadline)?;
+        self.resume_refresh((conn, mirror, world), dom, &mut work, deadline)?;
         Ok(work.dirty)
     }
 
@@ -107,6 +108,7 @@ impl AxCache {
     pub fn resume_refresh(
         &mut self,
         (conn, mirror, world): (&mut CdpConnection, &Mirror, &FrameWorld),
+        dom: &FrameDom,
         work: &mut AxWork,
         deadline: Deadline,
     ) -> Result<(), AppError> {
@@ -141,7 +143,10 @@ impl AxCache {
                     .iter()
                     .find(|node| node.backend_dom_node_id == Some(*backend))
                     .and_then(control);
-                if let Some(control) = found {
+                if let Some(mut control) = found
+                    && let Some(element) = dom.nodes.get(id)
+                {
+                    super::password::mask_ax(element, &mut control);
                     self.controls.insert(*id, control);
                 } else {
                     self.controls.remove(id);

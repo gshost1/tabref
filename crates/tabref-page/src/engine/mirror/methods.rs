@@ -286,7 +286,7 @@ impl Engine for MirrorEngine {
     ) -> Result<ElementReading, AppError> {
         self.sync(tab, deadline)?;
         let (page, token) = self.token(tab, id, deadline)?;
-        crate::read_element(self.connection.connection(), &page, &token, deadline)
+        super::password::read_element(self.connection.connection(), &page, &token, deadline)
     }
 
     fn wait(

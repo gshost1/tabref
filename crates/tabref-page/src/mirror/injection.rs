@@ -26,7 +26,12 @@ impl Injection {
         );
         let binding = format!("__tabref_{token}");
         Self {
-            source: OBSERVER_SOURCE.replace("__TABREF_BINDING_NAME__", &json!(binding).to_string()),
+            source: OBSERVER_SOURCE
+                .replace("__TABREF_BINDING_NAME__", &json!(binding).to_string())
+                .replace(
+                    "__TABREF_HIDDEN_VALUE__",
+                    &json!(super::password::HIDDEN_VALUE).to_string(),
+                ),
             world: format!("tabref-mirror-{token}"),
             binding,
             scripts: HashMap::new(),

@@ -3,6 +3,8 @@
 mod common;
 #[path = "live_mirror_engine/fixtures.rs"]
 mod fixtures;
+#[path = "live_mirror_engine/password.rs"]
+mod password;
 #[path = "live_mirror_engine/review.rs"]
 mod review;
 

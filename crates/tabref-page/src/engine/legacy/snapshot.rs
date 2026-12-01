@@ -108,6 +108,7 @@ impl LegacyEngine<'_> {
     ) -> Result<PageModel, AppError> {
         let mut model = self
             .model_from_capture(tab, (None, None), deadline, |capture| {
+                super::super::mirror::password::mask_capture(&mut capture.input);
                 let mut hidden_refs = HashSet::new();
                 for tree in capture
                     .input

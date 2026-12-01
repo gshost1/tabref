@@ -2,6 +2,7 @@
   const key = Symbol.for('tabref.mirror.v1');
   if (globalThis[key]) return;
   const binding = globalThis[__TABREF_BINDING_NAME__];
+  const hiddenValue = __TABREF_HIDDEN_VALUE__;
   const doc = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     byte => byte.toString(16).padStart(2, '0')).join('');
   const ids = new WeakMap([[document, 0]]);
@@ -71,9 +72,19 @@
     return node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.TEXT_NODE;
   }
 
+  function shownValue(node, value) {
+    return value && node instanceof HTMLInputElement && node.type === 'password'
+      ? hiddenValue : value.toWellFormed();
+  }
+
+  function attributeValue(node, namespace, name, value) {
+    return value === null ? null
+      : (!namespace && name === 'value' ? shownValue(node, value) : value.toWellFormed());
+  }
+
   function properties(node) {
     const value = {};
-    if (typeof node.value === 'string') value.value = node.value.toWellFormed();
+    if (typeof node.value === 'string') value.value = shownValue(node, node.value);
     if (typeof node.checked === 'boolean') value.checked = node.checked;
     if (typeof node.selectedIndex === 'number') value.selectedIndex = node.selectedIndex;
     if (node instanceof HTMLSelectElement && node.multiple) {
@@ -96,7 +107,8 @@
     return {
       id, k: 'el', tag: node.localName.toWellFormed(), kids: [],
       attrs: Object.fromEntries(Array.from(node.attributes,
-        attr => [attrKey(attr.namespaceURI, attr.localName), attr.value.toWellFormed()])),
+        attr => [attrKey(attr.namespaceURI, attr.localName),
+          attributeValue(node, attr.namespaceURI, attr.localName, attr.value)])),
       ...properties(node),
     };
   }
@@ -183,7 +195,7 @@
     collect(observer.takeRecords());
     const id = identify(target);
     if (controls.has(id)) controls.set(id, fields);
-    append({record: {t: 'prop', id, ...fields}});
+    append({propTarget: target, record: {t: 'prop', id, ...fields}});
   }
 
   const controlTags = new Set(['input', 'textarea', 'select', 'details', 'dialog']);
@@ -220,7 +232,7 @@
       const fields = properties(control);
       if (JSON.stringify(fields) !== JSON.stringify(previous)) {
         controls.set(id, fields);
-        append({record: {t: 'prop', id, ...fields}});
+        append({propTarget: control, record: {t: 'prop', id, ...fields}});
       }
     }
   }
@@ -304,14 +316,18 @@
   }
 
   function recordFor(entry, history) {
-    if (entry.record) return entry.record;
+    if (entry.record) {
+      const {record, propTarget} = entry;
+      if (typeof record.value === 'string') record.value = shownValue(propTarget, record.value);
+      return record;
+    }
     const {mutation} = entry;
     const {target} = mutation;
     switch (mutation.type) {
       case 'attributes': {
         const {attributeNamespace: ns, attributeName: name} = mutation;
         return {t: 'attr', id: identify(target), name: attrKey(ns, name),
-          value: target.getAttributeNS(ns, name)?.toWellFormed() ?? null};
+          value: attributeValue(target, ns, name, target.getAttributeNS(ns, name))};
       }
       case 'characterData':
         return included(target) ? {t: 'text', id: identify(target), text: target.data.toWellFormed()} : null;
@@ -339,6 +355,15 @@
     for (const entry of entries) {
       const record = recordFor(entry, history);
       if (record) yield record;
+      const mutation = entry.mutation;
+      if (mutation?.type === 'attributes' && !mutation.attributeNamespace &&
+          mutation.attributeName === 'type' && mutation.target instanceof HTMLInputElement) {
+        const target = mutation.target;
+        const id = identify(target);
+        yield {t: 'attr', id, name: 'value',
+          value: attributeValue(target, null, 'value', target.getAttribute('value'))};
+        yield {t: 'prop', id, ...properties(target)};
+      }
     }
     for (const root of fresh) {
       let ancestor = root.host.getRootNode();

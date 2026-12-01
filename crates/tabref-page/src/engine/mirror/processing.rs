@@ -238,8 +238,12 @@ impl Frame {
             )?);
             refresh.facts.clear();
         }
-        self.ax
-            .resume_refresh((conn, mirror, &self.world), &mut refresh.ax, deadline)?;
+        self.ax.resume_refresh(
+            (conn, mirror, &self.world),
+            &self.dom,
+            &mut refresh.ax,
+            deadline,
+        )?;
         self.projection.invalidate(
             &Input {
                 tab,

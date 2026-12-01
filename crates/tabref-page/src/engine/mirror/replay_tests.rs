@@ -13,6 +13,31 @@ fn frame(nodes_left: usize) -> Result<FrameDom, serde_json::Error> {
 }
 
 #[test]
+fn ingest_masks_password_dump_and_records() -> Result<(), Box<dyn std::error::Error>> {
+    let mut dom = FrameDom::new(serde_json::from_value(json!({
+        "doc":"d", "url":"about:blank", "seq":1, "roots":[1], "nodes_left":0,
+        "nodes":[{"id":1,"k":"el","tag":"input","attrs":{"type":"PASSWORD","value":"clear"},"value":"clear"}]
+    }))?);
+    let mask = crate::mirror::password::HIDDEN_VALUE;
+    assert_eq!(dom.nodes[&1].properties.value.as_deref(), Some(mask));
+    assert_eq!(dom.nodes[&1].attrs["value"], mask);
+    dom.replay(serde_json::from_value(json!({
+        "doc":"d", "url":"about:blank", "seq":2, "v":1,
+        "records":[
+            {"t":"attr","id":1,"name":"value","value":"clear again"},
+            {"t":"prop","id":1,"value":""},
+            {"t":"children","target":0,"prev":1,"removed":[],"added":[{"root":2,"nodes":[
+                {"id":2,"k":"el","tag":"input","attrs":{"role":"password"},"value":"clear"}
+            ]}]}
+        ]
+    }))?)?;
+    assert_eq!(dom.nodes[&1].attrs["value"], mask);
+    assert_eq!(dom.nodes[&1].properties.value.as_deref(), Some(""));
+    assert_eq!(dom.nodes[&2].properties.value.as_deref(), Some(mask));
+    Ok(())
+}
+
+#[test]
 fn retained_records_apply_alongside_budget_gaps() -> Result<(), Box<dyn std::error::Error>> {
     let mut dom = frame(10)?;
     let impact = dom

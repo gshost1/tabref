@@ -27,7 +27,7 @@ impl LegacyEngine<'_> {
         deadline: Deadline,
     ) -> Result<Vec<Hit>, AppError> {
         Ok(self
-            .search_with_tokens(tab, text, role, deadline)?
+            .search_hits(tab, (text, role), deadline, false)?
             .into_iter()
             .map(|(hit, _, _)| hit)
             .collect())
@@ -40,7 +40,20 @@ impl LegacyEngine<'_> {
         role: Option<&str>,
         deadline: Deadline,
     ) -> Result<Vec<SearchHit>, AppError> {
-        let capture = self.capture(tab, deadline)?;
+        self.search_hits(tab, (text, role), deadline, true)
+    }
+
+    fn search_hits(
+        &mut self,
+        tab: &TabId,
+        (text, role): (&str, Option<&str>),
+        deadline: Deadline,
+        mask_passwords: bool,
+    ) -> Result<Vec<SearchHit>, AppError> {
+        let mut capture = self.capture(tab, deadline)?;
+        if mask_passwords {
+            super::super::mirror::password::mask_capture(&mut capture.input);
+        }
         let (matches, _) = crate::search_text(&capture.input, text, usize::MAX);
         self.identities
             .entry(tab.clone())

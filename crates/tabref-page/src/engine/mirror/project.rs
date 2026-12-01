@@ -272,15 +272,6 @@ impl Projection {
             } else {
                 vec![]
             };
-            let value = match tag {
-                "select" => options
-                    .iter()
-                    .find(|option| option.selected)
-                    .map(|option| option.label.clone()),
-                "textarea" => node.properties.value.clone(),
-                "input" if ax.role == "textfield" => node.properties.value.clone(),
-                _ => None,
-            };
             Some(Item::Control(Control {
                 id,
                 stable: stable(&input.dom.url, &ax.role, &name),
@@ -296,10 +287,8 @@ impl Projection {
                             .starts_with("javascript:")
                     })
                     .map(|href| crate::outline::url_resolve::resolve_href(&input.dom.url, href)),
-                value: value
-                    .or_else(|| ax.value.clone())
-                    .filter(|value| !value.is_empty()),
-                states: ax.states.clone(),
+                value: super::password::control_value(node, ax, &options),
+                states: super::password::control_states(node, ax),
                 options,
                 clickable: ax.clickable,
                 addressable: true,

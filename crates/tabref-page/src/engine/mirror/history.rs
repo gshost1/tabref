@@ -60,6 +60,10 @@ impl ModelHistory {
         let navigated = document != previous.document;
         let records = if navigated {
             Some(Vec::new())
+        } else if super::password::clear_to_password(current, &model) {
+            self.versions.clear();
+            self.record_count = 0;
+            None
         } else {
             diff(current, &model, self.config.record_cap)
         };

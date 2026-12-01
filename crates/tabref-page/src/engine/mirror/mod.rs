@@ -7,6 +7,7 @@ mod live;
 mod methods;
 mod model;
 mod options;
+pub(super) mod password;
 mod processing;
 mod project;
 mod recording;

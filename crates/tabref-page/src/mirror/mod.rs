@@ -3,6 +3,7 @@ mod injection;
 mod lookup;
 mod observer;
 mod opaque;
+pub(crate) mod password;
 mod pierced;
 mod sequence;
 mod wire;
