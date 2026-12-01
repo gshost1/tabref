@@ -1,6 +1,6 @@
 # Engine ⇄ surface contract, tabref 0.3
 
-Status: v2 (2026-11-30), folds in the engine, surface and gates lead reviews
+Status: v3 (2026-11-30), folds in the engine, surface and gates lead reviews
 (`worker-reports/mirror-0.3/lead-{engine,surface,gates}.md`) and agent-data-gen's §4 review
 (`agent-data-gen-section4.md`); finding ids in brackets (E- engine, B/N surface, G- gates, ADG-).
 Owner: the 0.3 orchestrator. Changes go through the orchestrator only; each change bumps
@@ -76,7 +76,7 @@ Frames    { stats: FrameStats, skipped: Vec<SkippedFrame> }
 Truncation{ frames: Vec<{ frame: String, nodes_left: u32 }> }
 ```
 
-- `dialogs` is a synthetic container Block (kind `Dialogs`, its own NodeId) whose items are the dialog
+- `dialogs` is a synthetic container Block (kind `BlockKind::Dialogs`, its own NodeId) whose items are the dialog
   blocks, so a dialog opening is `Added { parent: dialogs.id }` and an element lifted into an overlay
   is `Moved` [B8, E-F2].
 - Text run ids anchor on the run's first DOM text node; a run that splits or merges is
@@ -101,13 +101,14 @@ ChangeSet { from: u64, to: u64, navigated: bool, overflow: bool, coverage: Cover
             churn: Vec<NodeId>, records: Vec<Change> }
 Coverage  { unread_frames: u32, unchecked_blocks: u32 }
 Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
-          | Removed  { id: NodeId, item: Item }              // the item as it was [B5]
+          | Removed  { id: NodeId, item: Item }              // the item at removal [B5]
           | Moved    { id: NodeId, parent: NodeId, after: Option<NodeId> }
           | Text     { id: NodeId, old: String, new: String }
           | Value    { id: NodeId, old: Option<String>, new: Option<String> }
           | States   { id: NodeId, added: Vec<String>, removed: Vec<String> }
           | Replaced { id: NodeId, item: Item }              // Text or Control, any other field [B4]
-          | BlockMeta{ id: NodeId, kind: BlockKind, key: Option<String>, label: Option<String> }
+          | BlockMeta{ id: NodeId, kind: BlockKind, key: Option<String>, label: Option<String>,
+                       stable: Option<StableKey> }
           | Meta     { frames: Frames, truncated: Option<Truncation>, ref_order: Vec<RefNode> }
           | Title    { old: String, new: String }
           | Url      { old: String, new: String }
@@ -116,7 +117,8 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 - **Reading records:** `after: None` = first child. `Added` carries only nodes new to the model; an
   `Added` Block carries its subtree and no separate records follow for its children. A node already
   in the model enters a new parent only by `Moved` [E-F2]. `Replaced` never targets a Block
-  (use `BlockMeta`). `Meta` appears at most once per set, last.
+  (use `BlockMeta`). Compare `Removed.item` with the item at the moment of removal in `apply`.
+  `Meta` appears at most once per set, last.
 - **Invariant:** for every ChangeSet with `navigated == false && overflow == false`,
   `apply(model(from), set) == model(to)` [G-F1].
 - **Net change:** `changes_since` returns the net change over the range: at most one
@@ -128,8 +130,11 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
   records: [] }`. `Gone` only for a version this instance never issued (salt mismatch, restart) or one
   older than history (`history_versions`, default 64, or `record_cap` records, whichever is less)
   [G-F2, E-F13].
-- **Order is fixed** so recordings replay byte for byte: records sort by the affected node's document
-  order (body before dialogs; `Title`, `Url` first, `Meta` last), ties by variant order above [ADG-8].
+- **Order is fixed** so recordings replay byte for byte: dependencies first (a `Moved` out of a block
+  precedes its `Removed`; a parent's `Added` precedes anything placed in it). Independent records sort
+  by the affected node's document order (body before dialogs), using the old model (`from`) for
+  `Removed` and the new model (`to`) for other nodes; ties by variant order above. `Title`, `Url` are
+  first and `Meta` last [ADG-8].
 - **Background churn:** `ChangeSet.churn: Vec<NodeId>` lists ids that changed in at least 2 of the last
   8 versions before the range began (tickers, clocks). The surface prints the action's own changes
   first and folds churn ids into one line [ADG-5].
@@ -192,6 +197,8 @@ LegacyReport { page: PageChanges, settle: SettleOutcome }   // contract::legacy,
   `Hit { hits: usize, section: Vec<String>, line: String, control: Option<Control>, hidden: bool,
   expander: Option<Control> }` (0.2's TextMatch with ids) [N1, E-F10].
 - `read_element(tab, NodeId) -> ElementReading`, `wait(tab, WaitFor, Deadline) -> WaitOutcome`.
+  `WaitFor` covers text, gone, url, idle, element state, and download. The element-state condition
+  and result reuse `ElementState` and `StateWait`.
   `main_text` is dropped; `read` uses the model's main block, picked by the surface [N3].
 - `eval(tab, expr) -> Json`; `screenshot(tab, Option<NodeId>) -> Png`.
 - `tabs() -> Vec<TabInfo { id, index, url, title }>`; `open(url, new_tab) -> OpenOutcome { tab, url,
