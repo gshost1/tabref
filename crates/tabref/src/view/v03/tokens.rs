@@ -59,6 +59,34 @@ pub(super) fn control_token(
     page_url: &str,
     full: bool,
 ) -> Escaped {
+    format_control(
+        control,
+        number,
+        page_url,
+        if full {
+            Options::Full
+        } else {
+            Options::Compact
+        },
+    )
+}
+
+pub(super) fn receipt_token(control: &Control, number: Option<u32>, page_url: &str) -> String {
+    format_control(control, number, page_url, Options::Omit).text
+}
+
+enum Options {
+    Compact,
+    Full,
+    Omit,
+}
+
+fn format_control(
+    control: &Control,
+    number: Option<u32>,
+    page_url: &str,
+    options: Options,
+) -> Escaped {
     let mut output = control_identity(
         control,
         number,
@@ -81,7 +109,8 @@ pub(super) fn control_token(
         output.push_str(" = ");
         output.append(&quote_value(value, 80));
     }
-    if !control.options.is_empty() {
+    if !matches!(options, Options::Omit) && !control.options.is_empty() {
+        let full = matches!(options, Options::Full);
         output.push_str(" options: ");
         let count = if full { control.options.len() } else { 20 };
         for (index, option) in control.options.iter().take(count).enumerate() {

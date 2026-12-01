@@ -81,8 +81,11 @@
               },
               "href": null,
               "value": null,
-              "states": [],
-              "options": [],
+              "states": ["focused"],
+              "options": [
+                {"label": "S", "value": "S", "selected": false},
+                {"label": "M", "value": "M", "selected": true}
+              ],
               "clickable": true,
               "addressable": true
             }

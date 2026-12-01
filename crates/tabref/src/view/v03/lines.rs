@@ -5,6 +5,7 @@ use super::ref_book::Numbering;
 use super::tokens::control_token;
 
 pub(super) const PACK_MAX: usize = 110;
+const SHORT_TEXT_MAX: usize = 40;
 
 pub(super) enum Part<'a> {
     Text(NodeId, String),
@@ -13,6 +14,10 @@ pub(super) enum Part<'a> {
 }
 
 impl Part<'_> {
+    fn long_text(&self) -> bool {
+        matches!(self, Self::Text(_, text) if text.chars().count() > SHORT_TEXT_MAX)
+    }
+
     fn render(
         &self,
         numbers: &mut Numbering<'_>,
@@ -174,12 +179,14 @@ impl Line<'_> {
             let mark = numbers.mark();
             let mut proposed = prefix.clone();
             join(&mut proposed, &self.prefix);
-            for part in &self.parts {
+            for (index, part) in self.parts.iter().enumerate() {
                 let (text, _, _) = part.render(numbers, url, full);
-                append(&mut proposed, part, &text);
+                append(&mut proposed, part, &text, self.flow_separator(index));
             }
             numbers.rewind(mark);
-            if depth * 2 + proposed.text.chars().count() <= PACK_MAX {
+            if !(self.wrap && self.parts.iter().any(Part::long_text))
+                && depth * 2 + proposed.text.chars().count() <= PACK_MAX
+            {
                 join(&mut prefix, &self.prefix);
                 ids.insert(0, title.id);
             } else {
@@ -201,17 +208,17 @@ impl Line<'_> {
         } else {
             prefix.append(&self.prefix);
         }
-        let mut previous_control = false;
         let mut spans = Vec::new();
-        for part in &self.parts {
+        for (index, part) in self.parts.iter().enumerate() {
             let mark = numbers.mark();
             let (mut text, mut id, mut reference) = part.render(numbers, url, full);
             let control = matches!(part, Part::Control(_));
+            let separator = self.flow_separator(index);
             if self.wrap
-                && previous_control
-                && control
-                && depth * 2 + prefix.text.chars().count() + 1 + text.text.chars().count()
-                    > PACK_MAX
+                && !spans.is_empty()
+                && (part.long_text()
+                    || self.parts[index - 1].long_text()
+                    || packed_width(depth, &prefix, part, &text, separator) > PACK_MAX)
             {
                 numbers.rewind(emit(
                     output(
@@ -230,7 +237,8 @@ impl Line<'_> {
                     bullet = false;
                 }
             }
-            let start = append(&mut prefix, part, &text);
+            let separator = if spans.is_empty() { "" } else { separator };
+            let start = append(&mut prefix, part, &text, separator);
             if let Some(id) = id {
                 let end = depth * 2 + prefix.text.len();
                 spans.push(Span {
@@ -242,13 +250,24 @@ impl Line<'_> {
                     atomic: control,
                 });
             }
-            previous_control = control;
         }
         if !prefix.text.trim().is_empty() {
             numbers.rewind(emit(
                 output(depth, prefix, ids, spans, numbers.mark()),
                 before,
             ));
+        }
+    }
+
+    fn flow_separator(&self, index: usize) -> &'static str {
+        if self.wrap
+            && index > 0
+            && (matches!(self.parts[index - 1], Part::Text(..))
+                || matches!(self.parts[index], Part::Text(..)))
+        {
+            " · "
+        } else {
+            ""
         }
     }
 }
@@ -288,9 +307,25 @@ fn output(depth: usize, text: Escaped, ids: Vec<NodeId>, spans: Vec<Span>, after
     }
 }
 
-fn append(prefix: &mut Escaped, part: &Part<'_>, text: &Escaped) -> usize {
+fn packed_width(
+    depth: usize,
+    prefix: &Escaped,
+    part: &Part<'_>,
+    text: &Escaped,
+    separator: &str,
+) -> usize {
+    let mut proposed = prefix.clone();
+    append(&mut proposed, part, text, separator);
+    depth * 2 + proposed.text.chars().count()
+}
+
+fn append(prefix: &mut Escaped, part: &Part<'_>, text: &Escaped, separator: &str) -> usize {
     if !matches!(part, Part::Separator(_)) && !text.text.is_empty() {
-        space(prefix);
+        if separator.is_empty() {
+            space(prefix);
+        } else {
+            prefix.push_str(separator);
+        }
     }
     let start = prefix.text.len();
     if matches!(part, Part::Text(..)) {

@@ -139,6 +139,10 @@ impl<'a> Layout<'a> {
             && line.title.is_none()
             && line.prefix.text.is_empty()
             && line.window.is_none()
+            && !block
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::Block(_)))
             && (!matches!(block.kind, BlockKind::Frame) || block.label.is_none())
         {
             line.depth = depth;
@@ -198,26 +202,19 @@ impl<'a> Layout<'a> {
             wrap: true,
             ..Line::default()
         };
-        for item in items {
-            match item {
-                Flow::Text(id, text) => {
-                    let mut text = squash(text);
-                    if text.is_empty() {
-                        continue;
-                    }
+        line.parts = nonduplicated_parts(items)
+            .map(|part| match part {
+                Part::Text(id, mut text) => {
                     let len = text.chars().count();
                     if !self.opts.full && len > PROSE_MAX {
                         text = cut_chars(&text, PROSE_MAX);
                         line.paragraph_cut += 1;
                     }
-                    line.parts.push(Part::Text(*id, text));
+                    Part::Text(id, text)
                 }
-                Flow::Control(control) if has_token(control) => {
-                    line.parts.push(Part::Control(control))
-                }
-                Flow::Control(_) => {}
-            }
-        }
+                part => part,
+            })
+            .collect();
         if !line.parts.is_empty() {
             self.lines.push(line);
         }
@@ -235,21 +232,56 @@ pub(super) fn label_line<'a>(block: &Block, label: impl Into<Escaped>, depth: us
 
 pub(super) fn inline_parts(block: &Block) -> Vec<Part<'_>> {
     let mut parts = Vec::new();
+    let mut flow = Vec::new();
     for item in &block.items {
         match item {
-            Item::Text { id, text } => {
-                let text = squash(text);
-                if !text.is_empty() {
-                    parts.push(Part::Text(*id, text));
+            Item::Text { id, text } => flow.push(Flow::Text(*id, text)),
+            Item::Control(control) => flow.push(Flow::Control(control)),
+            Item::Block(_) | Item::Break { .. } => {
+                parts.extend(nonduplicated_parts(&flow));
+                flow.clear();
+                if let Item::Block(inner) = item {
+                    parts.extend(inline_parts(inner));
                 }
             }
-            Item::Control(control) if has_token(control) => parts.push(Part::Control(control)),
-            Item::Control(_) => {}
-            Item::Block(inner) => parts.extend(inline_parts(inner)),
-            Item::Break { .. } => {}
         }
     }
+    parts.extend(nonduplicated_parts(&flow));
     parts
+}
+
+fn nonduplicated_parts<'a>(items: &[Flow<'a>]) -> impl Iterator<Item = Part<'a>> {
+    let parts: Vec<_> = items
+        .iter()
+        .filter_map(|item| match item {
+            Flow::Text(id, text) => {
+                let text = squash(text);
+                (!text.is_empty()).then_some(Part::Text(*id, text))
+            }
+            Flow::Control(control) if has_token(control) => Some(Part::Control(control)),
+            Flow::Control(_) => None,
+        })
+        .collect();
+    let redundant: Vec<_> = parts
+        .iter()
+        .enumerate()
+        .map(|(index, part)| {
+            let Part::Text(_, text) = part else {
+                return false;
+            };
+            [index.checked_sub(1), Some(index + 1)]
+                .into_iter()
+                .flatten()
+                .filter_map(|neighbor| parts.get(neighbor))
+                .any(
+                    |part| matches!(part, Part::Control(control) if squash(&control.name) == *text),
+                )
+        })
+        .collect();
+    parts
+        .into_iter()
+        .zip(redundant)
+        .filter_map(|(part, redundant)| (!redundant).then_some(part))
 }
 
 pub(super) enum Node<'a> {
