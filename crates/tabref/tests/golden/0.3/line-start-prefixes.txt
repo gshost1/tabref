@@ -1,0 +1,14 @@
+page "Line starts" https://fixture.test/page
+table 1 row:
+  \- 3 | x
+\# Notes: hi
+\# Separate:
+  a
+  b
+1 item:
+- # x
+nav: # literal
+\list heading:
+  1 item:
+  - one
+-- 12 lines, 120 chars, all shown

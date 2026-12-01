@@ -1,0 +1,12 @@
+{
+  "from": 1,
+  "to": 2,
+  "navigated": false,
+  "overflow": true,
+  "coverage": {
+    "unread_frames": 0,
+    "unchecked_blocks": 0
+  },
+  "churn": [],
+  "records": []
+}

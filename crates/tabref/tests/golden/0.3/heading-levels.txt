@@ -1,0 +1,5 @@
+page "Headings" https://fixture.test/page
+# Low
+### Middle
+###### High
+-- 3 lines, 29 chars, all shown

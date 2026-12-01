@@ -1,0 +1,6 @@
+page "Cards" https://fixture.test/page
+2 items:
+intro
+- Card: Apple
+- Pear
+-- 4 lines, 36 chars, all shown

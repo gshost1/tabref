@@ -1,0 +1,14 @@
+page "Unloaded" https://fixture.test/page
+[e55 button Outside]
+table "Files" 1 row:
+  Apple
+  … 40 more rows below: tabref do scroll down in "Files"
+3 items:
+- [e56 button First]
+- [e57 button Last]
+- [button Not addressable]
+… 40 more items below: tabref do scroll down e57
+table 1 row:
+  0
+  … 40 more rows below
+-- 12 lines, 273 chars, all shown

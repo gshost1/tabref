@@ -12,6 +12,7 @@ mod frame_skip_reason;
 mod frame_stats;
 mod locator;
 mod model;
+mod nested_removal;
 mod redact;
 #[doc(hidden)]
 pub mod role_words;

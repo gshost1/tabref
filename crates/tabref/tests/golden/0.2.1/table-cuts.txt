@@ -1,0 +1,68 @@
+$ tabref open --launch http://127.0.0.1:PORT/table.html --profile TMP/profile
+stdout:
+page "Inventory" http://127.0.0.1:PORT/table.html · refs eN = eN
+# Inventory
+table 45 rows: ID | Name | Price | Action
+  1001 | Item 1 | $1.00 | [e9 button Edit]
+  1002 | Item 2 | $2.00 | [e14 button Edit]
+  1003 | Item 3 | $3.00 | [e19 button Edit]
+  1004 | Item 4 | $4.00 | [e24 button Edit]
+  1005 | Item 5 | $5.00 | [e29 button Edit]
+  1006 | Item 6 | $6.00 | [e34 button Edit]
+  1007 | Item 7 | $7.00 | [e39 button Edit]
+  1008 | Item 8 | $8.00 | [e44 button Edit]
+  1009 | Item 9 | $9.00 | [e49 button Edit]
+  1010 | Item 10 | $10.00 | [e54 button Edit]
+  1011 | Item 11 | $11.00 | [e59 button Edit]
+  1012 | Item 12 | $12.00 | [e64 button Edit]
+  1013 | Item 13 | $13.00 | [e69 button Edit]
+  1014 | Item 14 | $14.00 | [e74 button Edit]
+  1015 | Item 15 | $15.00 | [e79 button Edit]
+  1016 | Item 16 | $16.00 | [e84 button Edit]
+  1017 | Item 17 | $17.00 | [e89 button Edit]
+  1018 | Item 18 | $18.00 | [e94 button Edit]
+  1019 | Item 19 | $19.00 | [e99 button Edit]
+  1020 | Item 20 | $20.00 | [e104 button Edit]
+  … 25 more rows (45 in all): tabref snap --rows 21-
+-- 23 lines, 1.0k chars; cut: 25 rows; more: tabref snap --rows 21- | tabref find <text>
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref snap --rows 21-24
+stdout:
+page "Inventory" http://127.0.0.1:PORT/table.html · refs eN = eN
+# Inventory
+table 45 rows: ID | Name | Price | Action
+  #21 1021 | Item 21 | $21.00 | [e109 button Edit]
+  #22 1022 | Item 22 | $22.00 | [e114 button Edit]
+  #23 1023 | Item 23 | $23.00 | [e119 button Edit]
+  #24 1024 | Item 24 | $24.00 | [e124 button Edit]
+  … 41 more rows (45 in all; #N is the Nth data row): tabref snap --rows 25-
+-- 7 lines, 335 chars; cut: 41 rows; more: tabref snap --rows 25- | tabref find <text>
+stderr:
+exit: 0
+
+$ tabref snap --to 5
+stdout:
+page "Inventory" http://127.0.0.1:PORT/table.html · refs eN = eN
+# Inventory
+table 45 rows: ID | Name | Price | Action
+  1001 | Item 1 | $1.00 | [e9 button Edit]
+  1002 | Item 2 | $2.00 | [e14 button Edit]
+  1003 | Item 3 | $3.00 | [e19 button Edit]
+-- shown 5 of 23 lines (185 of 1.0k chars); cut: lines 6- after --to, 25 rows; more: tabref snap --from 6 | tabref snap --rows 21- | tabref find <text>
+stderr:
+exit: 0
+
+$ tabref --json read --rows 21-24
+stdout:
+{"version":"1.0","ok":true,"command":"read","data":{"after_to":null,"chars_total":279,"complete":true,"first_cut_line":null,"frames_skipped":0,"lines":["# Inventory","table 45 rows: ID | Name | Price | Action","  #21 1021 | Item 21 | $21.00 | Edit","  #22 1022 | Item 22 | $22.00 | Edit","  #23 1023 | Item 23 | $23.00 | Edit","  #24 1024 | Item 24 | $24.00 | Edit","  … 41 more rows (45 in all; #N is the Nth data row): tabref read --rows 25-"],"lines_shown":7,"lines_total":7,"ref_count":0,"skipped_frames":[],"snapshot_id":null,"title":"Inventory","unreadable_frames":0,"url":"http://127.0.0.1:PORT/table.html"}}
+stderr:
+exit: 0
+
+$ tabref --json read --to 5
+stdout:
+{"version":"1.0","ok":true,"command":"read","data":{"after_to":6,"chars_total":749,"complete":false,"first_cut_line":null,"frames_skipped":0,"lines":["# Inventory","table 45 rows: ID | Name | Price | Action","  1001 | Item 1 | $1.00 | Edit","  1002 | Item 2 | $2.00 | Edit","  1003 | Item 3 | $3.00 | Edit"],"lines_shown":5,"lines_total":23,"ref_count":0,"skipped_frames":[],"snapshot_id":null,"title":"Inventory","unreadable_frames":0,"url":"http://127.0.0.1:PORT/table.html"}}
+stderr:
+exit: 0

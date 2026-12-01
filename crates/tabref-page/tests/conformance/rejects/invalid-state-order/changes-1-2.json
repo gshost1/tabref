@@ -1,0 +1,39 @@
+{
+  "from": 1,
+  "to": 2,
+  "navigated": false,
+  "overflow": false,
+  "coverage": {
+    "unread_frames": 0,
+    "unchecked_blocks": 0
+  },
+  "churn": [],
+  "records": [
+    {
+      "added": {
+        "parent": 100,
+        "after": null,
+        "item": {
+          "control": {
+            "id": 14,
+            "stable": {
+              "key": "field-14",
+              "ambiguous": false
+            },
+            "role": "textbox",
+            "name": "Queue",
+            "href": null,
+            "value": null,
+            "states": [
+              "required",
+              "disabled"
+            ],
+            "options": [],
+            "clickable": true,
+            "addressable": true
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "command": "open",
+  "session": {"next":173,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "http://127.0.0.1:PORT/frames",
+    "title": "Frames",
+    "body": {
+      "id": 11529215046068770986,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 11529215046068723424,
+            "kind": {"heading":1},
+            "items": [{"text":{"id":11529215046068715497,"text":"Story"}}],
+            "key": null,
+            "label": null,
+            "stable": {"key":"sk1:https://fixture.test/*:heading:Story","ambiguous":false}
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068739278,
+            "kind": "paragraph",
+            "items": [{"text":{"id":11529215046068731351,"text":"The council approved the new bridge on Tuesday."}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068763059,
+            "kind": "frame",
+            "items": [
+              {"text":{"id":11529215046068747205,"text":"Poll: should the bridge have a cycle lane?"}},
+              {
+                "control": {
+                  "id": 11529215046068755132,
+                  "stable": {"key":"sk1:https://fixture.test/*:button:Yes","ambiguous":false},
+                  "role": "button",
+                  "name": "Yes",
+                  "href": null,
+                  "value": null,
+                  "states": [],
+                  "options": [],
+                  "clickable": true,
+                  "addressable": true
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":11529215046068778913,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [{"id":11529215046068755132,"role":"button","name":"Yes"}],
+    "frames": {
+      "stats": {"shown":1,"tiny":1,"cross_origin":1,"empty":0,"unread":0},
+      "skipped": [{"frame_id":"pixel","url":"about:srcdoc","reason":"tiny","out_of_process":false}]
+    },
+    "truncated": null
+  },
+  "options": {}
+}

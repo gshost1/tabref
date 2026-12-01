@@ -1,0 +1,120 @@
+$ tabref open --launch http://127.0.0.1:PORT/change_report_meaningful.html --profile TMP/profile
+stdout:
+page "Meaningful changes" http://127.0.0.1:PORT/change_report_meaningful.html · refs eN = eN
+[e1 button Reveal controls]
+Balance 10
+-- 2 lines, 39 chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref click 'Reveal controls'
+stdout:
+clicked "Reveal controls"
+Balance {10 -> 20}
++ Retry ×2
+new e2 button "Retry"
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_meaningful.html
+stdout:
+page "Meaningful changes" http://127.0.0.1:PORT/change_report_meaningful.html · refs eN = eN
+[e3 button Reveal controls]
+Balance 10
+-- 2 lines, 39 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json click 'Reveal controls'
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"Balance {10 -> 20}"},{"count":2,"line":"+ Retry"}],"changes":["Balance {10 -> 20}","+ Retry ×2"],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":["e4 button \"Retry\""],"point":{"x":88.0,"y":22.0},"target":"\"Reveal controls\"","title":"Meaningful changes","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_meaningful.html"}}
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_custom_combo.html
+stdout:
+page "Category editor" http://127.0.0.1:PORT/change_report_custom_combo.html · refs eN = eN
+[e5 clickable Category] [e6 combobox Category = "News" (collapsed)]
+-- 1 lines, 68 chars, all shown
+stderr:
+exit: 0
+
+$ tabref click 'combobox "Category"'
+stdout:
+clicked "Category"
++ Engineering
++ Events
++ Features
++ Finance
++ Health
++ News
++ Opinion
++ Research
++ Science
++ Sports
++ Technology
+new e9 listbox "Category"
+new e10 option "Announcements"
+new e11 option "Arts"
+new e12 option "Business"
+new e13 option "Community"
+new e14 option "Culture"
+new e15 option "Design"
+new e16 option "Education"
++11 more new: tabref snap
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_custom_combo.html
+stdout:
+page "Category editor" http://127.0.0.1:PORT/change_report_custom_combo.html · refs eN = eN
+[e28 clickable Category] [e29 combobox Category = "News" (collapsed)]
+-- 1 lines, 70 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json click 'combobox "Category"'
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"+ Announcements"},{"count":1,"line":"+ Arts"},{"count":1,"line":"+ Business"},{"count":1,"line":"+ Community"},{"count":1,"line":"+ Culture"},{"count":1,"line":"+ Design"},{"count":1,"line":"+ Education"},{"count":1,"line":"+ Engineering"},{"count":1,"line":"+ Events"},{"count":1,"line":"+ Features"},{"count":1,"line":"+ Finance"},{"count":1,"line":"+ Health"},{"count":1,"line":"+ News"},{"count":1,"line":"+ Opinion"},{"count":1,"line":"+ Research"},{"count":1,"line":"+ Science"},{"count":1,"line":"+ Sports"},{"count":1,"line":"+ Technology"}],"changes":["+ Announcements","+ Arts","+ Business","+ Community","+ Culture","+ Design","+ Education","+ Engineering","+ Events","+ Features","+ Finance","+ Health","+ News","+ Opinion","+ Research","+ Science","+ Sports","+ Technology"],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":["e32 listbox \"Category\"","e33 option \"Announcements\"","e34 option \"Arts\"","e35 option \"Business\"","e36 option \"Community\"","e37 option \"Culture\"","e38 option \"Design\"","e39 option \"Education\"","e40 option \"Engineering\"","e41 option \"Events\"","e42 option \"Features\"","e43 option \"Finance\"","e44 option \"Health\"","e45 option \"News\"","e46 option \"Opinion\"","e47 option \"Research\"","e48 option \"Science\"","e49 option \"Sports\"","e50 option \"Technology\""],"point":{"x":100.0,"y":46.0},"target":"\"Category\"","title":"Category editor","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_custom_combo.html"}}
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_owned_combo.html
+stdout:
+page "Owned category editor" http://127.0.0.1:PORT/change_report_owned_combo.html · refs eN = eN
+[e51 combobox (collapsed)] [e52 textbox Search categories]
+-- 1 lines, 59 chars, all shown
+stderr:
+exit: 0
+
+$ tabref click 'Search categories'
+stdout:
+clicked "Search categories"
++ Engineering
++ Events
+new e53 listbox "Category"
+new e54 option "Announcements"
+new e55 option "Arts"
+new e56 option "Business"
+new e57 option "Community"
+new e58 option "Culture"
+new e59 option "Design"
+new e60 option "Education"
++2 more new: tabref snap
+stderr:
+exit: 0
+
+$ tabref open http://127.0.0.1:PORT/change_report_owned_combo.html
+stdout:
+page "Owned category editor" http://127.0.0.1:PORT/change_report_owned_combo.html · refs eN = eN
+[e63 combobox (collapsed)] [e64 textbox Search categories]
+-- 1 lines, 59 chars, all shown
+stderr:
+exit: 0
+
+$ tabref --json click 'Search categories'
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[{"count":1,"line":"+ Announcements"},{"count":1,"line":"+ Arts"},{"count":1,"line":"+ Business"},{"count":1,"line":"+ Community"},{"count":1,"line":"+ Culture"},{"count":1,"line":"+ Design"},{"count":1,"line":"+ Education"},{"count":1,"line":"+ Engineering"},{"count":1,"line":"+ Events"}],"changes":["+ Announcements","+ Arts","+ Business","+ Community","+ Culture","+ Design","+ Education","+ Engineering","+ Events"],"count":1,"dialogs":[],"distinct_changes_omitted":0,"navigated":false,"new":["e65 listbox \"Category\"","e66 option \"Announcements\"","e67 option \"Arts\"","e68 option \"Business\"","e69 option \"Community\"","e70 option \"Culture\"","e71 option \"Design\"","e72 option \"Education\"","e73 option \"Engineering\"","e74 option \"Events\""],"point":{"x":100.0,"y":22.0},"target":"\"Search categories\"","title":"Owned category editor","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/change_report_owned_combo.html"}}
+stderr:
+exit: 0

@@ -1,0 +1,47 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Landmarks",
+    "body": {
+      "id": 17529215046072585072,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 17529215046072560181,
+            "kind": {"landmark":"nav"},
+            "items": [{"text":{"id":17529215046072551884,"text":"Links"}}],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        },
+        {
+          "block": {
+            "id": 17529215046072576775,
+            "kind": {"landmark":"form"},
+            "items": [{"text":{"id":17529215046072568478,"text":"Fields"}}],
+            "key": null,
+            "label": null,
+            "stable": null,
+            "rows_below": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {"id":17529215046072593369,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null,"rows_below":null},
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

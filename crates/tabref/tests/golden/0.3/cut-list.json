@@ -1,0 +1,816 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "Sections",
+    "body": {
+      "id": 11529215046069200981,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 11529215046069193054,
+            "kind": "list",
+            "items": [
+              {
+                "block": {
+                  "id": 11529215046068725361,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068717434,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 1","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 1",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068741215,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068733288,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 2","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 2",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068757069,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068749142,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 3","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 3",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068772923,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068764996,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 4","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 4",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068788777,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068780850,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 5","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 5",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068804631,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068796704,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 6","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 6",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068820485,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068812558,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 7","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 7",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068836339,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068828412,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 8","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 8",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068852193,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068844266,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 9","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 9",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068868047,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068860120,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 10","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 10",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068883901,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068875974,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 11","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 11",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068899755,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068891828,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 12","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 12",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068915609,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068907682,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 13","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 13",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068931463,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068923536,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 14","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 14",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068947317,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068939390,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 15","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 15",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068963171,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068955244,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 16","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 16",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068979025,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068971098,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 17","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 17",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046068994879,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046068986952,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 18","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 18",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069010733,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046069002806,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 19","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 19",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069026587,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046069018660,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 20","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 20",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069042441,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046069034514,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 21","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 21",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069058295,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046069050368,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 22","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 22",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069074149,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046069066222,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 23","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 23",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069090003,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046069082076,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 24","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 24",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069105857,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046069097930,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 25","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 25",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069121711,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046069113784,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 26","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 26",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069137565,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046069129638,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 27","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 27",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069153419,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046069145492,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 28","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 28",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069169273,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046069161346,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 29","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 29",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              },
+              {
+                "block": {
+                  "id": 11529215046069185127,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "control": {
+                        "id": 11529215046069177200,
+                        "stable": {"key":"sk1:https://fixture.test/*:button:Section 30","ambiguous":false},
+                        "role": "button",
+                        "name": "Section 30",
+                        "href": null,
+                        "value": null,
+                        "states": [],
+                        "options": [],
+                        "clickable": true,
+                        "addressable": true
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null
+                }
+              }
+            ],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":11529215046069208908,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [
+      {"id":11529215046068717434,"role":"button","name":"Section 1"},
+      {"id":11529215046068733288,"role":"button","name":"Section 2"},
+      {"id":11529215046068749142,"role":"button","name":"Section 3"},
+      {"id":11529215046068764996,"role":"button","name":"Section 4"},
+      {"id":11529215046068780850,"role":"button","name":"Section 5"},
+      {"id":11529215046068796704,"role":"button","name":"Section 6"},
+      {"id":11529215046068812558,"role":"button","name":"Section 7"},
+      {"id":11529215046068828412,"role":"button","name":"Section 8"},
+      {"id":11529215046068844266,"role":"button","name":"Section 9"},
+      {"id":11529215046068860120,"role":"button","name":"Section 10"},
+      {"id":11529215046068875974,"role":"button","name":"Section 11"},
+      {"id":11529215046068891828,"role":"button","name":"Section 12"},
+      {"id":11529215046068907682,"role":"button","name":"Section 13"},
+      {"id":11529215046068923536,"role":"button","name":"Section 14"},
+      {"id":11529215046068939390,"role":"button","name":"Section 15"},
+      {"id":11529215046068955244,"role":"button","name":"Section 16"},
+      {"id":11529215046068971098,"role":"button","name":"Section 17"},
+      {"id":11529215046068986952,"role":"button","name":"Section 18"},
+      {"id":11529215046069002806,"role":"button","name":"Section 19"},
+      {"id":11529215046069018660,"role":"button","name":"Section 20"},
+      {"id":11529215046069034514,"role":"button","name":"Section 21"},
+      {"id":11529215046069050368,"role":"button","name":"Section 22"},
+      {"id":11529215046069066222,"role":"button","name":"Section 23"},
+      {"id":11529215046069082076,"role":"button","name":"Section 24"},
+      {"id":11529215046069097930,"role":"button","name":"Section 25"},
+      {"id":11529215046069113784,"role":"button","name":"Section 26"},
+      {"id":11529215046069129638,"role":"button","name":"Section 27"},
+      {"id":11529215046069145492,"role":"button","name":"Section 28"},
+      {"id":11529215046069161346,"role":"button","name":"Section 29"},
+      {"id":11529215046069177200,"role":"button","name":"Section 30"}
+    ],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

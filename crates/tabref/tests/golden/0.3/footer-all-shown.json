@@ -1,0 +1,124 @@
+{
+  "command": "see",
+  "session": {"next":1,"refs":{},"tab":"tab-1"},
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/page",
+    "title": "News",
+    "body": {
+      "id": 11529215046068701580,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 11529215046068550967,
+            "kind": "paragraph",
+            "items": [{"text":{"id":11529215046068543040,"text":"The council approved a second review of construction plans this week"}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068566821,
+            "kind": "paragraph",
+            "items": [{"text":{"id":11529215046068558894,"text":"The council approved a second review of construction plans this week"}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068582675,
+            "kind": "paragraph",
+            "items": [{"text":{"id":11529215046068574748,"text":"The council approved a second review of construction plans this week"}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068598529,
+            "kind": "paragraph",
+            "items": [{"text":{"id":11529215046068590602,"text":"The council approved a second review of construction plans this week"}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068614383,
+            "kind": "paragraph",
+            "items": [{"text":{"id":11529215046068606456,"text":"The council approved a second review of construction plans this week"}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068630237,
+            "kind": "paragraph",
+            "items": [{"text":{"id":11529215046068622310,"text":"The council approved a second review of construction plans this week"}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068646091,
+            "kind": "paragraph",
+            "items": [{"text":{"id":11529215046068638164,"text":"The council approved a second review of construction plans this week"}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068661945,
+            "kind": "paragraph",
+            "items": [{"text":{"id":11529215046068654018,"text":"The council approved a second review of construction plans this week"}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068677799,
+            "kind": "paragraph",
+            "items": [{"text":{"id":11529215046068669872,"text":"The council approved a second review of construction plans this week"}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        },
+        {
+          "block": {
+            "id": 11529215046068693653,
+            "kind": "paragraph",
+            "items": [{"text":{"id":11529215046068685726,"text":"The council approved a second review of construction plans this week"}}],
+            "key": null,
+            "label": null,
+            "stable": null
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null
+    },
+    "dialogs": {"id":11529215046068709507,"kind":"dialogs","items":[],"key":null,"label":null,"stable":null},
+    "ref_order": [],
+    "frames": {"stats":{"shown":0,"tiny":0,"cross_origin":0,"empty":0,"unread":0},"skipped":[]},
+    "truncated": null
+  },
+  "options": {}
+}

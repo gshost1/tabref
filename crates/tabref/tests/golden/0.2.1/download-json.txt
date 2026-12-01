@@ -1,0 +1,15 @@
+$ tabref open --launch --download-dir TMP/downloads http://127.0.0.1:PORT/download.html --profile TMP/profile
+stdout:
+page "Downloads" http://127.0.0.1:PORT/download.html · refs eN = eN
+# Downloads
+[e1 Export -> /report.csv]
+-- 2 lines, 39 chars, all shown
+note: headless browser (add --headed to see it)
+stderr:
+exit: 0
+
+$ tabref --json click Export
+stdout:
+{"version":"1.0","ok":true,"command":"click","data":{"action":"click","change_counts":[],"changes":[],"count":1,"dialogs":[],"distinct_changes_omitted":0,"downloads":[{"bytes":14,"elapsed_ms":N,"name":"report.csv","path":"TMP/downloads/report.csv","state":"completed","url":"http://127.0.0.1:PORT/report.csv"}],"navigated":false,"point":{"x":58.0,"y":72.0},"target":"\"Export\"","title":"Downloads","unchecked_text_blocks":0,"unread_frames":0,"url":"http://127.0.0.1:PORT/download.html"}}
+stderr:
+exit: 0

@@ -1,0 +1,4 @@
+page "Landmarks" https://fixture.test/page
+nav: Links
+form: Fields
+-- 2 lines, 24 chars, all shown
