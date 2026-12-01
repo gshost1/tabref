@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 2 (2026-11-30). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 3 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -52,11 +52,16 @@ one `{see}` away.
 - A ref is `e` + a decimal number: `e5`. No session prefix, no padding.
 - One counter per session, across all tabs (deskref: all apps). It only grows and is kept on disk with the session.
   A number is never given to two elements, not across tabs, not across daemon or resident-process restarts.
+- A new session starts its counter at `e1`. The ref map is per session, so a ref printed in an earlier session
+  fails `stale_ref` and never names an element of the new one. When a session starts and ends is per tool
+  (tabref: §B10; deskref: its appendix).
 - A node gets its number the first time it is **printed**, in print order. Nodes never printed never take a
   number. So the first view of a session reads `e1`, `e2`, `e3`… with no gaps.
 - A node keeps its number for as long as the engine holds it, in every later view and delta.
 - A ref is printed only on a control the engine marks `addressable` [C§3]. A control that is not addressable
   prints its token without a ref: `[disclosure More examples (collapsed)]`.
+- Blocks never print a ref: landmarks, lists, tables, groups and modal blocks print by kind and label only, and
+  never take a number. Every command that takes a ref (`{see} eN`, every verb) takes a control's ref.
 - A ref the surface no longer maps fails with `stale_ref`; a ref that belongs to another tab (app) fails with
   `ref_other_tab` (§A11). Neither is ever sent to the engine.
 
@@ -97,7 +102,8 @@ Examples:
 - A labelled block prints `label:` and its items indented two spaces. A block with no label prints its kind
   as the label (`header:`, `nav:`, `alert:`, `form:`); a plain group with no label prints no line of its own. A block whose items fit one line prints on
   that line: `footer: [e12 Terms -> /terms]`. Nested blocks indent two more spaces per level.
-- A list prints `N items:` then one `- ` line per item.
+- A list prints `N items:` then one `- ` line per item. Lists count `items` and tables count `rows`, in every line
+  that counts them (header, cut marker, footer).
 - A table prints `table N rows: Col | Col | Col`, then one line per row with ` | ` between cells, indented two
   spaces. With `--rows`, each row starts with `#N ` (its position among data rows).
 - Modal blocks (Part B: dialogs; desktop: sheets, alerts, menus) print before the body, because they take input
@@ -114,14 +120,16 @@ The last line of every view is the footer.
 
 - `N lines` counts printed body lines. Characters print exact under 1,000 (`690 chars`), else with one decimal and
   `k` (`1.5k chars`).
-- `all shown`, or `cut: ` and what was left out (`10 rows`, `3 sections`, `2 paragraphs`), then `more: ` and the
-  commands that show it, joined by ` | `.
+- `all shown`, or `cut: ` and what was left out (`10 rows`, `10 items`, `3 sections`, `2 paragraphs`), then
+  `more: ` and the commands that show it, joined by ` | `.
 - A cut inside the body prints a marker line where the cut is, naming the command that shows it:
-  `… 10 more rows (30 in all): {rows 21-}`.
+  `… 10 more rows (30 in all): {rows 21-}` in a table, `… 10 more items (30 in all): {rows 21-}` in a list.
 - A scrollable list or table whose further rows are not loaded yet (the engine reports rows past the scroll
-  position, not a print cut) prints a marker naming the scroll command. With a ref on the block:
-  `… 40 more rows below: {scroll} down e12`. A block with no ref is named by its label as the scope (§A14):
-  `… 40 more rows below: {scroll} down in "Files"`. With neither ref nor label: `… 40 more rows below: {scroll} down`.
+  position [C§3 `Block.rows_below`], not a print cut) prints a marker naming the scroll command. A block with a
+  label is named by its label as the scope (§A14): `… 40 more rows below: {scroll} down in "Files"`. A block with
+  no label is named by the last addressable control printed inside it (scroll takes the container that holds
+  it): `… 40 more items below: {scroll} down e57`. With neither, the marker names no command:
+  `… 40 more rows below`.
 - The print budget is the surface's (contract §3); the engine's own read limit is `truncated` and prints per
   Part B / the desktop appendix.
 
@@ -155,7 +163,8 @@ ok click [e12 button Add to cart]
 ### A7.1 Receipt (first line, always)
 
 `ok <verb> <target>[ <readback>]` where `<target>` is the control token as printed after the action
-(states included). History tools copy this line verbatim; it is the only place the outcome is stated.
+(states included). The receipt states what was sent and read back; what came of it is the first effect line, and
+history tools keep both as the digest (§A7.6).
 
 | Outcome [C§5] | Receipt |
 |---|---|
@@ -204,6 +213,25 @@ no visible page change
 When parts were not watched [C§4 `coverage`], that line is never printed alone; it becomes
 `no visible page change; not checked: <what>` (Part B names `<what>`).
 
+### A7.6 History digest
+
+History tools that keep one line per action copy the **digest**, never the bare receipt: the receipt, `; `, and
+the reply's first effect line. The first effect line is the first line after the receipt that is not a settle,
+event or notes line:
+
+| Reply | First effect line | Digest |
+|---|---|---|
+| Navigated (§B6) | `-> /cart "Cart"` | `ok click [e9 View cart -> /cart]; -> /cart "Cart"` |
+| Delta | its first line | `ok click [e12 button Add to cart]; ~ in "Cart": "Cart (0)" -> "Cart (1)"` |
+| Opened a modal block | `opened dialog "Sign in":` | `ok click [e4 button Sign in]; opened dialog "Sign in":` |
+| Nothing changed | `no visible page change` (with its `; not checked: …`) | `ok click [e5 button Save]; no visible page change` |
+| Full view for a reason (§A6) | the reason line | `ok click [e3 button Sort]; too many changes: full view` |
+| No effect line (`note`, a `wait` that met its text at once) | none | the receipt alone |
+| Error | none | the error line alone |
+
+The digest is the same text the reply printed, so it needs no extra rendering; `--json` carries it as
+`"digest"` (§A13).
+
 ## A8. Delta lines
 
 One line per change. Order: the action's own changes first, in the engine's fixed record order [C§4]; the
@@ -223,7 +251,7 @@ background churn line last.
 | `States` | `~ [e5 checkbox Bold (checked)]` (the control with its new states) |
 | `Replaced` control | `~ [e5 button Following] was [e5 button Follow]` |
 | `BlockMeta` | `~ <kind> "<new label>" was "<old label>"` |
-| Many `Moved` in one block (a sort) | `~ <kind> "<label>" reordered: <N> of <M> items moved` (one line) |
+| Many `Moved` in one block (a sort) | `~ <kind> "<label>" reordered: <N> of <M> items moved; now first: A, B, C` (one line; A, B, C are the block's first 3 items after the move, each as a delta prints it: a control as its token, text or a row quoted with cells joined by ` \| `, each cut at 40 characters with `…`) |
 | One `Moved` | `~ moved [e5 button Remove] to "<new block label>"` |
 | `Title` | `~ title "Cart" -> "Cart (1)"` |
 | `Url` | Part B (`-> /cart?step=2`) |
@@ -254,12 +282,12 @@ A short list of facts the agent pins so they survive navigation and full views.
   `{tool} do note --clear`.
 - Kept per caller [C§4 cursors], across tabs (apps), documents and navigation, until cleared or the session ends.
 - Size: at most 5 notes of at most 80 characters each (longer text is refused with `note_too_long`). A sixth note
-  evicts the oldest.
+  evicts the oldest, and the receipt says which: `ok note (5 of 5); dropped "order 4411"`.
 - Printed only when non-empty, as one line, notes joined by ` · ` in pin order:
   `notes: order 4411 · total $62.00 · ship to Lyon`
 - Position: in a view, right after the header (before modal blocks); in an action reply, right after the
   receipt, settle and event lines (before the delta or the reason line). Errors print it after the hint.
-- The `note` step's own receipt is `ok note (N of 5)`.
+- The `note` step's own receipt is `ok note (N of 5)`; with an eviction, `ok note (5 of 5); dropped "<oldest>"`.
 
 ## A11. Errors
 
@@ -285,7 +313,7 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 | Code | Line(s) |
 |---|---|
 | `locate_not_found` | `error locate_not_found: no control matches button "Sav"; closest: [e5 button Save], [e9 button Save draft]` / with nothing close: `error locate_not_found: no control matches "Sav"` + the delta or view / a block (§A14): `error locate_not_found: no scrollable block is labelled "Files"` |
-| `locate_ambiguous` | `error locate_ambiguous: 3 controls match "Edit": [e21 Edit], [e26 Edit], [e31 Edit]` + `hint: add nth N or in "<text near it>"` / blocks (§A14): `error locate_ambiguous: 2 blocks are labelled "Files": [list Files], [e40 table Files]` + `hint: scroll by ref, or {find TEXT} to tell them apart` |
+| `locate_ambiguous` | `error locate_ambiguous: 3 controls match "Edit": [e21 Edit], [e26 Edit], [e31 Edit]` + `hint: add nth N or in "<text near it>"` / blocks (§A14): `error locate_ambiguous: 2 blocks are labelled "Files": [list Files], [table Files]` + `hint: {scroll} down <ref of a control inside it>` |
 | `locate_nth_out_of_range` | `error locate_nth_out_of_range: "Edit" nth 5 asks past the 3 matches` |
 | `target_kind` | `error target_kind: click takes a control, not a block` (`<verb> takes a control, not <a block / the page / a selector>`) |
 | `locate_scope_not_found` | `error locate_scope_not_found: no text "Order 4411" to look near` |
@@ -328,7 +356,8 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 `{"version": "<the tool's format version>", "ok": true, "command": "<command>", "text": "<the text reply>",
 "data": {…}}`, or `"ok": false` with `"error": {"code", "message", "hint", "details"}`. tabref prints
 `"version": "0.3"`; deskref its own. `data` holds the contract values with refs added:
-`view` (PageModel / AppModel), `outcome` (ActionOutcome), `changes`, `events`, `notes`. `StableKey`, `verified`,
+`view` (PageModel / AppModel), `outcome` (ActionOutcome), `changes`, `events`, `notes`. An action reply also
+carries `"digest"` (§A7.6) at the top level, next to `"text"`. `StableKey`, `verified`,
 `coverage` and refusal `details` appear only here.
 
 ## A14. Targets
@@ -343,7 +372,7 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 - for `{scroll}` only, `in "<label>"` alone (no name): the one scrollable block (list, table or region) whose label
   is exactly `<label>` is the container to scroll: `{scroll} down in "Files"` (tabref: contract §5
   `Target::Block(label)`). No such block fails `locate_not_found`; several fail `locate_ambiguous` listing them as
-  block tokens: `[e12 list Files]` with a ref, `[list Files]` without one. Any other verb given a bare
+  block tokens, which never carry a ref (§A2): `[list Files]`, `[table Files]`. Any other verb given a bare
   `in "<label>"` fails `target_kind`.
 
 A name that matches several controls fails `locate_ambiguous` and lists them as tokens (§A11). deskref adds the
@@ -359,7 +388,8 @@ menu-path target in its appendix.
   state) and `<name>.txt` (expected stdout), replayed with no browser. Every example in this file is one of them.
   Required set: each reply shape (A1), each full-view reason (A6), each receipt row (A7.1), each settle row
   (A7.2), each delta row (A8), the cap line (A9), the notes line in a view, an action and after navigation
-  (A10), each error row (A11), find with and without hidden hits (A12).
+  (A10) and its eviction receipt, each digest row (A7.6), each error row (A11), find with and without hidden hits
+  (A12).
 
 ---
 
@@ -367,18 +397,21 @@ menu-path target in its appendix.
 
 ## B1. Commands
 
-The five commands (old commands stay as hidden aliases through 0.3, and are dropped in 0.4):
+The five commands. Old commands stay as hidden aliases through 0.3. They are removed in 0.4 only after
+agent-data-gen's students retrained on 0.3 data pass their gate; until then agent-data-gen's harness runs tabref
+with `--format 0.2`.
 
 | Command | Does |
 |---|---|
 | `tabref open URL` | goes to URL, prints the full view |
-| `tabref see [T]` | the full view, or the part inside T; `--find TEXT`, `--text [T]`, `--rows A-B`, `--png[=FILE]` |
+| `tabref see [T]` | the full view, or the part inside T; `--find TEXT`, `--text [T]`, `--rows A-B`, `--png[=FILE]`, `--all` (navigation, header and footer whole, larger budget), `--full` (every line whole: no paragraph, code, dialog or option cuts) |
 | `tabref do STEP` / `tabref do <<'EOF'` | one action, or several steps, one per line; `wait …` and `note …` are steps |
 | `tabref js EXPR` | evaluates EXPR in the page, prints the value |
 | `tabref tabs [N]` | lists tabs, or switches to tab N; `--close [N]`, `--quit` |
 
 Commands named in printed lines use these forms only (never `snap`, `find`, `read`, `click`…):
-`tabref see --rows 21-`, `tabref see --find <text>`, `tabref see --text`, `tabref tabs 2`, `tabref do scroll e5`.
+`tabref see --rows 21-`, `tabref see --find <text>`, `tabref see --text`, `tabref see --all`, `tabref see --full`,
+`tabref tabs 2`, `tabref do scroll e5`.
 
 ## B2. Page header
 
@@ -397,7 +430,8 @@ no role and no href prints its name alone: `[e5 gleam]`.
 ## B4. Dialogs and frames
 
 - Page dialogs (`role=dialog`/`alertdialog` blocks under `dialogs` [C§3]) are the web's modal blocks (§A4):
-  `dialog "Privacy choices":` / `alert "Session expired":`.
+  `dialog "Privacy choices":` / `alert "Session expired":` (`BlockKind::AlertDialog`; MirrorEngine only.
+  LegacyEngine maps alertdialog to Dialog, so under it every page dialog prints `dialog`).
 - An in-page frame that was read prints inline as `frame: <items>` (one line) or `frame "<title>":` + items.
 - Frames not read print one line before the footer:
   `frames: 2 not shown: 1 cross-origin (ads, widgets), 1 tiny or hidden`.
@@ -456,10 +490,19 @@ beyond command names. In the 0.3 format three engine codes print as the core's t
 
 ## B9. Root views
 
-`tabref see eN` prints only that block or control and its subtree, with the page header and a footer. Under
+`tabref see eN` prints only the control eN and what it holds, with the page header and a footer (blocks have
+no ref, §A2). Under
 MirrorEngine the subtree comes from the model and may differ from 0.2's `snap --root` in what the AX tree would
 have grouped differently; that difference is accepted for the 0.3 format (contract §6). `--format 0.2` keeps
 0.2.1's output (LegacyEngine).
+
+## B10. Sessions (for §A2)
+
+A tabref session is one browser instance tabref drives. It starts with the first command that reaches that browser
+(launched or connected) and ends when that browser exits, when `tabref tabs --quit` closes it, or when a command
+connects tabref to another browser. Daemon restarts and idle exits do not end it: the counter and ref map live on
+disk, keyed by the browser instance. The next session starts at `e1`; refs and notes from the ended session are
+gone (an old ref fails `stale_ref`).
 
 ---
 
@@ -472,11 +515,19 @@ Settled with deskref 2.0 (orchestrator, 2026-11-30; deskref's `spec/format-2.0.m
 `option_unavailable` / `option_ambiguous` / `not_editable` (§A11, §B8), the scroll marker for a block with no ref
 (§A5, §A14; tabref resolves it through contract §5 `Target::Block(label)`, merged 2026-11-30 in #145).
 
+Settled with agent-data-gen (their review of DRAFT 2, orchestrator decisions 2026-12-01): the history digest
+(§A7.6); a new session starts at `e1` and §B10 says when a session ends; the note-eviction receipt (§A10); the
+reorder line names the first 3 items (§A8); error lines change as §A11 pins them (agent-data-gen converts its
+history rows with a script); alias removal in 0.4 waits on students retrained on 0.3 data, whose harness uses
+`--format 0.2` until then (§B1). Accepted as written: `no visible page change` with its `; not checked:` suffix,
+the reason lines, the cut markers, no milliseconds in text.
+
+Settled by contract PR #151 (merging): `Block.rows_below: Option<u32>` (also on `BlockMeta`) feeds the
+unloaded-rows marker (§A5), and `BlockKind::AlertDialog` feeds `alert "<label>":` (§B4, MirrorEngine only).
+Until #151 merges, tabref prints neither.
+
 Still open:
 
-1. The 60% full-view rule and the 30-line / 2,000-character cap are first values; S3 measures them on 3 dev pages
-   (token check) and may move them with agent-data-gen's yes.
-2. The unloaded-rows marker (§A5, `… 40 more rows below`) needs a contract field: the count of rows past the
-   scroll position on a list or table Block. Until then tabref prints no such marker (only print-budget cuts).
-3. `alert "<label>":` (§B4) needs `BlockKind::AlertDialog` or a role on Block; until then every page dialog prints
-   as `dialog "<label>":`.
+1. The 60% full-view rule and the 30-line / 2,000-character cap are first values. S3 measures them on
+   agent-data-gen's 2,843 dev rows with real deltas (asked for through the orchestrator) and may move them with
+   agent-data-gen's yes.
