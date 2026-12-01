@@ -237,12 +237,12 @@ impl CdpConnection {
         if let Some(session_id) = session_id {
             request["sessionId"] = Value::String(session_id.to_owned());
         }
+        if input {
+            self.input_sends += 1;
+        }
         if let Err(error) = self.send_text(&request.to_string(), deadline) {
             self.replies.abandon(id);
             return Err(error);
-        }
-        if input {
-            self.input_sends += 1;
         }
         Ok(id)
     }
@@ -388,6 +388,9 @@ impl CdpConnection {
         self.events.dropped()
     }
 }
+#[cfg(test)]
+#[path = "connection_input_tests.rs"]
+mod input_tests;
 #[cfg(test)]
 #[path = "connection_tests.rs"]
 mod tests;
