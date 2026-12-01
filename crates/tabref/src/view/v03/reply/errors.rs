@@ -64,10 +64,7 @@ impl ErrorInput<'_> {
             ),
             Self::WaitTimeout { text, seconds } => (
                 "wait_timeout",
-                line(
-                    format!("{} did not appear in {seconds}s", quote_label(text).text),
-                    None,
-                ),
+                line(wait_timeout_message(text, seconds), None),
                 true,
             ),
             Self::NoteTooLong => (
@@ -94,6 +91,12 @@ impl ErrorInput<'_> {
             show_update,
         }
     }
+}
+
+fn wait_timeout_message(text: &str, seconds: f64) -> String {
+    let seconds = format!("{seconds:.1}");
+    let seconds = seconds.strip_suffix(".0").unwrap_or(&seconds);
+    format!("{} did not appear in {seconds}s", quote_label(text).text)
 }
 
 impl ErrorDisplay {
@@ -187,6 +190,14 @@ pub(crate) fn display_target_refusal(
         ),
         LocateScopeNotFound => line(
             format!("no text {} to look near", quote_label(field("scope")?).text),
+            None,
+        ),
+        LocateNotInRecord => line(
+            format!(
+                "the row or record holding {} has no element matching {}",
+                quote_label(field("scope")?).text,
+                escape_brackets(field("query")?)
+            ),
             None,
         ),
         StaleRef => {
@@ -339,4 +350,17 @@ fn token(context: &mut RefusalContext<'_>, control: &Control) -> (String, Option
         .refs
         .remember_control(control, &context.model.tab, &context.model.url, false);
     (control_token(control, number, &context.model.url), number)
+}
+
+#[cfg(test)]
+mod timeout_tests {
+    use super::*;
+
+    #[test]
+    fn wait_timeout_rounds_to_one_decimal_and_omits_zero_fraction() {
+        for (ms, expected) in [(2250, "2.2"), (1001, "1"), (2500, "2.5"), (3000, "3")] {
+            let message = wait_timeout_message("Ready", f64::from(ms) / 1000.0);
+            assert_eq!(message, format!("\"Ready\" did not appear in {expected}s"));
+        }
+    }
 }

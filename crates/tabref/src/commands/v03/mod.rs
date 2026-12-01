@@ -65,7 +65,10 @@ fn command_line(command: &Command) -> String {
         }
         Command::Open { url, .. } => format!("tabref open {}", redact_url(url)),
         Command::Tab { tab } => format!("tabref tabs {tab}"),
-        Command::Close { .. } => "tabref tabs --close".to_owned(),
+        Command::Close { tab, .. } => tab.as_ref().map_or_else(
+            || "tabref tabs --close".to_owned(),
+            |tab| format!("tabref tabs --close {tab}"),
+        ),
         Command::Snap { .. } => "tabref see".to_owned(),
         Command::Read { .. } => "tabref see --text".to_owned(),
         Command::Find { .. } => "tabref see --find".to_owned(),
@@ -154,7 +157,7 @@ fn run(session: &mut Session, state: &State, command: &Command) -> Result<Outcom
             tab,
             list,
             browser: false,
-        } => tabs::close(session, "tabref tabs --close", tab.as_deref(), *list),
+        } => tabs::close(session, &command_line(command), tab.as_deref(), *list),
         Command::Js { expression } => batch::js(session, expression),
         _ => direct_action(session, state, command),
     }

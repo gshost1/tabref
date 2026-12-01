@@ -44,7 +44,8 @@ pub(super) fn view(
     let cursor = state.read(&tab)?;
     let deadline = session.deadline();
     let mut refs = state.refs(&tab);
-    let mut look = with_engine(session, |engine| engine.look(&tab, None, None, deadline))?;
+    let since = cursor.cursors.get(&tab).map(|cursor| cursor.version);
+    let mut look = with_engine(session, |engine| engine.look(&tab, None, since, deadline))?;
     let model = &mut look.model;
     let (root, main) = match scope {
         Scope::Page => (None, false),

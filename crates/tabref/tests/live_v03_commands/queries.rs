@@ -128,7 +128,9 @@ fn view_resolves_locators_and_heading_sections() {
             "<h2>Plain heading</h2><p>First paragraph</p><button>Store</button><h3>Child heading</h3>",
             "<p>Child paragraph</p><h2>Next heading</h2><p>Excluded paragraph</p>",
             "<input aria-label='Name'><button>Edit</button><button>Edit</button><button>Edit</button>",
-            "<button>Edit</button><p>Other paragraph</p><p>Order 4411</p><button>Edit</button>",
+            "<button>Edit</button><p>Other paragraph</p>",
+            "<table><tr><td>Order 4411</td><td><button>Edit</button></td></tr></table>",
+            "<details open><summary>Details</summary><p>Detail text here</p></details><button>Save</button>",
         ),
     )]);
     let harness = harness("v03-view-target");
@@ -180,6 +182,27 @@ fn view_resolves_locators_and_heading_sections() {
         );
     }
     let ambiguous = run(&["see", "\"Edit\""]).json();
+    let do_ambiguous = run(&["do", "hover \"Edit\""]).json();
+    for key in ["kind", "query_parts", "count", "matches"] {
+        assert_eq!(
+            ambiguous["error"]["details"][key], do_ambiguous["error"]["details"][key],
+            "{key}"
+        );
+    }
+    for (candidate, expected) in ambiguous["error"]["details"]["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(
+            do_ambiguous["error"]["details"]["candidates"]
+                .as_array()
+                .unwrap(),
+        )
+    {
+        for key in ["role", "name", "states"] {
+            assert_eq!(candidate[key], expected[key]);
+        }
+    }
     let message = ambiguous["error"]["message"].as_str().unwrap();
     assert!(
         message.starts_with("5 controls match \"Edit\": "),
@@ -197,6 +220,39 @@ fn view_resolves_locators_and_heading_sections() {
         nth["error"]["message"],
         "\"Edit\" nth 9 asks past the 5 matches"
     );
+    for query in [
+        r#""Edit" in "Details""#,
+        r#""Store" in "Plain heading""#,
+        r#""Save" in "Detail text here""#,
+    ] {
+        let shown = run(&["see", query]).json();
+        let acted = run(&["do", &format!("hover {query}")]).json();
+        assert_eq!(shown["error"]["code"], "locate_not_in_record", "{shown}");
+        assert_eq!(shown["error"], acted["error"]);
+        assert_eq!(
+            shown["text"].as_str().unwrap().lines().count(),
+            1,
+            "{shown}"
+        );
+    }
+    let close = run(&["see", r#""Storo""#]).json();
+    assert!(
+        close["text"].as_str().unwrap().contains("; closest: ["),
+        "{close}"
+    );
+    assert_eq!(
+        close["text"].as_str().unwrap().lines().count(),
+        1,
+        "{close}"
+    );
+    for args in [&["see", r#""Quux""#][..], &["do", r#"hover "Quux""#]] {
+        let missing = run(args).json();
+        let text = missing["text"].as_str().unwrap();
+        assert!(
+            text.contains("page changed: full view") && !text.contains("first look:"),
+            "{text}"
+        );
+    }
 }
 
 #[test]
@@ -250,6 +306,7 @@ fn ref_errors_show_the_current_view_and_press_keeps_its_key() {
         );
     }
     let closed = run(&["tabs", "--close", "1", "--list"]).json();
+    assert_eq!(closed["command"], "tabref tabs --close 1");
     assert!(
         closed["text"]
             .as_str()
