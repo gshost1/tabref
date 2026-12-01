@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use tabref_cdp::{CdpConnection, PageSession, list_frames};
 use tabref_core::{
@@ -7,6 +7,8 @@ use tabref_core::{
 };
 
 use crate::mirror::{FrameWorld, Mirror};
+use crate::outline::frame_walk::{FORM_ROLES, LARGE_FRAME_SHARE};
+use crate::outline::url_resolve::origin_of;
 
 use super::{
     MirrorModelStore,
@@ -140,6 +142,11 @@ impl Tab {
             return Ok(());
         };
         let (url, title) = (frame.dom.url.clone(), frame.dom.title.clone());
+        let [width, height] = frame
+            .environment
+            .as_ref()
+            .map_or([0.0; 2], |env| env.viewport);
+        let viewport_area = width * height;
         let (body, dialogs) = match self.roots {
             Some(pair) => pair,
             None => {
@@ -151,7 +158,7 @@ impl Tab {
         let mut model = PageModel {
             tab: tab.clone(),
             version: ids.first_version(),
-            url,
+            url: url.clone(),
             title,
             body: empty_block(body, BlockKind::Generic),
             dialogs: empty_block(dialogs, BlockKind::Dialogs),
@@ -188,10 +195,26 @@ impl Tab {
             .map(|(child, owner)| (owner.clone(), child.clone()))
             .collect();
         graft_refs(tab, &ref_mounts, &mut refs, &mut model.ref_order);
+        let mut excluded = HashSet::new();
         let mounts: HashMap<_, _> = owners
             .into_iter()
             .filter_map(|(child, (parent, node))| {
-                Some((self.frames.get(&parent)?.projection.block_id(node)?, child))
+                let parent = self.frames.get(&parent)?;
+                let frame = self.frames.get(&child)?;
+                let block = parent.projection.block_id(node)?;
+                let rect = &parent.facts.get(&node)?.rect;
+                let cross = parent.world.session_id != frame.world.session_id
+                    || origin_of(&frame.dom.url)
+                        .is_some_and(|origin| Some(origin) != origin_of(&url));
+                let large = viewport_area > 0.0
+                    && rect.width * rect.height >= viewport_area * LARGE_FRAME_SHARE;
+                if cross && !large && !holds_frame_input(&fragments.get(&child)?.items) {
+                    model.frames.stats.cross_origin += 1;
+                    fragments.remove(&child);
+                    excluded.insert(block);
+                    return None;
+                }
+                Some((block, child))
             })
             .collect();
         if let Some(main) = fragments.remove(tab) {
@@ -208,7 +231,7 @@ impl Tab {
         graft(
             &mut model.body.items,
             &mut model.dialogs.items,
-            &mounts,
+            (&mounts, &excluded),
             &mut fragments,
             &mut model.frames.stats.shown,
         );
@@ -237,6 +260,14 @@ impl Tab {
 }
 
 type FrameRefs = HashMap<String, Vec<RefEntry>>;
+
+fn holds_frame_input(items: &[Item]) -> bool {
+    items.iter().any(|item| match item {
+        Item::Control(control) => FORM_ROLES.contains(&control.role.as_str()),
+        Item::Block(block) => holds_frame_input(&block.items),
+        _ => false,
+    })
+}
 
 fn graft_refs(
     frame: &str,

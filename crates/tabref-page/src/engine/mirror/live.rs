@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use tabref_cdp::CdpConnection;
 use tabref_core::{
@@ -159,12 +159,13 @@ pub(super) fn read_facts(
 }
 
 pub(super) fn graft(
-    items: &mut [Item],
+    items: &mut Vec<Item>,
     dialogs: &mut Vec<Item>,
-    mounts: &HashMap<NodeId, String>,
+    (mounts, excluded): (&HashMap<NodeId, String>, &HashSet<NodeId>),
     fragments: &mut BTreeMap<String, super::project::Fragment>,
     shown: &mut usize,
 ) {
+    items.retain(|item| !excluded.contains(&item.id()));
     for item in items {
         if let Item::Block(block) = item {
             if let Some(child) = mounts
@@ -175,7 +176,13 @@ pub(super) fn graft(
                 dialogs.extend(child.dialogs);
                 *shown += 1;
             }
-            graft(&mut block.items, dialogs, mounts, fragments, shown);
+            graft(
+                &mut block.items,
+                dialogs,
+                (mounts, excluded),
+                fragments,
+                shown,
+            );
         }
     }
 }

@@ -52,6 +52,7 @@ pub struct LegacyEngine<'a> {
     reported_downloads: std::collections::HashSet<String>,
     current: Option<TabId>,
     launched_by_tabref: bool,
+    pub(in crate::engine) protect_password_readback: bool,
     pub(in crate::engine) acted_token: Option<ElementToken>,
 }
 
@@ -77,6 +78,7 @@ impl<'a> LegacyEngine<'a> {
             reported_downloads: Default::default(),
             current: None,
             launched_by_tabref: false,
+            protect_password_readback: false,
             acted_token: None,
         }
     }

@@ -9,7 +9,7 @@ use tabref_core::{AppError, is_ref_able};
 
 use super::LegacyEngine;
 use super::id::{element_id, hash};
-use super::model::ModelBuilder;
+use super::model::{ModelBuilder, add_verified_focus};
 use crate::outline::build::{OutlineWithOrigins, outline_at_with_origins, outline_with_origins};
 use crate::outline::outline_builder::Loaders;
 use crate::{
@@ -106,9 +106,20 @@ impl LegacyEngine<'_> {
         opaque: &HashSet<(String, i64)>,
         deadline: Deadline,
     ) -> Result<PageModel, AppError> {
+        let mut focused = HashSet::new();
         let mut model = self
             .model_from_capture(tab, (None, None), deadline, |capture| {
                 super::super::mirror::password::mask_capture(&mut capture.input);
+                for (&id, token) in &capture.tokens {
+                    if capture
+                        .input
+                        .refs
+                        .get(&(token.target_id.clone(), token.backend_node_id))
+                        .is_some_and(|label| label.states.iter().any(|state| state == "focused"))
+                    {
+                        focused.insert(id);
+                    }
+                }
                 let mut hidden_refs = HashSet::new();
                 for tree in capture
                     .input
@@ -134,6 +145,8 @@ impl LegacyEngine<'_> {
                 });
             })?
             .model;
+        add_verified_focus(&mut model.body, &focused);
+        add_verified_focus(&mut model.dialogs, &focused);
         let mut blocks = Vec::new();
         let mut collect = |block: &mut Block| blocks.push(block.id);
         super::super::rows::visit(&mut model.body, &mut collect);

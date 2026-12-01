@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use tabref_core::contract::{Block, BlockKind, Control, Item, NodeId, StableKey};
 
@@ -93,6 +93,18 @@ fn node_origin(origin: Option<ItemOrigin>) -> Option<ElementToken> {
     match origin {
         Some(ItemOrigin::Node(token)) => Some(token),
         _ => None,
+    }
+}
+
+pub(super) fn add_verified_focus(block: &mut Block, focused: &HashSet<NodeId>) {
+    for item in &mut block.items {
+        match item {
+            Item::Block(child) => add_verified_focus(child, focused),
+            Item::Control(control) if focused.contains(&control.id) => {
+                control.states.push("focused".to_owned());
+            }
+            _ => {}
+        }
     }
 }
 

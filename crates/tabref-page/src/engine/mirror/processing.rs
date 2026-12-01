@@ -24,6 +24,7 @@ pub(super) struct Refresh {
 pub(super) struct Environment {
     active: Option<NodeId>,
     layout: String,
+    pub(super) viewport: [f64; 2],
 }
 
 impl MirrorEngine {

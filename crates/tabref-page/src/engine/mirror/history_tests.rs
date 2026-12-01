@@ -153,3 +153,55 @@ fn no_ops_navigation_churn_and_expiry() -> Result<(), Box<dyn std::error::Error>
     assert!(delta.records.is_empty());
     Ok(())
 }
+
+#[test]
+fn record_cap_limits_only_the_net_change_set() {
+    let mut history = ModelHistory::new(EngineConfig {
+        record_cap: 2,
+        ..EngineConfig::default()
+    });
+    let mut initial = model(vec![]);
+    initial.version = 7 << 40;
+    let start = initial.version;
+    history.publish("doc", initial.clone(), Coverage::default());
+    for count in [2, 3, 6] {
+        history.publish(
+            "doc",
+            model((3..3 + count).map(|id| text(id, "added")).collect()),
+            Coverage::default(),
+        );
+    }
+    for from in [start, start + 1, start + 2] {
+        assert!(matches!(history.changes_since(from),
+            Since::Changes(set) if set.overflow && set.records.is_empty() && set.to == start + 3));
+    }
+    history.publish("doc", initial, Coverage::default());
+    assert!(matches!(history.changes_since(start),
+        Since::Changes(set) if !set.overflow && set.records.is_empty() && set.to == start + 4));
+}
+
+#[test]
+fn only_expired_or_unissued_versions_are_gone() {
+    let config = EngineConfig::default();
+    let retained = config.history_versions as u64;
+    let mut history = ModelHistory::new(config);
+    let mut initial = model(vec![]);
+    initial.version = 7 << 40;
+    let start = initial.version;
+    history.publish("doc", initial, Coverage::default());
+    for i in 1..=retained {
+        history.publish(
+            "doc",
+            model(vec![text(3, &i.to_string())]),
+            Coverage::default(),
+        );
+    }
+    assert_eq!(history.changes_since(start), Since::Gone);
+    assert_eq!(history.changes_since(start - 1), Since::Gone);
+    assert_eq!(history.changes_since(start + retained + 1), Since::Gone);
+    assert_eq!(history.changes_since(8 << 40), Since::Gone);
+    assert!(matches!(
+        history.changes_since(start + 1),
+        Since::Changes(_)
+    ));
+}

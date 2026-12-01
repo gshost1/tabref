@@ -8,6 +8,7 @@ use tabref_core::contract::{
     Refusal, Settle, SettleEnd, Since, TabId, Target,
 };
 
+use super::super::mirror::password::password_or_unreadable;
 use super::super::shared::dispatch::dispatch;
 use super::super::shared::outcomes::{
     checked_report, millis, standalone_error, standalone_outcome,
@@ -154,6 +155,15 @@ impl LegacyEngine<'_> {
         let from = self.version;
         let mut focus_watch: Option<FocusWatch> = None;
         let mut focus_watch_failed = false;
+        let protect_field = self.protect_password_readback
+            && matches!(
+                action,
+                Action::Fill { .. } | Action::Type { .. } | Action::Append { .. }
+            );
+        let mut password = protect_field
+            && target.as_ref().is_some_and(|target| {
+                password_or_unreadable(self.connection, &target.page, &target.token, deadline)
+            });
         let input = if let (Some(chosen), Some(target)) = (&chosen, &target) {
             focus(self.connection, &target.page, chosen, deadline).and_then(|()| {
                 focus_watch = Some(
@@ -193,6 +203,16 @@ impl LegacyEngine<'_> {
                 None
             }
             Ok(mut readback) => {
+                if protect_field && !password && readback.is_some() {
+                    password = target.as_ref().is_some_and(|target| {
+                        password_or_unreadable(
+                            self.connection,
+                            &target.page,
+                            &target.token,
+                            deadline,
+                        )
+                    });
+                }
                 let effects =
                     watched
                         .finish(self.connection, deadline)
@@ -230,7 +250,7 @@ impl LegacyEngine<'_> {
             }
         };
         let mut verified = true;
-        let readback = match &legacy_readback {
+        let mut readback = match &legacy_readback {
             Some(LegacyReadback::Fill(result)) => {
                 verified &= result.verified;
                 Some(Readback::Field {
@@ -260,6 +280,9 @@ impl LegacyEngine<'_> {
             }
             _ => None,
         };
+        if password && let Some(Readback::Field { value: Some(value) }) = &mut readback {
+            crate::mirror::password::mask(value);
+        }
         let delivery = match &report.error {
             Some(error) if focus_watch_failed => uncertain(error),
             Some(error) => delivery_after_input(error),

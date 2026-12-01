@@ -14,6 +14,7 @@ use super::{MirrorEngine, live::count};
 impl MirrorEngine {
     fn legacy(&mut self) -> LegacyEngine<'_> {
         let mut legacy = LegacyEngine::new(self.connection.connection(), self.config.clone(), None);
+        legacy.protect_password_readback = true;
         if let Some(tab) = &self.current {
             legacy.set_current_tab(tab.clone());
         }

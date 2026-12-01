@@ -13,6 +13,30 @@ use crate::{CdpConnection, ElementToken, OutlineInput, PageSession};
 
 use super::ax::AxControl;
 
+pub(in crate::engine) fn password_or_unreadable(
+    connection: &mut CdpConnection,
+    page: &PageSession,
+    token: &ElementToken,
+    deadline: Deadline,
+) -> bool {
+    call_on_element(
+        connection,
+        page,
+        token,
+        ElementCall {
+            function: r#"function() {
+                return (this.localName === 'input' && this.type === 'password') ||
+                    this.getAttribute?.('role')?.toLowerCase() === 'password';
+            }"#,
+            arguments: vec![],
+        },
+        deadline,
+    )
+    .ok()
+    .and_then(|result| result.as_bool())
+    .unwrap_or(true)
+}
+
 pub(super) fn read_element(
     connection: &mut CdpConnection,
     page: &PageSession,

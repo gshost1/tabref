@@ -3,7 +3,9 @@ use std::{fs, process::Command};
 use serde::Serialize;
 use serde_json::json;
 use tabref_cdp::{BindingEvent, CdpConnection};
-use tabref_core::contract::{Block, Engine, EngineConfig, Item};
+use tabref_core::contract::{
+    ActOptions, Action, Block, Engine, EngineConfig, Item, Readback, Target,
+};
 use tabref_page::{engine::MirrorEngine, mirror::Mirror};
 
 use crate::common::{connect_to, deadline, eval, launch, live, open_tab, serve};
@@ -132,6 +134,22 @@ fn passwords_are_masked_before_leaving_the_page() {
     let lines = fs::read_to_string(&verify).unwrap();
     assert_eq!(lines.lines().count(), 2);
     assert!(!lines.contains("hunter2"));
+    let outcome = engine
+        .act(
+            tab,
+            Target::Id(id),
+            Action::Fill {
+                text: "hunter2".into(),
+            },
+            ActOptions::default(),
+            deadline(),
+        )
+        .unwrap();
+    protected(&outcome);
+    assert!(
+        matches!(outcome.readback, Some(Readback::Field { value: Some(value) }) if value == mask)
+    );
+    assert!(!fs::read_to_string(&verify).unwrap().contains("hunter2"));
     let mut saw_model = false;
     let mut saw_changes = false;
     for entry in fs::read_dir(&record).unwrap() {
@@ -168,6 +186,10 @@ fn passwords_are_masked_before_leaving_the_page() {
         .unwrap();
     protected(&hidden.model);
     protected(&hidden.since);
+    assert!(
+        matches!(hidden.since, Some(tabref_core::contract::Since::Changes(set))
+        if set.overflow && set.records.is_empty())
+    );
     assert_eq!(values(&hidden.model.body), [mask, mask, mask]);
     engine.shutdown(deadline());
 }

@@ -46,7 +46,8 @@
     }
     let active = document.activeElement;
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-    return {layout: JSON.stringify([layout, innerWidth, innerHeight, media]), active: active ? idOf(active) : null};
+    return {layout: JSON.stringify([layout, innerWidth, innerHeight, media]), active: active ? idOf(active) : null,
+      viewport: [document.documentElement?.clientWidth ?? innerWidth, document.documentElement?.clientHeight ?? innerHeight]};
   }
 
   function node(id) {

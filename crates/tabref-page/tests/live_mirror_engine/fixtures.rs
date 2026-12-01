@@ -48,6 +48,23 @@ fn combines_same_origin_oopif_and_shadow_with_dialog_overlay() {
         ),
     );
     let mut engine = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let compact = engine
+        .look(&tab.target_id, None, None, deadline())
+        .unwrap()
+        .model;
+    assert!(!visible(&compact.body, "cross origin text"));
+    assert_eq!(compact.frames.stats.cross_origin, 1);
+    assert!(
+        compact
+            .ref_order
+            .iter()
+            .any(|entry| entry.name.as_deref() == Some("Cross button"))
+    );
+    eval(
+        &mut command,
+        &tab.session_id,
+        r#"document.querySelector('iframe[src*="localhost"]').style.cssText = 'width:80vw;height:50vh'"#,
+    );
     let model = engine
         .look(&tab.target_id, None, None, deadline())
         .unwrap()
