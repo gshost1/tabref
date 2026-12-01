@@ -25,29 +25,28 @@ pub(crate) struct CallerId(pub(crate) String);
 
 impl CallerId {
     pub(crate) fn resolved(value: Option<String>) -> Self {
-        Self(value.unwrap_or_else(|| "local".to_owned()))
+        Self(value.unwrap_or_else(|| "default".to_owned()))
     }
 }
 
-#[cfg(test)]
-#[test]
-fn client_resolution_without_identity_uses_local() {
-    assert_eq!(CallerId::resolved(None), CallerId("local".into()));
-    assert_eq!(
-        CallerId::resolved(Some("sid=123".into())),
-        CallerId("sid=123".into())
-    );
+pub(crate) fn local_caller() -> CallerId {
+    resolve_local_caller(std::env::var("TABREF_CALLER").ok(), || {
+        #[cfg(unix)]
+        return identity::controlling_tty();
+        #[cfg(not(unix))]
+        None
+    })
 }
 
-pub(crate) fn local_caller() -> CallerId {
-    #[cfg(unix)]
-    let value = identity::client_caller();
-    #[cfg(not(unix))]
-    let value = std::env::var("TABREF_CALLER")
-        .ok()
-        .filter(|value| !value.is_empty())
-        .map(limit_caller);
-    CallerId::resolved(value)
+fn resolve_local_caller(
+    override_id: Option<String>,
+    tty: impl FnOnce() -> Option<String>,
+) -> CallerId {
+    CallerId::resolved(
+        override_id
+            .map(limit_caller)
+            .or_else(|| tty().map(|tty| format!("tty={tty}"))),
+    )
 }
 
 pub(super) fn limit_caller(caller: String) -> String {

@@ -9,6 +9,37 @@ use tabref_core::contract::NodeId;
 use tabref_page::Word;
 
 #[test]
+fn explicit_caller_takes_precedence_over_the_controlling_terminal() {
+    let queried = std::cell::Cell::new(false);
+    for explicit in ["agent-1", ""] {
+        assert_eq!(
+            resolve_local_caller(Some(explicit.into()), || {
+                queried.set(true);
+                None
+            }),
+            CallerId(explicit.into())
+        );
+    }
+    assert!(!queried.get());
+}
+
+#[test]
+fn controlling_terminal_is_the_caller_without_an_override() {
+    assert_eq!(
+        resolve_local_caller(None, || Some("/dev/pts/7".into())),
+        CallerId("tty=/dev/pts/7".into())
+    );
+}
+
+#[test]
+fn detached_processes_use_the_default_caller() {
+    assert_eq!(
+        resolve_local_caller(None, || None),
+        CallerId("default".into())
+    );
+}
+
+#[test]
 fn fitting_state_evicts_older_callers_then_the_least_recently_used_tab() {
     let store = store("fit");
     let caller = CallerId("current".into());
