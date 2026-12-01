@@ -55,6 +55,7 @@ fn bot_check_view_preserves_lines_and_refs_and_ignores_the_jsd_script() {
         url: info.url.clone(),
         base_url: info.url.clone(),
         nodes: vec![node.clone()],
+        ..DomTree::default()
     };
     let normal = Outcome::new(
         "page\n[e1 button Log in]",

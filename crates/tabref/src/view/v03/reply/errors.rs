@@ -1,7 +1,5 @@
-use std::fmt::Write as _;
-
 use serde_json::Value;
-use tabref_core::contract::{BlockKind, Control, PageModel, Refusal, RefusalCode};
+use tabref_core::contract::{Control, PageModel, Refusal, RefusalCode};
 use tabref_page::{cut_chars, escape_line, squash};
 
 use super::super::RefBook;
@@ -9,6 +7,8 @@ use super::super::body::{Node, find};
 use super::super::tokens::{escape_brackets, quote_label};
 use super::page_text::token as control_token;
 mod legacy;
+mod locate;
+pub(crate) use legacy::{refusal_details, refusal_text};
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub(crate) struct ErrorText {
@@ -20,7 +20,7 @@ pub(crate) enum ErrorInput<'a> {
     Code(&'a str, ErrorText),
     TabBusy,
     MalformedRef(&'a str),
-    WaitTimeout { text: &'a str, seconds: u64 },
+    WaitTimeout { text: &'a str, seconds: f64 },
     NoteTooLong,
     Usage(&'a str),
 }
@@ -35,7 +35,14 @@ pub(crate) struct ErrorDisplay {
 impl ErrorInput<'_> {
     pub(crate) fn display(self) -> ErrorDisplay {
         let (code, text, show_update) = match self {
-            Self::Code(code, text) => (code, legacy::rewrite(text), false),
+            Self::Code(code, text) => (
+                code,
+                ErrorText {
+                    message: legacy::rewrite_commands(&text.message),
+                    hint: text.hint.as_deref().map(legacy::rewrite_commands),
+                },
+                false,
+            ),
             Self::TabBusy => (
                 "tab_busy",
                 line(
@@ -57,10 +64,7 @@ impl ErrorInput<'_> {
             ),
             Self::WaitTimeout { text, seconds } => (
                 "wait_timeout",
-                line(
-                    format!("{} did not appear in {seconds}s", quote_label(text).text),
-                    None,
-                ),
+                line(wait_timeout_message(text, seconds), None),
                 true,
             ),
             Self::NoteTooLong => (
@@ -89,7 +93,18 @@ impl ErrorInput<'_> {
     }
 }
 
+fn wait_timeout_message(text: &str, seconds: f64) -> String {
+    let seconds = format!("{seconds:.1}");
+    let seconds = seconds.strip_suffix(".0").unwrap_or(&seconds);
+    format!("{} did not appear in {seconds}s", quote_label(text).text)
+}
+
 impl ErrorDisplay {
+    pub(crate) fn with_engine_details(mut self, details: Value) -> Self {
+        self.details = details;
+        self
+    }
+
     pub(crate) fn digest(&self) -> String {
         format!(
             "error {}: {}",
@@ -117,6 +132,14 @@ pub(crate) struct RefusalContext<'a> {
 pub(crate) fn display_refusal(
     refusal: &Refusal,
     context: &mut RefusalContext<'_>,
+) -> Option<ErrorDisplay> {
+    display_target_refusal(refusal, context, context.target.is_some())
+}
+
+pub(crate) fn display_target_refusal(
+    refusal: &Refusal,
+    context: &mut RefusalContext<'_>,
+    target_is_ref: bool,
 ) -> Option<ErrorDisplay> {
     use RefusalCode::*;
 
@@ -147,63 +170,7 @@ pub(crate) fn display_refusal(
             .collect()
     };
     let text = match refusal.code {
-        LocateNotFound | LocateAmbiguous => {
-            let query = field("query")?;
-            let mut candidates = Vec::new();
-            for id in &refusal.candidates {
-                match find(&context.model.body, *id).or_else(|| find(&context.model.dialogs, *id)) {
-                    Some(Node::Control(control)) => candidates.push(token(context, control).0),
-                    Some(Node::Block(block)) => {
-                        let kind = match &block.kind {
-                            BlockKind::Landmark(kind) => kind,
-                            BlockKind::List => "list",
-                            BlockKind::Table => "table",
-                            _ => "block",
-                        };
-                        candidates.push(format!(
-                            "[{kind} {}]",
-                            escape_brackets(&squash(block.label.as_deref().unwrap_or("")))
-                        ));
-                    }
-                    _ => {}
-                }
-            }
-            let count = number("count").unwrap_or(refusal.candidates.len() as u64);
-            match (refusal.code, field("kind") == Some("block")) {
-                (LocateNotFound, true) => line(
-                    format!(
-                        "no scrollable block is labelled {}",
-                        quote_label(query).text
-                    ),
-                    None,
-                ),
-                (LocateAmbiguous, true) => line(
-                    format!(
-                        "{count} blocks are labelled {}: {}",
-                        quote_label(query).text,
-                        candidates.join(", ")
-                    ),
-                    Some("tabref do scroll down <ref of a control inside it>"),
-                ),
-                (LocateNotFound, false) => {
-                    let mut message = format!("no control matches {}", escape_brackets(query));
-                    if candidates.is_empty() {
-                        show_update = true;
-                    } else {
-                        let _ = write!(message, "; closest: {}", candidates.join(", "));
-                    }
-                    line(message, None)
-                }
-                _ => line(
-                    format!(
-                        "{count} controls match {}: {}",
-                        escape_brackets(query),
-                        candidates.join(", ")
-                    ),
-                    Some("add nth N or in \"<text near it>\""),
-                ),
-            }
-        }
+        LocateNotFound | LocateAmbiguous => locate::display(refusal, context, &mut show_update)?,
         LocateNthOutOfRange => line(
             format!(
                 "{} nth {} asks past the {} matches",
@@ -215,8 +182,9 @@ pub(crate) fn display_refusal(
         ),
         TargetKind => line(
             format!(
-                "{} takes a control, not {}",
+                "{} takes {}, not {}",
                 field("verb")?,
+                field("expected").unwrap_or("a control"),
                 field("target_kind")?
             ),
             None,
@@ -225,10 +193,19 @@ pub(crate) fn display_refusal(
             format!("no text {} to look near", quote_label(field("scope")?).text),
             None,
         ),
+        LocateNotInRecord => line(
+            format!(
+                "the row or record holding {} has no element matching {}",
+                quote_label(field("scope")?).text,
+                escape_brackets(field("query")?)
+            ),
+            None,
+        ),
         StaleRef => {
             let target = context.target?;
-            let (old, _) = token(context, target);
-            let reference = field("ref")?;
+            let (old, number) = token(context, target);
+            let reference =
+                number.map_or_else(|| "the target".to_owned(), |number| format!("e{number}"));
             let mut matching = context.model.ref_order.iter().filter_map(|entry| {
                 let current = find(&context.model.body, entry.id)
                     .or_else(|| find(&context.model.dialogs, entry.id));
@@ -333,11 +310,15 @@ pub(crate) fn display_refusal(
             "the time limit ran out before anything was sent",
             Some("raise --timeout"),
         ),
-        _ => match &refusal.legacy {
-            Some(error) => legacy::display(error, context)?,
-            None => legacy::rewrite(context.fallback?.clone()),
-        },
+        _ => refusal_text(refusal, context, target_is_ref)?,
     };
+    if target_is_ref {
+        legacy::clean_details(&mut details, context);
+        if let Some(details) = details.get_mut("engine_details") {
+            legacy::clean_details(details, context);
+        }
+    }
+    super::super::json::replace_node_ids(&mut details, &context.model.tab, context.refs);
     Some(ErrorDisplay {
         code: code.to_owned(),
         text,
@@ -366,5 +347,25 @@ fn token(context: &mut RefusalContext<'_>, control: &Control) -> (String, Option
         None
     };
     numbers.finish();
+    context
+        .refs
+        .remember_control(control, &context.model.tab, &context.model.url, false);
     (control_token(control, number, &context.model.url), number)
+}
+
+#[cfg(test)]
+#[path = "errors/target_kind_tests.rs"]
+mod target_kind_tests;
+
+#[cfg(test)]
+mod timeout_tests {
+    use super::*;
+
+    #[test]
+    fn wait_timeout_rounds_to_one_decimal_and_omits_zero_fraction() {
+        for (ms, expected) in [(2250, "2.2"), (1001, "1"), (2500, "2.5"), (3000, "3")] {
+            let message = wait_timeout_message("Ready", f64::from(ms) / 1000.0);
+            assert_eq!(message, format!("\"Ready\" did not appear in {expected}s"));
+        }
+    }
 }

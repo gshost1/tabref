@@ -41,6 +41,7 @@ impl RareData {
             option_selected: self.selected.contains(&index),
             content_document: self.content_documents.get(&index).copied(),
             pseudo: self.pseudo.contains(&index),
+            text_security: None,
         }
     }
 }

@@ -105,7 +105,7 @@ Truncation{ frames: Vec<{ frame: String, nodes_left: u32 }> }
 Since     = Changes(ChangeSet) | Gone
 ChangeSet { from: u64, to: u64, navigated: bool, overflow: bool, coverage: Coverage,
             churn: Vec<NodeId>, records: Vec<Change> }
-Coverage  { unread_frames: u32, unchecked_blocks: u32 }
+Coverage  { unread_frames: u32, unchecked_elements: u32 }
 Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
           | Removed  { id: NodeId, item: Item }              // the item at removal [B5]
           | Moved    { id: NodeId, parent: NodeId, after: Option<NodeId> }
@@ -149,7 +149,7 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 - **Background churn:** `ChangeSet.churn: Vec<NodeId>` lists ids that changed in at least 2 of the last
   8 versions before the range began (tickers, clocks). The surface prints the action's own changes
   first and folds churn ids into one line [ADG-5].
-- `coverage` counts what was not watched (cross-origin or unread frames, blocks too large to check);
+- `coverage` counts what was not watched (cross-origin or unread frames, elements not yet checked);
   the surface never prints "no change" while coverage is non-zero without saying so [B9].
 - **LegacyEngine** returns `Gone` from `changes_since` and, in action outcomes, `overflow: true` with
   empty records plus `legacy: Some(LegacyReport)` (§5) [E-F8].
@@ -236,7 +236,10 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
   `events` = events stamped in [dispatch start, settle end]; a `Target::Id` this engine instance issued
   and then saw removed = `cdp_node_gone`; one it never issued (another instance, a restart) = `stale_ref`.
   Both are refusals before any input.
-- Real input stays CDP `Input.*`. The in-page script only observes; it never clicks.
+- Real input stays CDP `Input.*`. The in-page script only observes; it never clicks. One exception,
+  for both engines: `Select` sets the option in the page and fires one synthetic `input` and one
+  `change`, as 0.2 does. CDP has no trusted choose-option input, and stepping with arrow keys fires
+  `change` once per step (jump menus navigate to the wrong option; dependent selects refetch N times).
 - `tabref-page` gets a cargo feature `fault-inject` with points `after_dispatch:{close_tab, detach,
   navigate, drop_socket}` read from `TABREF_FAULT`, so the never-NotDelivered rule is testable.
 
@@ -358,7 +361,8 @@ outside your area: ask the orchestrator; do not make it.
    (§5); Select fires 0.2's synthetic input/change events (§5); settle keeps 0.2.1's constants, ignores
    `EngineConfig.settle`, and reports only what 0.2 knew (`Quiet`, or `Capped` at 0.2's cap; never
    `Busy`) (§7); console and request events are empty (§8); no per-frame node budget (§3); `Scroll` uses 0.2's
-   page-script scroll, not a trusted wheel event (§5). 0.2's "still rendering" maps to
+   page-script scroll, not a trusted wheel event (§5); there are no fault-inject points, so the
+   fault rows (C14) apply to MirrorEngine only and legacy rows say so explicitly. 0.2's "still rendering" maps to
    `near_empty: true`, never to `Busy`.
    4b. **Prototype go/no-go** (George, 2026-11-30), `bench/mirror/gonogo.py`, free, local, laptop
    [G-F13]: on 3 dev pages, (a) `see` right after a page change (legacy can't serve it from its
@@ -368,7 +372,7 @@ outside your area: ask the orchestrator; do not make it.
    and compares it with its model and with `apply`, appending one JSON line per step to `<file>`
    (`{tab, version, missed: [...], extra: [...], shadow_gaps: n, unchecked: n}`); the harness sums
    `missed` and reports `shadow_gaps` and `unchecked` (elements a bounded visibility pass skipped this
-   settle; also in `ChangeSet.coverage.unchecked_blocks`) separately, never as passes. `missed` lists every difference between the mirror model and the
+   settle; also in `ChangeSet.coverage.unchecked_elements`) separately, never as passes. `missed` lists every difference between the mirror model and the
    fresh legacy outline in either direction (structure, text, states, href; a stale leftover is a
    missed removal); `extra` is only the stale-leftover part of `missed`, never added to it. A line is
    written after every settle that ends a `look`, `act` or `wait` on a mirror tab, and flushed before

@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 14 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 16 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -470,6 +470,12 @@ Commands named in printed lines use these forms only (never `snap`, `find`, `rea
 `tabref see --rows 21-`, `tabref see --find <text>`, `tabref see --text`, `tabref see --all`, `tabref see --full`,
 `tabref tabs 2`, `tabref do scroll e5`.
 
+`tabref see T` / `tabref see --text T` with a plain quoted name (no role word, `nth`, `in` or `after`) names a part
+of the page, tried in this order: the block whose label is exactly the name (several fail `locate_ambiguous` with
+block tokens); else the section under the heading with that text; else the control, as in §A14. So
+`tabref see "Billing"` shows the Billing region even when a button is also named Billing. (Web only: deskref's
+`snap` takes no positional label.)
+
 ## B2. Page header
 
 ```
@@ -501,7 +507,8 @@ no role and no href prints its name alone: `[e5 gleam]`.
   `not read: 1,240 nodes past the engine budget; tabref see --find <text> reads one part`. A block the engine left
   out was never printed, so it never has a ref; the line never names one.
 - Coverage [C§4] in `no visible page change; not checked: <what>`: `<what>` is `1 frame from another site`,
-  `2 frames from other sites`, `3 blocks too large to check`, joined by `, `.
+  `2 frames from other sites`, `1 element`, `3 elements` (elements whose visibility this settle did not re-check
+  [C§4 `unchecked_elements`]; a quiet page converges to none), joined by `, `.
 
 ## B5. Settle (constants for §A7.2)
 

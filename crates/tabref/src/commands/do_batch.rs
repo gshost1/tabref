@@ -9,6 +9,7 @@ use super::do_expand::expand;
 use super::do_step::run_step;
 use super::downloads;
 use super::page_view::current_page_view;
+use super::step_echo::with_hidden_text;
 use super::step_words::split_steps;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
@@ -32,7 +33,10 @@ pub(crate) fn run(
         Some(text) if text != "-" => text.to_owned(),
         _ => session.command_stdin()?,
     };
-    let steps = expand(&split_steps(&source)?)?;
+    let steps: Vec<_> = expand(&split_steps(&source)?)?
+        .into_iter()
+        .map(with_hidden_text)
+        .collect();
     if steps.is_empty() {
         return Err(AppError::invalid_args(
             "no steps: pass them as one quoted argument or on stdin (tabref do <<'EOF' ... EOF)",

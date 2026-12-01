@@ -27,11 +27,15 @@ fn format_02_is_default_and_global() {
         assert_eq!(explicit.stdout, default.stdout);
         assert_eq!(explicit.stderr, default.stderr);
     }
-    for value in ["0.3", "junk", "-wrong"] {
+    let accepted = run(&["skill", "--format", "0.3"]);
+    assert!(accepted.status.success());
+    assert_eq!(accepted.stdout, default.stdout);
+    assert_eq!(accepted.stderr, default.stderr);
+    for value in ["0.4", "junk", "-wrong"] {
         let refused = run(&["skill", "--format", value]);
         assert_eq!(refused.status.code(), Some(2));
         assert!(refused.stdout.is_empty());
-        assert_eq!(refused.stderr, b"error usage: --format takes 0.2\n");
+        assert_eq!(refused.stderr, b"error usage: --format takes 0.2 or 0.3\n");
     }
 }
 

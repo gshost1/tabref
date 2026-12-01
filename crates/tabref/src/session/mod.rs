@@ -15,6 +15,7 @@ pub(crate) mod kept_session;
 pub(crate) mod launch_check;
 pub(crate) mod launch_profile;
 pub(crate) mod launch_record;
+pub(crate) mod password_memory;
 pub(crate) mod reached_browser;
 pub(crate) mod ref_target;
 pub(crate) mod session_options;
