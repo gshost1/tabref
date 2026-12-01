@@ -43,6 +43,7 @@ pub(super) struct ResolutionDetails {
     pub(super) control: Option<ControlDetails>,
     pub(super) candidates: Vec<ControlDetails>,
     pub(super) token: Option<ElementToken>,
+    pub(super) addressed: Option<NodeId>,
 }
 
 pub(super) struct ActionDetails {
@@ -56,7 +57,7 @@ impl ActionDetails {
     pub(super) fn for_resolution(target: &Target) -> Self {
         Self {
             target: target.clone(),
-            verb: "resolve",
+            verb: "see",
             option: None,
             resolution: ResolutionDetails::default(),
         }
@@ -94,15 +95,21 @@ impl ActionDetails {
 
         if self.verb == "select"
             && let (Some(token), Some(error)) = (&self.resolution.token, &refusal.legacy)
+            && let Some(id) = self.resolution.addressed
             && error.code == ErrorCode::ActionNotSupported
             && error.message == format!("DOM node {} is not a <select>", token.backend_node_id)
         {
             refusal.code = TargetKind;
-            refusal.candidates = vec![control_id(token)];
+            refusal.candidates = vec![id];
+            let kind = self.resolution.control.as_ref().map_or_else(
+                || "an element".to_owned(),
+                |control| format!("a {}", control.role),
+            );
             refusal.details = json!({
                 "kind": "target_kind",
                 "verb": "select",
-                "target_kind": "a control that is not a select",
+                "target_kind": kind,
+                "expected": "a select",
             });
             return refusal;
         }

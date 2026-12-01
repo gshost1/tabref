@@ -49,15 +49,7 @@ impl ModelBuilder<'_> {
                     }
                     crate::Item::Control(control) => {
                         let origin = node_origin(origin);
-                        let token = origin.or_else(|| ref_token(&control));
-                        let clickable = token.as_ref().is_some_and(|token| {
-                            self.input
-                                .refs
-                                .get(&(token.target_id.clone(), token.backend_node_id))
-                                .is_some_and(|label| label.clickable)
-                        });
-                        let id = self.id(token, "control", child_id(id, "control", index));
-                        Item::Control(control_with_id(control, id, clickable))
+                        Item::Control(self.control(control, origin, child_id(id, "control", index)))
                     }
                 }
             })
@@ -71,6 +63,37 @@ impl ModelBuilder<'_> {
             stable: None,
             rows_below: None,
         }
+    }
+
+    fn control(
+        &mut self,
+        source: crate::Control,
+        origin: Option<ElementToken>,
+        fallback: NodeId,
+    ) -> Control {
+        let token = origin.or_else(|| ref_token(&source));
+        let clickable = token.as_ref().is_some_and(|token| {
+            self.input
+                .refs
+                .get(&(token.target_id.clone(), token.backend_node_id))
+                .is_some_and(|label| label.clickable)
+        });
+        let id = self.id(token, "control", fallback);
+        control_with_id(source, id, clickable)
+    }
+
+    pub(super) fn search_control(
+        &mut self,
+        source: crate::Control,
+        origins: &HashMap<(String, i64), ElementToken>,
+        fallback: NodeId,
+    ) -> Control {
+        let origin = ref_token(&source).and_then(|token| {
+            origins
+                .get(&(token.target_id, token.backend_node_id))
+                .cloned()
+        });
+        self.control(source, origin, fallback)
     }
 
     pub(super) fn dialogs(
@@ -101,22 +124,6 @@ fn ref_token(source: &crate::Control) -> Option<ElementToken> {
         .ref_text
         .as_deref()
         .and_then(|text| ElementToken::parse(text).ok())
-}
-
-pub(super) fn model_control(
-    source: crate::Control,
-    input: &OutlineInput,
-    fallback: NodeId,
-) -> Control {
-    let token = ref_token(&source);
-    let clickable = token.as_ref().is_some_and(|token| {
-        input
-            .refs
-            .get(&(token.target_id.clone(), token.backend_node_id))
-            .is_some_and(|label| label.clickable)
-    });
-    let id = token.as_ref().map_or(fallback, super::control_id);
-    control_with_id(source, id, clickable)
 }
 
 fn control_with_id(source: crate::Control, id: NodeId, clickable: bool) -> Control {

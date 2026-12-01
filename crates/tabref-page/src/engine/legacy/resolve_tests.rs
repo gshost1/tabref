@@ -5,7 +5,7 @@ use tabref_core::contract::{
     Target,
 };
 
-use super::action_tests::{click_ready, engine_with_id, ready};
+use super::action_tests::{click_ready, engine_with_id};
 use super::binding_tests::{capture, identity, look_capture};
 use super::resolve::{Resolved, ResolvedTarget};
 use super::{LegacyEngine, control_id};
@@ -214,37 +214,81 @@ fn resolve_matches_ambiguous_scroll_blocks_and_their_candidates() {
 }
 
 #[test]
-fn resolve_shares_actionability_refusal_without_input_or_watch_setup() {
+fn resolve_addresses_a_disabled_control_without_actionability_polling() {
+    let tab = session().target_id;
     let target = Target::Id(NodeId(9));
-    let result = compare_refusal(
-        || {
-            resolved(proven(ScriptedTransport::new()))
-                .expect(
-                    "Runtime.callFunctionOn",
-                    json!({"result":{"value":{"blocker":"zero"}}}),
-                )
-                .expect("Runtime.releaseObject", json!({}))
-        },
-        |engine| {
-            engine
-                .tokens
-                .entry(session().target_id)
-                .or_default()
-                .insert(NodeId(9), token(9));
-        },
-        &target,
-        &Action::Select {
-            option: "XL".into(),
-        },
+    let address = || {
+        let mut disabled = identity("Save", false);
+        disabled["nodes"][0]["properties"] =
+            json!([{"name":"disabled","value":{"type":"boolean","value":true}}]);
+        proven(ScriptedTransport::new()).expect("Accessibility.getPartialAXTree", disabled)
+    };
+    let transport = address();
+    let sent = transport.sent_log();
+    let mut connection = CdpConnection::new(transport.boxed());
+    let mut engine = engine_with_id(&mut connection);
+    engine
+        .identities
+        .entry(tab.clone())
+        .or_default()
+        .insert(NodeId(9), ("button".into(), Some("Save".into())));
+    assert_eq!(
+        engine
+            .resolve(&tab, &target, Some(&CLICK), deadline())
+            .unwrap(),
+        NodeId(9)
     );
-    assert_eq!(result.code, RefusalCode::ElementZeroSize);
+    assert_eq!(sent.lock().unwrap().len(), 2);
+
+    let mut transport = resolved(address());
+    transport = transport
+        .expect(
+            "Runtime.callFunctionOn",
+            json!({"result":{"value":{"blocker":"disabled"}}}),
+        )
+        .expect("Runtime.releaseObject", json!({}));
+    let mut connection = CdpConnection::new(transport.boxed());
+    let mut engine = engine_with_id(&mut connection);
+    engine
+        .identities
+        .entry(tab.clone())
+        .or_default()
+        .insert(NodeId(9), ("button".into(), Some("Save".into())));
+    let result = engine
+        .act(
+            &tab,
+            target,
+            CLICK,
+            ActOptions::default(),
+            tabref_core::Deadline::after(100).unwrap(),
+        )
+        .unwrap_err();
+    assert_eq!(result.code, RefusalCode::ElementDisabled);
+}
+
+#[test]
+fn read_resolution_refuses_unsupported_targets_as_see() {
+    let mut connection = CdpConnection::new(ScriptedTransport::new().boxed());
+    let mut engine = engine_with_id(&mut connection);
+    for (target, kind) in [
+        (Target::Page, "the page"),
+        (Target::Css("button".into()), "a selector"),
+        (Target::Block("Files".into()), "a block"),
+    ] {
+        let error = engine
+            .resolve(&session().target_id, &target, None, deadline())
+            .unwrap_err();
+        assert_eq!(error.code, RefusalCode::TargetKind);
+        assert_eq!(error.details["verb"], "see");
+        assert_eq!(error.details["target_kind"], kind);
+    }
 }
 
 #[test]
 fn resolve_returns_the_addressed_id_without_input_or_settle() {
     let tab = session().target_id;
     let target = Target::Id(NodeId(9));
-    let transport = ready(proven(ScriptedTransport::new()));
+    let transport = proven(ScriptedTransport::new());
     let sent = transport.sent_log();
     let mut connection = CdpConnection::new(transport.boxed());
     let mut engine = engine_with_id(&mut connection);
@@ -258,16 +302,7 @@ fn resolve_returns_the_addressed_id_without_input_or_settle() {
         .iter()
         .map(|request| request["method"].clone())
         .collect();
-    assert_eq!(
-        methods,
-        [
-            "Page.getFrameTree",
-            "Page.getFrameTree",
-            "DOM.resolveNode",
-            "Runtime.callFunctionOn",
-            "Runtime.releaseObject"
-        ]
-    );
+    assert_eq!(methods, ["Page.getFrameTree"]);
 
     let transport = click_ready()
         .expect("Input.dispatchMouseEvent", json!({}))

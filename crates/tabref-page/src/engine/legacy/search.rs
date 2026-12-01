@@ -4,15 +4,42 @@ use tabref_core::AccessibilityNode;
 use tabref_core::contract::Hit;
 
 use super::id::hash;
-use super::model::model_control;
-use crate::{Control, DomTree, OutlineInput, RefLabel, TextMatch, squash, subtree_text};
+use super::model::ModelBuilder;
+use crate::outline::outline_builder::{Loaders, OutlineBuilder};
+use crate::{DomTree, OutlineInput, TextMatch, squash, subtree_text};
+
+#[path = "search_ax_line.rs"]
+mod ax_line;
+use ax_line::{AxMatch, ax_matches, nearest_ref, source_text};
 
 pub(super) fn hits(
     input: &OutlineInput,
+    (loaders, tokens): (
+        &Loaders,
+        &mut HashMap<tabref_core::contract::NodeId, crate::ElementToken>,
+    ),
     ax: &AccessibilityNode,
     text: &str,
     role: Option<&str>,
 ) -> Vec<Hit> {
+    let outline = OutlineBuilder::new(input, true, Some(loaders));
+    let origins: HashMap<_, _> = outline
+        .captures
+        .iter()
+        .flat_map(|trees| trees.iter())
+        .flat_map(|tree| {
+            tree.nodes.iter().filter_map(|node| {
+                let key = (tree.target_id.clone(), node.backend_id);
+                input
+                    .refs
+                    .contains_key(&key)
+                    .then(|| outline.token(tree, node.backend_id))
+                    .flatten()
+                    .map(|token| (key, token))
+            })
+        })
+        .collect();
+    let mut model = ModelBuilder { input, tokens };
     let tab = input
         .trees
         .first()
@@ -21,7 +48,7 @@ pub(super) fn hits(
         None => merged_matches(input, ax, text),
         Some(role) => ax_matches(input, ax, text, Some(&normalize_role(role)))
             .into_iter()
-            .map(|hit| hit.text_match(input, Vec::new()))
+            .map(AxMatch::fallback)
             .collect(),
     };
     matches
@@ -32,17 +59,17 @@ pub(super) fn hits(
             section: hit.section,
             line: hit.line,
             control: hit.control.map(|control| {
-                model_control(
+                model.search_control(
                     control,
-                    input,
+                    &origins,
                     hash(&format!("{tab}:search:{text}:{index}:control")),
                 )
             }),
             hidden: hit.hidden,
             expander: hit.expander.map(|control| {
-                model_control(
+                model.search_control(
                     control,
-                    input,
+                    &origins,
                     hash(&format!("{tab}:search:{text}:{index}:expander")),
                 )
             }),
@@ -51,101 +78,6 @@ pub(super) fn hits(
 }
 
 type Key = (String, i64);
-
-struct AxMatch<'a> {
-    reference: Option<&'a str>,
-    sources: Vec<&'a str>,
-}
-
-impl AxMatch<'_> {
-    fn text_match(self, input: &OutlineInput, section: Vec<String>) -> TextMatch {
-        let control = self
-            .reference
-            .and_then(|reference| crate::ElementToken::parse(reference).ok())
-            .and_then(|token| input.refs.get(&(token.target_id, token.backend_node_id)))
-            .map(label_control);
-        TextMatch {
-            hits: 1,
-            section,
-            line: self.sources.join(" "),
-            control,
-            hidden: false,
-            expander: None,
-        }
-    }
-}
-
-fn label_control(label: &RefLabel) -> Control {
-    Control {
-        ref_text: Some(label.ref_text.clone()),
-        role: label.role.clone(),
-        name: label.name.clone().unwrap_or_default(),
-        value: label.value.clone(),
-        states: label.states.clone(),
-        ..Control::default()
-    }
-}
-
-fn source_text(node: &AccessibilityNode) -> impl Iterator<Item = &str> {
-    [
-        node.display_name(),
-        node.identity.value.as_deref(),
-        node.identity.description.as_deref(),
-    ]
-    .into_iter()
-    .flatten()
-}
-
-fn nearest_ref<'a>(input: &OutlineInput, node: &'a AccessibilityNode) -> Option<&'a str> {
-    let raw = node.identity.retained_object.as_deref()?;
-    let token = crate::ElementToken::parse(raw).ok()?;
-    input
-        .refs
-        .contains_key(&(token.target_id, token.backend_node_id))
-        .then_some(raw)
-}
-
-fn ax_matches<'a>(
-    input: &OutlineInput,
-    root: &'a AccessibilityNode,
-    text: &str,
-    role: Option<&str>,
-) -> Vec<AxMatch<'a>> {
-    fn visit<'a>(
-        input: &OutlineInput,
-        node: &'a AccessibilityNode,
-        reference: Option<&'a str>,
-        query: (&str, Option<&str>),
-        matches: &mut Vec<AxMatch<'a>>,
-    ) -> bool {
-        let (needle, role) = query;
-        let reference = nearest_ref(input, node).or(reference);
-        let mut descendant = false;
-        for child in &node.children {
-            descendant |= visit(input, child, reference, query, matches);
-        }
-        if descendant || role.is_some_and(|role| node.role != role) {
-            return descendant;
-        }
-        let sources: Vec<_> = source_text(node)
-            .filter(|text| text.to_lowercase().contains(needle))
-            .collect();
-        if sources.is_empty() {
-            return false;
-        }
-        matches.push(AxMatch { reference, sources });
-        true
-    }
-    let mut matches = Vec::new();
-    visit(
-        input,
-        root,
-        None,
-        (&text.to_lowercase(), role),
-        &mut matches,
-    );
-    matches
-}
 
 fn normalize_role(role: &str) -> String {
     let role = role.trim().to_ascii_lowercase();
@@ -217,10 +149,7 @@ fn merged_matches(input: &OutlineInput, ax: &AccessibilityNode, text: &str) -> V
     );
     let ax = ax_matches(input, ax, text, None);
     if total == 0 {
-        return ax
-            .into_iter()
-            .map(|hit| hit.text_match(input, Vec::new()))
-            .collect();
+        return ax.into_iter().map(AxMatch::fallback).collect();
     }
     let positions = positions(&trees);
     let reverse: HashMap<_, _> = input
