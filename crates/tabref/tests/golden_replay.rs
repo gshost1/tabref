@@ -212,7 +212,7 @@ fn view_json_replaces_node_ids_and_annotates_printed_controls_only() {
     assert_eq!(rendering.printed, [root]);
     let json = serde_json::to_value(view_json("see", &model, &rendering, &book)).unwrap();
     assert_eq!(json["version"], "0.3");
-    assert_eq!(json["text"], rendering.text);
+    assert_eq!(json["text"], rendering.text.trim_end_matches('\n'));
     let mut view = json["data"]["view"].clone();
     assert!(view["body"]["items"][0]["control"].get("ref").is_none());
     let printed = view["body"]["items"][1]["control"].as_object_mut().unwrap();

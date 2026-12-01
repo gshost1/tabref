@@ -158,7 +158,8 @@ fn mask_control(control: &mut Value) {
     }
 }
 
-fn envelope(command: &str, text: String, data: Value) -> Reply<'_> {
+fn envelope(command: &str, mut text: String, data: Value) -> Reply<'_> {
+    text.truncate(text.trim_end_matches('\n').len());
     Reply {
         version: "0.3",
         ok: true,
