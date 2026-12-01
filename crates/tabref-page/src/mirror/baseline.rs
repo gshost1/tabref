@@ -9,28 +9,6 @@ pub(super) struct Baseline {
     truncated: bool,
 }
 
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn only_truncated_dumps_allow_unknown_ids() -> Result<(), serde_json::Error> {
-        let mut dump: Dump = serde_json::from_value(json!({
-            "doc":"d", "seq":1, "url":"about:blank", "roots":[], "nodes":[], "nodes_left":0
-        }))?;
-        let batch = serde_json::from_value(json!({
-            "doc":"d", "seq":2, "v":1, "url":"about:blank",
-            "records":[{"t":"text","id":1,"text":"outside the dump"}]
-        }))?;
-        assert!(!Baseline::new(&dump).accepts(&batch));
-        dump.nodes_left = 1;
-        assert!(Baseline::new(&dump).accepts(&batch));
-        Ok(())
-    }
-}
-
 impl Baseline {
     pub(super) fn new(dump: &Dump) -> Self {
         Self {
@@ -80,5 +58,27 @@ impl Baseline {
 
     pub(super) fn contains(&self, id: NodeId) -> bool {
         self.ids.contains(&id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn only_truncated_dumps_allow_unknown_ids() -> Result<(), serde_json::Error> {
+        let mut dump: Dump = serde_json::from_value(json!({
+            "doc":"d", "seq":1, "url":"about:blank", "roots":[], "nodes":[], "nodes_left":0
+        }))?;
+        let batch = serde_json::from_value(json!({
+            "doc":"d", "seq":2, "v":1, "url":"about:blank",
+            "records":[{"t":"text","id":1,"text":"outside the dump"}]
+        }))?;
+        assert!(!Baseline::new(&dump).accepts(&batch));
+        dump.nodes_left = 1;
+        assert!(Baseline::new(&dump).accepts(&batch));
+        Ok(())
     }
 }

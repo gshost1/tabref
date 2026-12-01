@@ -57,7 +57,7 @@ impl FrameDom {
                     removed,
                     prev,
                 } => {
-                    self.edit_children(target, added, removed, prev, &mut impact)?;
+                    self.edit_children(target, added, (removed, prev), &mut impact)?;
                 }
                 Record::Attr { id, name, value } => self.edit(id, &mut impact, |node| {
                     if let Some(value) = value {
@@ -104,8 +104,7 @@ impl FrameDom {
         &mut self,
         target: NodeId,
         added: Vec<Subtree>,
-        removed: Vec<NodeId>,
-        prev: Option<NodeId>,
+        (removed, prev): (Vec<NodeId>, Option<NodeId>),
         impact: &mut Impact,
     ) -> Result<(), AppError> {
         if target != 0 && !self.nodes.contains_key(&target) {

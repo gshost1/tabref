@@ -75,8 +75,6 @@ impl MirrorModelStore {
         if self.documents.values().any(|doc| doc.live.contains(&id)) {
             return Err(RefusalCode::RefOtherTab);
         }
-        // Counters precede every ID allocated for the current document. One
-        // boundary per tab suffices; retired IDs need no storage.
         if counter < doc.first_counter {
             return Err(RefusalCode::StaleRef);
         }
