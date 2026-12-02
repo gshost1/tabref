@@ -12,8 +12,8 @@
 # All npm steps: --ignore-scripts --no-audit --no-fund.
 # Usage: bench/tools/install.sh [--python <python3.12>]   (default: uv's pinned CPython 3.12.16)
 set -euo pipefail
-# Every download retries: boxd VMs sometimes fail a DNS lookup (curl exit 6) mid-install.
-curl() { command curl --retry 5 --retry-delay 3 --retry-all-errors "$@"; }
+# Every download retries over IPv4: boxd VMs have no IPv6 route and sometimes miss a DNS lookup mid-install.
+curl() { command curl -4 --retry 5 --retry-delay 3 --retry-all-errors "$@"; }
 NODE_V=v26.13.0 UV_V=0.13.7 PY_V=3.12.16
 PY=""
 [[ ${1:-} == --python ]] && PY=$2
