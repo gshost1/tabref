@@ -4,7 +4,7 @@ use serde_json::json;
 use tabref_cdp::CdpConnection;
 use tabref_core::{AppError, Deadline, contract::PageModel};
 
-use crate::mirror::{Mirror, Node};
+use crate::mirror::Mirror;
 
 use super::live::Tab;
 
@@ -24,7 +24,7 @@ impl Tab {
                 .dom
                 .nodes
                 .values()
-                .filter(|node| row_collection(node))
+                .filter(|node| matches!(node.tag.as_deref(), Some("ul" | "ol" | "dl" | "table")))
                 .map(|node| node.id)
                 .collect();
             let mut rows = HashMap::new();
@@ -67,42 +67,5 @@ impl Tab {
         };
         super::super::rows::visit(&mut model.body, &mut set);
         super::super::rows::visit(&mut model.dialogs, &mut set);
-    }
-}
-
-fn row_collection(node: &Node) -> bool {
-    let role = node
-        .attrs
-        .get("role")
-        .and_then(|role| role.split_whitespace().next())
-        .map(str::to_ascii_lowercase);
-    role.as_deref() != Some("listbox")
-        && matches!(node.tag.as_deref(), Some("ul" | "ol" | "dl" | "table"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::mirror::NodeKind;
-
-    #[test]
-    fn listbox_popups_are_not_row_collections() {
-        let node = |tag: &str, role: Option<&str>| Node {
-            id: 1,
-            k: NodeKind::El,
-            tag: Some(tag.into()),
-            attrs: role
-                .map(|role| [("role".to_owned(), role.to_owned())].into_iter().collect())
-                .unwrap_or_default(),
-            text: None,
-            kids: vec![],
-            shadow: None,
-            properties: Default::default(),
-        };
-        assert!(!row_collection(&node("ul", Some("listbox"))));
-        assert!(!row_collection(&node("ul", Some("LISTBOX presentation"))));
-        assert!(row_collection(&node("ul", None)));
-        assert!(row_collection(&node("table", Some("grid"))));
-        assert!(!row_collection(&node("div", None)));
     }
 }

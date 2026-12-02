@@ -144,9 +144,6 @@ impl<'a> RecordContext<'a> {
             }
             return self.cut_for(id, Some(parent));
         }
-        if let Change::Added { item, .. } = record {
-            return self.cut_for(item.id(), None);
-        }
         let (id, parent) = self.record_ids(record)?;
         self.cut_for(id, parent)
     }

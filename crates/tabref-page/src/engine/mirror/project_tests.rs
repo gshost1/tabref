@@ -283,6 +283,21 @@ fn content_visibility_hidden_does_not_open_a_container() {
 }
 
 #[test]
+fn content_visibility_hidden_keeps_the_elements_own_box() {
+    let facts = [
+        (1, "block", "visible", "visible"),
+        (2, "inline", "visible", "visible"),
+        (3, "block", "visible", "visible"),
+        (4, "block", "visible", "hidden"),
+        (5, "list-item", "visible", "visible"),
+    ];
+    assert_eq!(
+        project_shapes(hidden_link_nodes(true), &facts, &[(2, "link", "Open")]),
+        [("link".to_owned(), String::new())]
+    );
+}
+
+#[test]
 fn missing_layout_does_not_open_a_container() {
     let facts: Vec<_> = hidden_link_facts("visible")
         .into_iter()

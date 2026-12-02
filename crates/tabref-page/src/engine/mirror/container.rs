@@ -136,15 +136,15 @@ fn scan(node: &Node, input: &Input<'_>, parent: ScanState) -> Scan {
             },
         };
     };
-    let rendered =
-        parent.rendered && facts.display != "none" && facts.content_visibility != "hidden";
+    let boxed = parent.rendered && facts.display != "none";
+    let rendered = boxed && facts.content_visibility != "hidden";
     let visibility = if facts.visibility == "visible" {
         Visibility::Visible
     } else {
         Visibility::Hidden
     };
-    let layout = rendered && facts.display != "contents";
-    let shown = rendered
+    let layout = boxed && facts.display != "contents";
+    let shown = boxed
         && layout
         && visibility == Visibility::Visible
         && node

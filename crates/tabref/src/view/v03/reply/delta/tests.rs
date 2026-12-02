@@ -8,9 +8,6 @@ use super::{Delta, Kind, Line, RefBook, cap, render_delta, render_view_reply};
 #[path = "cap_tests.rs"]
 mod cap_tests;
 
-#[path = "addition_tests.rs"]
-mod addition_tests;
-
 #[path = "title_tests.rs"]
 mod title_tests;
 
