@@ -72,3 +72,7 @@ The new rows are `changes::c28_removing_hidden_from_a_listbox_shows_its_options`
 - Implemented `<summary>` semantic heading detection in `container.rs`: first role token, ASCII case-normalized, with tag headings retained.
 - Added offline projection regressions for hidden structure, hidden long text, `content-visibility:hidden`, missing layout facts, visibility override, and summary role headings. `cargo test --locked -p tabref-page engine::mirror::project::tests --lib`: 8 passed.
 - Strengthening c28/c29 assertions to verify the exact added listbox subtree rather than only non-empty records.
+- Finding 3 cause reproduced offline: a transparent anonymous wrapper is not itself printed, so `cut_regions` records it as a one-node cut; the delta classifier then treated an addition to that wrapper as hidden. The regression initially produced exactly `… 1 change in parts not shown: tabref see --all`.
+- Finding 3 fix in `crates/tabref/src/view/v03/reply/delta/records.rs`: `Added` records are classified by the added item's document position, not by whether their transparent parent wrapper had a printed row. Offline regression passes.
+- Finding 4 cause: mirror row refresh scans every DOM `<ul>`/`<ol>`/`<dl>`/`<table>`, including ARIA listbox popups. The combobox popup therefore gets a rows-below count even though legacy does not report one for that control-popup surface.
+- Finding 4 fix in `crates/tabref-page/src/engine/mirror/rows.rs`: exclude first-token role `listbox` (case-normalized) from mirror row collections; offline seam test passes.
