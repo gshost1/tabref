@@ -30,6 +30,8 @@ mod queries;
 mod resolve_swap;
 #[path = "live_v03_commands/saved_order.rs"]
 mod saved_order;
+#[path = "live_v03_commands/url_fallback.rs"]
+mod url_fallback;
 #[path = "live_v03_commands/wait_ref.rs"]
 mod wait_ref;
 
@@ -38,8 +40,6 @@ use assertions::assert_delta_or_view;
 use common::slow_serve::run_env;
 use common::{harness, live, serve};
 use resolve_swap::assert_retired_ref;
-#[cfg(unix)]
-use serde_json::Value;
 
 #[cfg(unix)]
 const DEFINITIONS: &str = include_str!("fixtures/view/definitions.html");
@@ -334,7 +334,7 @@ fn see_do_open_and_tabs_in_both_connection_modes() {
             assert!(action["digest"].as_str().unwrap().starts_with("ok click"));
             let new = run(&["open", "--new-tab", &other]);
             let tab = new["data"]["view"]["tab"].as_str().unwrap();
-            assert_ne!(Value::from(tab), opened["data"]["view"]["tab"]);
+            assert_ne!(serde_json::Value::from(tab), opened["data"]["view"]["tab"]);
             let listed = run(&["tabs"]);
             let default = run_env(&harness, &["--json"], &["tabs"], &env);
             let legacy = run_env(&harness, &["--format", "0.2", "--json"], &["tabs"], &env);
