@@ -100,3 +100,22 @@ The especially relevant live test is `click_follows_a_navigation_scheduled_thirt
 - The fake-CDP fixture models a page with no mirror frames, so it isolates settle timing without browser/model noise. It proves the regression and late-event state machine but is not a substitute for the live mirror engine suite.
 - The network readiness correction is deliberately small: quiet-window deadlines are honored, while in-flight requests still use the configured network cap as a backstop.
 - No legacy production behavior or `--format 0.2` output was changed.
+
+## Checkpoint 4: updated base and final gates
+
+`origin/feat/mirror-0.3` advanced during the run to `bfa1163` (`ci: make the mirror engine leg required`, plus a test-only ref-book isolation commit). It was merged locally into this branch; there were no conflicts and no overlap with the owned mirror files.
+
+Final gate results after that merge:
+
+- `cargo fmt --all -- --check`: exit 0, no output.
+- `bash scripts/check-rust-file-size.sh`: exit 0, no output.
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`: exit 0, tail:
+
+```text
+    Checking tabref v0.2.1 (/home/boxd/work/repo/crates/tabref)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.83s
+```
+
+- `cargo test --locked --workspace`: exit 0, tail includes all doc-tests passing; no failures in any suite.
+
+No `gshost1-radoub[bot]` commits were present on the branch before the final push.
