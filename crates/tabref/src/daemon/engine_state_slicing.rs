@@ -284,15 +284,12 @@ mod tests {
             }
             Err(wait_timeout())
         });
+        let elapsed = started.elapsed();
         competitor.join().expect("competitor thread");
         let error = result.unwrap_err();
         assert_eq!(error.kind(), Some("wait_timeout"));
         assert_eq!(calls, 2);
-        assert!(
-            started.elapsed() < Duration::from_millis(195),
-            "elapsed {:?}",
-            started.elapsed()
-        );
+        assert!(elapsed < Duration::from_millis(150), "elapsed {elapsed:?}");
     }
 
     #[test]
