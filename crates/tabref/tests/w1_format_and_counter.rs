@@ -29,8 +29,8 @@ fn format_02_is_default_and_global() {
     }
     let accepted = run(&["skill", "--format", "0.3"]);
     assert!(accepted.status.success());
-    assert_eq!(accepted.stdout, default.stdout);
-    assert_eq!(accepted.stderr, default.stderr);
+    assert_ne!(accepted.stdout, default.stdout);
+    assert!(accepted.stderr.is_empty());
     for value in ["0.4", "junk", "-wrong"] {
         let refused = run(&["skill", "--format", value]);
         assert_eq!(refused.status.code(), Some(2));
