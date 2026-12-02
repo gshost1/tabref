@@ -21,6 +21,7 @@ One command per pass (spend stops at --budget, from Claude Code's total_cost_usd
   VM:     ANTHROPIC_API_KEY=... python3 -I bench/harness/run_web.py --arms tabref --rounds 0-4 --model claude-sonnet-5-5
   laptop: <key on stdin> | bench/tools/tabbench.sh run --arms tabref --rounds 0-4   (as the tabbench user)
   [--display xvfb|headless|host] [--tasks hw1,hp3] [--budget 5] [--tabref-checkout <dir>]
+  [--tabref-engine legacy|mirror] [--tabref-format 0.2|0.3]
 Rows go to $BENCH_RUNS/results-web.jsonl (default bench/runs/); report: python3 -I bench/report.py models.
 
 Task sets (--taskset, rows carry it): heldout (default; the 10 tuning tasks, site on 8792) or fresh (the sealed
@@ -156,6 +157,27 @@ def version(cmd, env=None):
         return subprocess.run(cmd, capture_output=True, text=True, timeout=20, env=env).stdout.strip().splitlines()[0]
     except (OSError, IndexError, subprocess.SubprocessError):
         return None
+
+
+def tabref_row_fields(a):
+    """The tabref configuration a row ran with. An unset engine is the binary's default, legacy."""
+    return {"tabref_engine": a.tabref_engine or "legacy", "tabref_format": a.tabref_format}
+
+
+def tabref_arm_env(a):
+    """Environment additions for the tabref arm only. Defaults add nothing, preserving the old run environment."""
+    env = {}
+    if a.tabref_engine:
+        env["TABREF_ENGINE"] = a.tabref_engine
+    if a.tabref_format == "0.3":
+        env["HO_TABREF_FORMAT"] = "0.3"
+    return env
+
+
+def apply_tabref_arm_env(env, arm, a):
+    if arm == "tabref":
+        env.update(tabref_arm_env(a))
+    return env
 
 
 def bench_dialogs(display, env):
@@ -354,6 +376,8 @@ class Runner:
                     "vm": core.host_label(), "display": self.display.mode, "claude_version": self.versions["claude"],
                     "chrome_version": self.versions["chrome"],
                     "prompt": arms.PROMPT_VERSION}
+        if arm == "tabref":
+            base_row.update(tabref_row_fields(a))
         if ts.sealed:
             base_row["pass_id"] = a.fresh_pass_id
             if a.spent_rerun:
@@ -413,6 +437,7 @@ class Runner:
                "cdp_port": cdp_port}
         prompt = task["prompt"].format(**ctx)
         env.update({"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1"})
+        apply_tabref_arm_env(env, arm, a)
         ab_sock = None
         if arm == "ab":
             ab_sock = tempfile.mkdtemp(prefix="ab-sock-")
@@ -494,7 +519,7 @@ class Runner:
                  f"in={record['input_total']} ${record['cost_usd_list']}", why=f" | {why[:160]}")
 
 
-def main():
+def argument_parser():
     ap = argparse.ArgumentParser()
     ap.add_argument("--arms", default="tabref", help="comma list of " + ",".join(arms.ARMS))
     ap.add_argument("--rounds", default="0", help="e.g. 0-4 or 0,2")
@@ -514,9 +539,25 @@ def main():
     ap.add_argument("--display", default="xvfb", choices=["xvfb", "headless", "host"])
     ap.add_argument("--chrome", default="/usr/bin/google-chrome")
     ap.add_argument("--tabref-checkout", default=None)
+    ap.add_argument("--tabref-engine", choices=["legacy", "mirror"], default=None,
+                    help="TABREF_ENGINE for the tabref arm only (default: unset, the binary's legacy default)")
+    ap.add_argument("--tabref-format", choices=["0.2", "0.3"], default="0.2",
+                    help="output format for the tabref arm (0.3 injects the global --format flag in its PATH wrapper)")
     ap.add_argument("--budget", type=float, default=5.0, help="stop starting runs once this many USD are spent")
     ap.add_argument("--out", default=str(core.runs_dir()))
-    a = ap.parse_args()
+    return ap
+
+
+def parse_args(argv=None):
+    ap = argument_parser()
+    a = ap.parse_args(argv)
+    if a.tabref_engine == "mirror" and a.tabref_format != "0.3":
+        ap.error("--tabref-engine mirror needs --tabref-format 0.3: format 0.2 always runs on LegacyEngine")
+    return a
+
+
+def main(argv=None):
+    a = parse_args(argv)
     a.host = a.host or core.host_label()
     core.check_frozen()
     core.exit_on_sigterm()

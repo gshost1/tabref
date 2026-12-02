@@ -302,7 +302,7 @@ class PerSetReport(unittest.TestCase):
         self.assertNotIn("fresh reason", text)
         text = self.models(rows, "fresh")
         self.assertIn("## Model runs: fresh tasks", text)
-        self.assertIn("| 1 | tabref |", text)
+        self.assertIn("| 1 | tabref legacy/0.2 |", text)
         for absent in ("fresh reason", "per task", "loses", "#### t1", "sums of per-task"):
             self.assertNotIn(absent, text)
 
@@ -310,7 +310,7 @@ class PerSetReport(unittest.TestCase):
         rows = [self.raw(None, "hw1", True, "x", arm="bh", cost=0.5, wall=10) for _ in range(2)] + \
                [self.raw(None, "hw1", True, "x", arm="tabref", cost=0.1, wall=90) for _ in range(2)]
         lines = [x for x in self.models(rows).splitlines() if x.startswith("| 1 |") or x.startswith("| 2 |")]
-        self.assertTrue(lines[0].startswith("| 1 | tabref |"), lines)
+        self.assertTrue(lines[0].startswith("| 1 | tabref legacy/0.2 |"), lines)
         self.assertIn("| 0.100 |", lines[0])
 
 

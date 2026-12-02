@@ -6,6 +6,9 @@
 # Expects the bench folder at /tmp/tabref-bench (vm/boxd.sh copies it). Usage: setup.sh [--chromium]
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
+# boxd VMs get IPv6 addresses but no IPv6 route: prefer IPv4 for every download (apt, curl, uv, npm).
+grep -q "^precedence ::ffff:0:0/96 100" /etc/gai.conf 2>/dev/null || echo "precedence ::ffff:0:0/96 100" >> /etc/gai.conf
+echo "Acquire::ForceIPv4 \"true\";" > /etc/apt/apt.conf.d/99force-ipv4
 apt-get update -q
 apt-get install -y -q --no-install-recommends ca-certificates curl gnupg git jq python3 \
   xvfb openbox at-spi2-core dbus dbus-user-session fonts-dejavu fonts-liberation fonts-noto-core locales xz-utils

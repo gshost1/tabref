@@ -87,6 +87,13 @@ def warmup_of(r):
     return r.get("warmup") or "cold"
 
 
+def report_arm(r):
+    """The report arm label: tabref rows split by engine and format; old rows are the defaults, legacy/0.2."""
+    if r.get("arm") != "tabref":
+        return r.get("arm")
+    return f"tabref {r.get('tabref_engine') or 'legacy'}/{r.get('tabref_format') or '0.2'}"
+
+
 def load_by_taskset(paths, model, want, prompt=None, warm=None):
     """Valid rows per task set (rows without one are heldout), normalized as heldout/report.py does plus the run's
     cost, with the hosts per arm and the invalid counts. Fresh rows never carry verifier text (the runner seals it);
@@ -99,7 +106,8 @@ def load_by_taskset(paths, model, want, prompt=None, warm=None):
             if not line.strip():
                 continue
             r = json.loads(line)
-            if model and r.get("model") != model or r.get("arm") not in want:
+            label = report_arm(r)
+            if model and r.get("model") != model or r.get("arm") not in want and label not in want:
                 continue
             if prompt and prompt_of(r) != prompt:
                 continue
@@ -110,11 +118,15 @@ def load_by_taskset(paths, model, want, prompt=None, warm=None):
                 skipped[ts] += 1
                 continue
             n = heldout_report.normalize(r)
+            n["arm"] = label
+            if r.get("arm") == "tabref":
+                n["tabref_engine"] = r.get("tabref_engine") or "legacy"
+                n["tabref_format"] = r.get("tabref_format") or "0.2"
             n["cost"] = row_cost(r)
             if ts not in OPEN_SETS:
                 n["why"] = "sealed"
             rows[ts].append(n)
-            hosts[ts][r.get("arm")].add(r.get("host", "mac"))
+            hosts[ts][label].add(r.get("host", "mac"))
     return rows, hosts, skipped
 
 
@@ -179,7 +191,8 @@ def models_section(ts, rows, hosts, skipped, paths):
     rest = heldout_report.summary_tables(rows, "web")
     second = next(i for i, line in enumerate(rest) if i > 0 and line.startswith("### "))
     lines += [""] + [line.replace("### web:", f"### web ({ts}):", 1) for line in rest[second:]] + [""]
-    focus = "tabref" if any(r["arm"] == "tabref" for r in rows) else "ad-14"
+    tabref_labels = sorted({r["arm"] for r in rows if r["arm"].startswith("tabref")})
+    focus = tabref_labels[0] if tabref_labels else "ad-14"
     lines += [f"### Where {focus} loses on {ts} (pass rate, then pass medians against arms at least as reliable)", ""]
     lines += heldout_report.losses(rows, focus) + [""]
     lines += [f"### web ({ts}) per task", ""] + heldout_report.task_tables(rows, "web")
