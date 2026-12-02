@@ -3,6 +3,7 @@
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::path::PathBuf;
 use std::sync::Barrier;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tabref_core::RefStore;
@@ -12,6 +13,7 @@ use super::counter::book::{BOOK_IO, MAX_BOOK_BYTES, read_book_state, tab_key};
 use super::counter::{allocate, next_number, write_next_number};
 use super::{RefBook, RefError, ViewOptions, render_view};
 
+static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 struct State(PathBuf);
 
 impl State {
@@ -20,7 +22,8 @@ impl State {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        Self(std::env::temp_dir().join(format!("tabref-v03-{}-{suffix}", std::process::id())))
+        let n = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        Self(std::env::temp_dir().join(format!("tabref-v03-{}-{suffix}-{n}", std::process::id())))
     }
 
     fn store(&self) -> RefStore {
