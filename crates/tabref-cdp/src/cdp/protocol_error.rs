@@ -48,13 +48,17 @@ pub(crate) fn protocol_error(method: &str, error: &Value) -> AppError {
     } else {
         ErrorCode::ActionFailed
     };
+    let mut details = json!({
+        "kind": PROTOCOL_ERROR_KIND,
+        "method": method,
+        "cdp_code": cdp_code,
+    });
+    if method == "Runtime.evaluate" {
+        details["cdp_message"] = json!(cdp_message);
+    }
     AppError::new(code, format!("DevTools rejected '{method}'"))
         .with_platform_detail(detail)
-        .with_details(json!({
-            "kind": PROTOCOL_ERROR_KIND,
-            "method": method,
-            "cdp_code": cdp_code,
-        }))
+        .with_details(details)
 }
 
 /// The error for a request whose flattened session or target is gone,

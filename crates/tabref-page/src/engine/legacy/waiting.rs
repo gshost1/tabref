@@ -1,17 +1,13 @@
-use std::collections::HashSet;
-use std::time::{Duration, Instant};
-
 use serde_json::json;
-use tabref_cdp::is_timeout;
 use tabref_core::contract::{Deadline, StateWait, TabId, Target, WaitFor, WaitOutcome};
-use tabref_core::{AppError, DeliverySemantics, ErrorCode};
+use tabref_core::{AppError, ErrorCode};
 
+use super::super::shared::refusals::target_kind;
+use super::super::shared::waiting::{timed_out, wait_idle};
 use super::LegacyEngine;
 use super::events::download_event;
 use super::resolve::RefResolution;
-use crate::{
-    LocateIntent, PageSession, next_download_event, wait_for_state, wait_for_text, wait_for_url,
-};
+use crate::{LocateIntent, next_download_event, wait_for_state, wait_for_text, wait_for_url};
 
 impl LegacyEngine<'_> {
     pub(super) fn wait_on(
@@ -49,7 +45,7 @@ impl LegacyEngine<'_> {
                 let label = match &target {
                     Target::Id(_) => "{ref}".to_owned(),
                     Target::Locate(locator) => locator.describe(),
-                    _ => return Err(super::refusals::target_kind()),
+                    _ => return Err(target_kind()),
                 };
                 let target = match target {
                     Target::Id(id) => self
@@ -61,7 +57,7 @@ impl LegacyEngine<'_> {
                     Target::Locate(_) => self
                         .resolve_control(tab, &target, (LocateIntent::Read, false), deadline, None)
                         .map(|target| (target.page, target.token)),
-                    _ => return Err(super::refusals::target_kind()),
+                    _ => return Err(target_kind()),
                 };
                 let (page, token) = match target {
                     Ok(target) => target,
@@ -136,68 +132,6 @@ impl LegacyEngine<'_> {
             self.record_event(tab, event);
         }
     }
-}
-
-fn wait_idle(
-    connection: &mut crate::CdpConnection,
-    page: &PageSession,
-    deadline: Deadline,
-) -> Result<(), AppError> {
-    const QUIET: Duration = Duration::from_millis(500);
-    connection.call(
-        "Network.enable",
-        json!({}),
-        Some(&page.session_id),
-        deadline,
-    )?;
-    let mut pending = HashSet::new();
-    let mut quiet_since = Instant::now();
-    loop {
-        if pending.is_empty() && quiet_since.elapsed() >= QUIET {
-            return Ok(());
-        }
-        if deadline.is_expired() {
-            return Err(timed_out("the network to go quiet", deadline));
-        }
-        let window = if pending.is_empty() {
-            QUIET.saturating_sub(quiet_since.elapsed())
-        } else {
-            deadline.remaining()
-        };
-        let event = connection.wait_for_event(
-            |event| {
-                event.session_id.as_ref() == Some(&page.session_id)
-                    && event.method.starts_with("Network.")
-            },
-            deadline.capped(window),
-        );
-        let event = match event {
-            Ok(event) => event,
-            Err(error) if is_timeout(&error) => continue,
-            Err(error) => return Err(error),
-        };
-        let id = event.params["requestId"].as_str().unwrap_or_default();
-        match event.method.as_str() {
-            "Network.requestWillBeSent" => {
-                pending.insert(id.to_owned());
-            }
-            "Network.loadingFinished" | "Network.loadingFailed"
-                if pending.remove(id) && pending.is_empty() =>
-            {
-                quiet_since = Instant::now();
-            }
-            _ => {}
-        }
-    }
-}
-
-fn timed_out(condition: &str, deadline: Deadline) -> AppError {
-    AppError::timeout(format!(
-        "waited {} ms for {condition}",
-        deadline.elapsed().as_millis()
-    ))
-    .with_details(json!({ "kind": "wait_timeout" }))
-    .with_disposition(DeliverySemantics::not_delivered())
 }
 
 #[cfg(test)]

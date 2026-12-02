@@ -1,3 +1,46 @@
+use std::path::PathBuf;
+
+#[cfg(unix)]
+#[path = "engine_state_owner.rs"]
+mod owner;
+
+#[cfg(unix)]
+#[allow(unused_imports)]
+pub(crate) use owner::with_engine;
+
+#[cfg(unix)]
+pub(crate) use owner::EngineState;
+
+#[cfg(not(unix))]
+#[allow(dead_code)]
+pub(crate) fn with_engine<R>(
+    session: &mut crate::session::Session,
+    download_folder: Option<PathBuf>,
+    operation: impl FnOnce(&mut dyn tabref_core::contract::Engine) -> R,
+) -> R {
+    legacy(session, download_folder, operation)
+}
+
+#[allow(dead_code)]
+fn legacy<R>(
+    session: &mut crate::session::Session,
+    download_folder: Option<PathBuf>,
+    operation: impl FnOnce(&mut dyn tabref_core::contract::Engine) -> R,
+) -> R {
+    let tab = session.known_tab().map(str::to_owned);
+    let launched = session.launched_by_tabref();
+    let mut legacy = tabref_page::engine::LegacyEngine::new(
+        session.connection(),
+        tabref_core::contract::EngineConfig::default(),
+        download_folder,
+    );
+    if let Some(tab) = tab {
+        legacy.set_current_tab(tab);
+    }
+    legacy.set_launched_by_tabref(launched);
+    operation(&mut legacy)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EngineKind {
     Legacy,
@@ -16,13 +59,11 @@ fn parse(value: Option<&str>) -> EngineKind {
 }
 
 pub(crate) fn running() -> EngineKind {
-    available(requested())
-}
-
-fn available(requested: EngineKind) -> EngineKind {
-    match requested {
-        EngineKind::Legacy | EngineKind::Mirror => EngineKind::Legacy,
+    #[cfg(unix)]
+    if EngineState::installed() {
+        return EngineKind::Mirror;
     }
+    EngineKind::Legacy
 }
 
 pub(crate) fn name(engine: EngineKind) -> &'static str {
@@ -34,7 +75,7 @@ pub(crate) fn name(engine: EngineKind) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{EngineKind, available, name, parse, running};
+    use super::{EngineKind, name, parse, running};
 
     #[test]
     fn only_mirror_selects_the_mirror_request() {
@@ -51,9 +92,7 @@ mod tests {
     }
 
     #[test]
-    fn only_legacy_is_available() {
-        assert_eq!(available(EngineKind::Legacy), EngineKind::Legacy);
-        assert_eq!(available(EngineKind::Mirror), EngineKind::Legacy);
+    fn without_an_installed_mirror_running_reports_legacy() {
         assert_eq!(running(), EngineKind::Legacy);
     }
 

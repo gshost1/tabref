@@ -2,7 +2,7 @@
 //! field holds. Every view, receipt, reading, wait and search of a page
 //! takes its value through here, so no output path can decide it alone.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::ElementToken;
 use crate::outline::dom_node::DomNode;
@@ -104,6 +104,18 @@ pub(crate) const SECRET_FACTS_JS: &str = r"(el => {
 /// `__SECRET_FACTS__`.
 pub(crate) fn with_secret_facts(script: &str) -> String {
     script.replace("__SECRET_FACTS__", SECRET_FACTS_JS)
+}
+
+pub(crate) fn with_secret_observer(script: &str) -> String {
+    with_secret_facts(script)
+        .replace(
+            "__SECRET_INPUT_TYPES__",
+            &json!(SECRET_INPUT_TYPES).to_string(),
+        )
+        .replace(
+            "__SECRET_AUTOCOMPLETE__",
+            &json!(SECRET_AUTOCOMPLETE).to_string(),
+        )
 }
 
 /// Whether the facts a page script reported under `secret` for the

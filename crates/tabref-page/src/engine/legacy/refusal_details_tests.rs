@@ -10,7 +10,8 @@ use super::{
     ActionDetails, BlockDetails, ControlDetails, set_block_candidates, set_intercepting_control,
 };
 use crate::act::act_fixture::{deadline, token};
-use crate::engine::legacy::{LegacyEngine, control_id, refusals};
+use crate::engine::legacy::{LegacyEngine, control_id};
+use crate::engine::shared::refusals;
 use crate::locate::locate_errors;
 use crate::tree::snapshot_fixture::{main_frame_only, role, session, text};
 use crate::{Blocker, CdpConnection, LocateIntent, Unactionable};

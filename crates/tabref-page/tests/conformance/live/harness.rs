@@ -1,4 +1,4 @@
-use std::sync::{Mutex, Once};
+use std::sync::Mutex;
 
 use serde_json::Value;
 use tabref_cdp::{
@@ -9,10 +9,10 @@ use tabref_core::contract::{
     PageModel, SettleEnd, Since, TabId, Target,
 };
 use tabref_page::LegacyEngine;
+use tabref_page::engine::MirrorEngine;
 
 use crate::common::{Chrome, connect_to, deadline, launch, live, open_tab, serve};
 
-static MIRROR_UNAVAILABLE: Once = Once::new();
 pub(super) const MIRROR_NOTICE: &str = "MIRROR NOT TESTED: mirror engine not available";
 pub(super) const SILENCE_CHILD: &str = "TABREF_CONFORMANCE_SILENCE_CHILD";
 pub(super) static TIMING_ROWS: Mutex<()> = Mutex::new(());
@@ -44,8 +44,15 @@ fn engine_under_test(
 ) -> Option<Page<'_>> {
     match std::env::var("TABREF_ENGINE").as_deref() {
         Ok("mirror") => {
-            MIRROR_UNAVAILABLE.call_once(|| eprintln!("{MIRROR_NOTICE}"));
-            None
+            let Session { tab, endpoint, .. } = session.get_or_insert_with(setup);
+            let mut engine = MirrorEngine::new(connect(endpoint, deadline()).unwrap(), config);
+            engine.set_current_tab(Some(tab.clone()));
+            Some(Page {
+                engine: Box::new(engine),
+                tab: tab.clone(),
+                legacy: false,
+                endpoint: endpoint.clone(),
+            })
         }
         Ok("legacy") | Err(std::env::VarError::NotPresent) => {
             let Session {
@@ -72,7 +79,6 @@ pub(super) fn config() -> EngineConfig {
 }
 
 #[test]
-#[ignore = "until E3 wires MirrorEngine; P6 removes this ignore"]
 fn mirror_engine_is_wired() {
     if live() && std::env::var("TABREF_ENGINE").as_deref() == Ok("mirror") {
         let mut session = None;
