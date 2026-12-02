@@ -24,20 +24,25 @@ pub(crate) struct MirrorWaitState {
     seen_secret: bool,
 }
 
-impl Default for MirrorWaitState {
-    fn default() -> Self {
-        Self {
+impl MirrorEngine {
+    pub fn wait_state() -> Box<dyn std::any::Any> {
+        Box::new(MirrorWaitState {
             now: "gone".to_owned(),
             element: None,
             secret: true,
             seen_secret: false,
-        }
+        })
     }
-}
 
-impl MirrorEngine {
-    pub fn wait_state() -> Box<dyn std::any::Any> {
-        Box::new(MirrorWaitState::default())
+    pub fn wait_timeout(
+        condition: &WaitFor,
+        wait_state: &dyn std::any::Any,
+        deadline: Deadline,
+    ) -> AppError {
+        wait_state.downcast_ref::<MirrorWaitState>().map_or_else(
+            || AppError::internal("Mirror wait state type mismatch"),
+            |wait_state| wait_timeout_error(condition, wait_state, deadline),
+        )
     }
 
     pub fn wait_slice(
@@ -51,16 +56,9 @@ impl MirrorEngine {
             return Err(AppError::internal("Mirror wait state type mismatch"));
         };
         if slice.is_expired() {
-            return Err(if outer.is_expired() {
-                slice.timeout_error()
-            } else {
-                wait_timeout_error(condition, wait_state, slice)
-            });
+            return Err(wait_timeout_error(condition, wait_state, slice));
         }
-        let before = self.before_verify(tab);
-        let result = self.wait_model_with(tab, condition, (slice, outer), wait_state);
-        let verified = self.verify_settle(tab, before.as_ref(), slice);
-        result.and_then(|outcome| verified.map(|()| outcome))
+        self.wait_model_with(tab, condition, (slice, outer), wait_state)
     }
 
     fn wait_model_with(

@@ -1,4 +1,5 @@
 use std::{
+    cell::RefCell,
     path::PathBuf,
     sync::{Arc, Mutex},
 };
@@ -17,7 +18,7 @@ use crate::session::Session;
 
 use super::{
     EngineKind, WaitEngine, requested,
-    slicing::{WAIT_SLICE, sliced_wait},
+    slicing::{WAIT_SLICE, WaitVerification, lock_until, sliced_wait_with_timeout},
 };
 
 static STATE: Mutex<Option<EngineState>> = Mutex::new(None);
@@ -128,11 +129,31 @@ impl MirrorWaitEngine<'_> {
         &mut self,
         operation: impl FnOnce(&mut MirrorEngine) -> R,
     ) -> Result<R, AppError> {
-        let mut slot = self
-            .owner
+        let owner = Arc::clone(&self.owner);
+        let mut slot = owner
             .lock()
             .map_err(|_| AppError::internal("Mirror browser owner is unusable"))?;
-        let engine = engine(&mut slot, self.config.clone(), self.session)?;
+        self.with_locked_mirror(&mut slot, operation)
+    }
+
+    fn with_mirror_deadline<R>(
+        &mut self,
+        deadline: Deadline,
+        operation: impl FnOnce(&mut MirrorEngine) -> R,
+    ) -> Result<Option<R>, AppError> {
+        let owner = Arc::clone(&self.owner);
+        let Some(mut slot) = lock_until(&owner, deadline)? else {
+            return Ok(None);
+        };
+        self.with_locked_mirror(&mut slot, operation).map(Some)
+    }
+
+    fn with_locked_mirror<R>(
+        &mut self,
+        slot: &mut Option<MirrorEngine>,
+        operation: impl FnOnce(&mut MirrorEngine) -> R,
+    ) -> Result<R, AppError> {
+        let engine = engine(slot, self.config.clone(), self.session)?;
         engine.set_download_folder(self.download_folder.clone());
         let result = operation(engine);
         engine.connection().set_cancel(None);
@@ -145,13 +166,39 @@ impl MirrorWaitEngine<'_> {
         condition: &WaitFor,
         deadline: Deadline,
     ) -> Result<WaitOutcome, AppError> {
-        let mut state = MirrorEngine::wait_state();
-        sliced_wait(deadline, |outer| {
-            self.with_mirror(|engine| {
-                let slice = outer.capped(WAIT_SLICE);
-                engine.wait_slice(tab, condition, (slice, outer), state.as_mut())
-            })?
-        })
+        let state = RefCell::new(MirrorEngine::wait_state());
+        let mut verification = WaitVerification::new();
+        let result = sliced_wait_with_timeout(
+            deadline,
+            |outer| {
+                let acquired = self.with_mirror_deadline(outer, |engine| {
+                    verification.capture(|| engine.before_verify(tab));
+                    let slice = outer.capped(WAIT_SLICE);
+                    let result = engine.wait_slice(
+                        tab,
+                        condition,
+                        (slice, outer),
+                        state.borrow_mut().as_mut(),
+                    );
+                    verification.finish(&result, outer, |before| {
+                        engine.verify_settle(tab, before, outer)
+                    });
+                    result
+                })?;
+                acquired.map_or_else(
+                    || {
+                        Err(MirrorEngine::wait_timeout(
+                            condition,
+                            state.borrow().as_ref(),
+                            outer,
+                        ))
+                    },
+                    |result| result,
+                )
+            },
+            || MirrorEngine::wait_timeout(condition, state.borrow().as_ref(), deadline),
+        );
+        verification.outcome(result)
     }
 }
 
