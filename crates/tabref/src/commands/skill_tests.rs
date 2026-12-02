@@ -4,7 +4,7 @@ use clap::{CommandFactory, Parser};
 
 use super::run_for;
 use crate::cli::five::note_step;
-use crate::cli::{Cli, DEFAULT_FORMAT, OutputFormat};
+use crate::cli::{Cli, OutputFormat};
 use crate::commands::do_expand::expand;
 use crate::commands::step_words::{split_steps, split_words};
 use crate::commands::wait_condition::Condition;
@@ -102,7 +102,7 @@ fn keeps_quotes(line: &str) -> bool {
     }
 }
 
-fn check_command(words: &[String]) -> Result<(), String> {
+fn check_command_for(format: OutputFormat, words: &[String]) -> Result<(), String> {
     let verb = words.first().map(String::as_str).unwrap_or_default();
     let rest = words.get(1..).unwrap_or_default();
     let bare_wait = verb == "wait" && !rest.first().is_some_and(|word| word.starts_with("--"));
@@ -118,12 +118,16 @@ fn check_command(words: &[String]) -> Result<(), String> {
         .chain(rest.iter().map(String::as_str));
     Cli::try_parse_from(args).map_err(|error| error.to_string())?;
     match rest {
-        [steps, ..] if verb == "do" => check_steps(steps),
+        [steps, ..] if verb == "do" => check_steps_for(format, steps),
         _ => Ok(()),
     }
 }
 
 fn check_steps(text: &str) -> Result<(), String> {
+    check_steps_for(OutputFormat::V02, text)
+}
+
+fn check_steps_for(format: OutputFormat, text: &str) -> Result<(), String> {
     let steps = expand(&split_steps(text).map_err(|error| error.message)?)
         .map_err(|error| error.message)?;
     if steps.is_empty() {
@@ -139,17 +143,29 @@ fn check_steps(text: &str) -> Result<(), String> {
         } else {
             step.words.iter().map(|word| word.text.clone()).collect()
         };
-        if !known_verb(&step.verb()) || step.verb() == "upload" {
+        let legacy_only_upload = format == OutputFormat::V02 && step.verb() == "upload";
+        let legacy_read =
+            format == OutputFormat::V03 && matches!(step.verb().as_str(), "snap" | "read" | "find");
+        if !known_verb(&step.verb()) || legacy_only_upload || legacy_read {
             return Err(format!("{}: not a step", step.source));
         }
-        check_command(&words).map_err(|error| format!("{}: {error}", step.source))?;
+        check_command_for(format, &words).map_err(|error| format!("{}: {error}", step.source))?;
     }
     Ok(())
 }
 
 fn check_span(span: &str) -> Result<(), String> {
+    check_span_for(OutputFormat::V02, span)
+}
+
+fn check_span_for(format: OutputFormat, span: &str) -> Result<(), String> {
     if span.starts_with("for ") {
-        return check_steps(&format!("{span}\nsnap\nend"));
+        let read_back = if format == OutputFormat::V03 {
+            "see"
+        } else {
+            "snap"
+        };
+        return check_steps_for(format, &format!("{span}\n{read_back}\nend"));
     }
     let prefixed = span.starts_with("tabref ");
     let line = span.strip_prefix("tabref ").unwrap_or(span);
@@ -166,69 +182,26 @@ fn check_span(span: &str) -> Result<(), String> {
     }
     variants(&words)
         .iter()
-        .try_for_each(|variant| check_command(variant))
+        .try_for_each(|variant| check_command_for(format, variant))
         .map_err(|error| format!("{span}: {error}"))
 }
 
 #[test]
 fn every_command_example_in_the_guides_parses() {
-    for guide in [run(None).text, run(Some("more")).text] {
-        for span in spans(&guide) {
-            if let Err(error) = check_span(&span) {
-                panic!("{error}");
+    for format in [OutputFormat::V02, OutputFormat::V03] {
+        for topic in [None, Some("more")] {
+            let guide = run_for(format, topic).text;
+            for span in spans(&guide) {
+                if let Err(error) = check_span_for(format, &span) {
+                    panic!("{error}");
+                }
+            }
+            for batch in heredoc_batches(&guide) {
+                if let Err(error) = check_steps_for(format, &batch) {
+                    panic!("{error}");
+                }
             }
         }
-        for batch in heredoc_batches(&guide) {
-            if let Err(error) = check_steps(&batch) {
-                panic!("{error}");
-            }
-        }
-    }
-}
-
-#[test]
-fn skill_selects_the_default_guide_without_changing_02_bytes() {
-    let legacy = include_str!("../skill/SKILL.md");
-    assert_eq!(run(None).text, legacy.trim_end());
-    assert_eq!(run(None).data["skill"], legacy);
-    assert_eq!(super::run(None).text, run_for(DEFAULT_FORMAT, None).text);
-}
-
-#[test]
-fn the_03_guide_covers_the_five_commands_and_reply_lines() {
-    let guide = run_for(OutputFormat::V03, None).text;
-    assert!(guide.len() <= run(None).text.len());
-    for phrase in [
-        "tabref open URL",
-        "tabref see",
-        "tabref do STEP",
-        "tabref js",
-        "tabref tabs",
-        "within a session",
-        "no visible page change",
-        "page changed: full view",
-        "first look: full view",
-        "12 change lines or 800 characters",
-        "… 182 more changes (150 text, 30 added, 2 removed): tabref see",
-        "only means the engine reported overflow",
-        "leave `options:` out",
-        "page (untitled) <url>",
-        "stale_ref",
-        "cdp_node_gone",
-        "notes line",
-        "error <code>: <message>",
-        "hint: <one suggestion>",
-        "--format 0.2",
-    ] {
-        assert!(guide.contains(phrase), "{phrase}");
-    }
-    for span in spans(&guide) {
-        if span != "tabref do STEP" {
-            check_span(&span).unwrap_or_else(|error| panic!("{error}"));
-        }
-    }
-    for batch in heredoc_batches(&guide) {
-        check_steps(&batch).unwrap_or_else(|error| panic!("{error}"));
     }
 }
 

@@ -33,6 +33,17 @@ fn format_help_is_visible_only_for_the_03_default() {
 }
 
 #[test]
+fn the_02_help_matches_the_independent_base_golden() {
+    let error = command_with_format_help(ParsedCli::command(), OutputFormat::V02)
+        .try_get_matches_from(["tabref", "--help"])
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        include_str!("../../tests/golden/skill/02-help.txt")
+    );
+}
+
+#[test]
 fn parsing_uses_the_default_format_and_accepts_an_override() {
     assert_eq!(parse(&["skill"]).format, DEFAULT_FORMAT);
     assert_eq!(OutputFormat::default(), DEFAULT_FORMAT);
