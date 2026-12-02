@@ -227,7 +227,8 @@ impl MirrorEngine {
             let network_ready = match wait {
                 SettleWait::Navigation => false,
                 SettleWait::Done => true,
-                SettleWait::Network | SettleWait::QuietUntil(_) => now >= network_end,
+                SettleWait::Network => now >= network_end,
+                SettleWait::QuietUntil(until) => now >= until || now >= network_end,
             };
             if network_ready {
                 let dom_start = *dom_start.get_or_insert(now);
@@ -291,3 +292,7 @@ mod tests {
         assert!(!settlement.child_transition(&top, Some(&child)));
     }
 }
+
+#[cfg(test)]
+#[path = "settlement_action_tests.rs"]
+mod action_tests;
