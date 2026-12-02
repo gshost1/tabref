@@ -14,7 +14,9 @@
 6. Run required non-live gates and report exact outputs.
 
 ## Findings
-- Pending.
+- Cause: mirror mutation replay already classifies visibility-affecting mutations for subtree refresh (`crates/tabref-page/src/engine/mirror/replay.rs:78-90`), and refresh expansion already visits descendants (`crates/tabref-page/src/engine/mirror/processing.rs:313-320`).
+- The reproduced dropout is in projection: `crates/tabref-page/src/engine/mirror/project.rs:267-271` returns immediately for every control, so a container control such as `<ul role=listbox>` never projects its `<li role=option>` children. Legacy keeps container controls and clears their names (`crates/tabref-page/src/outline/outline_builder.rs:186-242`), which also explains the legacy `[e19 select]` versus mirror `[e19 select Categories]` difference.
+- Fix direction: port legacy container-control semantics to mirror projection and keep the existing class-level visibility mutation invalidation covered by offline hidden/class mutation tests.
 
 ## Gate log
 - Pending.
