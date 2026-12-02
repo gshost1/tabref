@@ -5,6 +5,46 @@ use super::harness::{Page, config, items, run};
 const EDITS: &str = include_str!("edits.html");
 const DOCUMENT: &str = "<!doctype html><title>Next</title><p>Different document</p>";
 
+const VISIBILITY: &str = r#"<!doctype html>
+<title>Visibility replay</title>
+<style>.closed { display: none }</style>
+<input id="category-box" role="combobox" aria-controls="hidden-categories" aria-expanded="false">
+<ul id="hidden-categories" role="listbox" aria-label="Categories" hidden>
+  <li role="option">Announcements</li>
+  <li role="option">Engineering</li>
+</ul>
+<ul id="class-categories" class="closed" role="listbox" aria-label="Class categories">
+  <li role="option">Design</li>
+  <li role="option">Research</li>
+</ul>
+"#;
+
+fn control_shapes(model: &PageModel) -> Vec<(String, String)> {
+    items(&model.body)
+        .into_iter()
+        .filter_map(|item| match item {
+            Item::Control(control) => Some((control.role.clone(), control.name.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn assert_listbox(model: &PageModel, first: &str, second: &str) {
+    let controls = control_shapes(model);
+    let listbox = controls
+        .iter()
+        .position(|(role, _)| role == "listbox")
+        .unwrap_or_else(|| panic!("missing listbox in {controls:?}"));
+    assert_eq!(
+        controls[listbox..],
+        [
+            ("listbox".to_owned(), String::new()),
+            ("option".to_owned(), first.to_owned()),
+            ("option".to_owned(), second.to_owned()),
+        ]
+    );
+}
+
 /// §4: Legacy does not retain replay history.
 fn records(page: &mut Page<'_>, version: u64) -> Option<ChangeSet> {
     if page.legacy {
@@ -253,6 +293,48 @@ fn c09_old_history_is_gone_and_prior_document_is_navigated() {
             assert!(set.navigated && !set.overflow, "{set:?}");
             assert!(set.records.is_empty(), "{set:?}");
             assert_eq!(set.to, after.version);
+        }
+    });
+}
+
+#[test]
+fn c28_removing_hidden_from_a_listbox_shows_its_options() {
+    run(&[("/", VISIBILITY)], config(), |page| {
+        let before = page.look();
+        assert!(
+            !control_shapes(&before)
+                .iter()
+                .any(|(role, _)| role == "listbox"),
+            "{:?}",
+            control_shapes(&before)
+        );
+        page.eval(
+            "document.getElementById('category-box').setAttribute('aria-expanded', 'true'); document.getElementById('hidden-categories').hidden = false",
+        );
+        let after = page.look();
+        assert_listbox(&after, "Announcements", "Engineering");
+        if let Some(set) = replay(page, &before, &after) {
+            assert!(!set.records.is_empty(), "{set:?}");
+        }
+    });
+}
+
+#[test]
+fn c29_removing_a_display_none_class_shows_listbox_options() {
+    run(&[("/", VISIBILITY)], config(), |page| {
+        let before = page.look();
+        assert!(
+            !control_shapes(&before)
+                .iter()
+                .any(|(_, name)| name == "Design" || name == "Research"),
+            "{:?}",
+            control_shapes(&before)
+        );
+        page.eval("document.getElementById('class-categories').classList.remove('closed')");
+        let after = page.look();
+        assert_listbox(&after, "Design", "Research");
+        if let Some(set) = replay(page, &before, &after) {
+            assert!(!set.records.is_empty(), "{set:?}");
         }
     });
 }

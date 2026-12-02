@@ -18,8 +18,17 @@
 - The reproduced dropout is in projection: `crates/tabref-page/src/engine/mirror/project.rs:267-271` returns immediately for every control, so a container control such as `<ul role=listbox>` never projects its `<li role=option>` children. Legacy keeps container controls and clears their names (`crates/tabref-page/src/outline/outline_builder.rs:186-242`), which also explains the legacy `[e19 select]` versus mirror `[e19 select Categories]` difference.
 - Fix direction: port legacy container-control semantics to mirror projection and keep the existing class-level visibility mutation invalidation covered by offline hidden/class mutation tests.
 
+## Progress
+- Added offline projection regressions for removing `hidden` and removing a `display:none` class. Both failed before the fix with only `("listbox", "Categories")` projected.
+- Added mirror container-control projection parity with legacy: container controls keep walking children and print with an empty control name, so listbox options appear.
+- Added live conformance rows `c28_removing_hidden_from_a_listbox_shows_its_options` and `c29_removing_a_display_none_class_shows_listbox_options`; here they compile and pass in non-live mode without Chrome.
+- Invert-check: clean `origin/feat/mirror-0.3` plus only the new offline tests exits 101; both tests fail with left `[("listbox", "Categories")]` versus right `[("listbox", ""), ("option", "Announcements"), ("option", "Engineering")]`.
+
 ## Gate log
-- Pending.
+- `cargo test --locked -p tabref-page engine::mirror::project::tests --lib`: 2 passed after the fix.
+- `cargo test --locked -p tabref-page --test conformance c28_removing_hidden_from_a_listbox_shows_its_options`: passed in non-live mode.
+- `cargo test --locked -p tabref-page --test conformance c29_removing_a_display_none_class_shows_listbox_options`: passed in non-live mode.
+- Full gates pending.
 
 ## Coordinator live checks
 - Pending.
