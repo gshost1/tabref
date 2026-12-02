@@ -168,6 +168,10 @@ mod tests {
 
     #[test]
     fn without_an_installed_mirror_running_reports_legacy() {
+        #[cfg(unix)]
+        let _serial = super::owner::tests::STATE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         assert_eq!(running(), EngineKind::Legacy);
     }
 

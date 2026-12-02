@@ -20,7 +20,7 @@ use tabref_page::engine::MirrorEngine;
 use super::*;
 use crate::session::Session;
 
-static STATE_TEST_LOCK: Mutex<()> = Mutex::new(());
+pub(crate) static STATE_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Default)]
 struct MirrorTransport {

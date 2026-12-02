@@ -300,11 +300,10 @@ pub(crate) fn with_engine<T>(
             engine.connection().set_cancel(None);
             result
         }
-        Err(EngineFailure::Creation(_)) => {
+        Err(_) => {
             drop(slot);
             super::legacy(session, download_folder, operation)
         }
-        Err(EngineFailure::Preparation(error)) => Err(error),
     }
 }
 
@@ -326,12 +325,11 @@ pub(crate) fn with_wait_engine<T>(
     match lock_until(&owner, deadline) {
         Ok(Some(mut slot)) => match mirror.with_locked_mirror(&mut slot, |_| ()) {
             Ok(()) => drop(slot),
-            Err(EngineFailure::Creation(_)) => {
+            Err(_) => {
                 drop(slot);
                 drop(mirror);
                 return super::legacy_wait(session, download_folder, operation);
             }
-            Err(EngineFailure::Preparation(error)) => return Err(error),
         },
         Ok(None) => {}
         Err(error) => return Err(error),
@@ -341,4 +339,4 @@ pub(crate) fn with_wait_engine<T>(
 
 #[cfg(test)]
 #[path = "engine_state_owner_tests.rs"]
-mod tests;
+pub(super) mod tests;
