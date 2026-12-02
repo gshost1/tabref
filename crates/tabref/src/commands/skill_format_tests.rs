@@ -132,7 +132,7 @@ fn the_03_guide_covers_the_five_commands_and_operational_recovery() {
         "upload T FILE",
         "wait --text X",
         "1 step after it did not run",
-        "steps after it did not run",
+        "<N> steps after it did not run",
         "tabref see --rows A-B",
         "tabref see --all",
         "tabref see --full",
@@ -152,6 +152,7 @@ fn the_03_guide_covers_the_five_commands_and_operational_recovery() {
         "notes line",
         "error <code>: <message>",
         "hint: <one suggestion>",
+        "hidden text too",
         "--format 0.2",
     ] {
         assert!(guide.contains(phrase), "{phrase}");
@@ -181,6 +182,8 @@ fn the_03_more_guide_is_selected_and_keeps_the_rare_topics() {
         "settle: cap 5s, still changing",
         "settle: deadline, still changing",
         "note: the page was still rendering; tabref do wait --text <words you expect>, then tabref see",
+        "keys `version`, `ok`, `command`, `text`, then `data` or `error`; action replies add `digest`",
+        "the address contains it",
     ] {
         assert!(guide.contains(phrase), "{phrase}");
     }
