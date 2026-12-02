@@ -28,7 +28,24 @@
 - `cargo test --locked -p tabref-page engine::mirror::project::tests --lib`: 2 passed after the fix.
 - `cargo test --locked -p tabref-page --test conformance c28_removing_hidden_from_a_listbox_shows_its_options`: passed in non-live mode.
 - `cargo test --locked -p tabref-page --test conformance c29_removing_a_display_none_class_shows_listbox_options`: passed in non-live mode.
-- Full gates pending.
+- `cargo fmt --all -- --check`: exit 0, no output.
+- `bash scripts/check-rust-file-size.sh`: exit 0, no output.
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`: exit 0; tail ends `Checking tabref v0.2.1 (...)`, `Finished dev profile`.
+- `cargo test --locked --workspace`: exit 0; tails include `test changes::c28_removing_hidden_from_a_listbox_shows_its_options ... ok`, `test changes::c29_removing_a_display_none_class_shows_listbox_options ... ok`, `test result: ok. 30 passed`, later workspace test tails all passing, and doc-tests passing.
+
+## Coordinator live checks
+Run on the laptop (never on this VM):
+
+```sh
+TABREF_LIVE=1 TABREF_ENGINE=legacy cargo test --locked -p tabref-page --features fault-inject --test conformance
+TABREF_LIVE=1 TABREF_ENGINE=mirror cargo test --locked -p tabref-page --features fault-inject --test conformance
+```
+
+The new rows are `changes::c28_removing_hidden_from_a_listbox_shows_its_options` and `changes::c29_removing_a_display_none_class_shows_listbox_options`. They should agree on both engines: the unhidden listbox prints as an empty-named `listbox` control followed by its two `option` controls, and mirror replay applies before/after exactly.
+
+## Remaining risk
+- Live Chrome/CDP behavior was not run here by instruction. The main residual risk is accessibility-tree timing or role details that the offline scripted seam cannot observe.
+- The empty printed listbox name intentionally matches the legacy reader's container-control behavior; the accessibility name remains in ref ordering because refs are read from AX separately.
 
 ## Coordinator live checks
 - Pending.
