@@ -1,6 +1,6 @@
 # Engine ⇄ surface contract, tabref 0.3
 
-Status: v3 (2026-11-30), folds in the engine, surface and gates lead reviews
+Status: v4 (2026-12-02: MirrorEngine honors `follow_late_navigation`, §7). v3 (2026-11-30) folds in the engine, surface and gates lead reviews
 (`worker-reports/mirror-0.3/lead-{engine,surface,gates}.md`) and agent-data-gen's §4 review
 (`agent-data-gen-section4.md`); finding ids in brackets (E- engine, B/N surface, G- gates, ADG-).
 Owner: the 0.3 orchestrator. Changes go through the orchestrator only; each change bumps
@@ -304,9 +304,9 @@ Both engines use these rules; the defaults are 0.2.1's values, so LegacyEngine's
   - `Busy`: the DOM phase hit its cap while the model kept changing (tickers, carousels). Not an error.
   - `Capped`: a navigation or tracked request was still open at `hard_cap_ms`.
   - `Deadline`: the command's deadline cut the wait.
-  - Navigation is read from `changes` (`navigated`), not from `Settle`. LegacyEngine follows a
-    late navigation only when `ActOptions.follow_late_navigation` is true. MirrorEngine ignores
-    that option.
+  - Navigation is read from `changes` (`navigated`), not from `Settle`. Both engines follow a
+    late navigation only when `ActOptions.follow_late_navigation` is true, and only for a single
+    or double click and a press (v4: MirrorEngine used to ignore the option).
   - `near_empty`: the page was still rendering (0.2's "still rendering" note).
 - The surface prints fixed lines for `Capped` and `Deadline`, pinned in the format spec; no computed
   number in them. `Quiet` and `Busy` print nothing.

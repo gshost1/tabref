@@ -55,7 +55,7 @@ impl Engine for MirrorEngine {
         tab: &TabId,
         target: Target,
         action: Action,
-        _opts: ActOptions,
+        opts: ActOptions,
         deadline: Deadline,
     ) -> Result<ActionOutcome, Refusal> {
         let refuse = |error| Refusal {
@@ -88,16 +88,17 @@ impl Engine for MirrorEngine {
             _ => None,
         };
         let click = matches!(action, Action::Click { .. });
-        let follow_late = matches!(
-            action,
-            Action::Click { .. } | Action::Press { .. } | Action::Select { .. }
-        );
+        let follow_late = opts.follow_late_navigation
+            && matches!(
+                action,
+                Action::Click { count: 1 | 2 } | Action::Press { .. }
+            );
         #[cfg(feature = "fault-inject")]
         let sends_before = self.connection.connection().input_sends();
         let mut dispatch = None;
         let acted = (|| {
             let mut legacy = self.action_resolver(tab, &target, Some(&action), deadline)?;
-            let result = legacy.act(tab, target, action, ActOptions::default(), deadline);
+            let result = legacy.act(tab, target, action, opts, deadline);
             dispatch = legacy.mirror_dispatch.take();
             match result {
                 Ok(outcome) => Ok((outcome, legacy.acted_token.take())),
