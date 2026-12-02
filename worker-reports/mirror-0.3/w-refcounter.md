@@ -1,7 +1,7 @@
 # v0.3 ref counter invariant worker report
 
 Branch: `fix/ref-counter-invariant`
-Base: `feat/mirror-0.3` (`bfa1163510d7660e6c1d598415b35fa2a47c2901`)
+Base: `feat/mirror-0.3` (branched at `bfa1163510d7660e6c1d598415b35fa2a47c2901`; merged forward through `a699d6c`)
 
 ## Status
 
@@ -60,7 +60,7 @@ Scratch worktree: detached `origin/feat/mirror-0.3` (`bfa1163510d7660e6c1d598415
   ```text
       Checking tabref-page v0.2.1 (/home/boxd/work/repo/crates/tabref-page)
       Checking tabref v0.2.1 (/home/boxd/work/repo/crates/tabref)
-      Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.06s
+      Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.50s
   ```
 - `cargo test --locked --workspace`: passed, exit 0. Final tail:
   ```text
@@ -79,6 +79,10 @@ running 29 tests
 .............................
 test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 503 filtered out; finished in 0.19s
   ```
+
+## Post-merge verification
+
+After `feat/mirror-0.3` advanced to `a699d6c`, the base was merged locally with no conflicts. The gates above were rerun on the merged tree: fmt exit 0, source-shape exit 0, clippy exit 0, workspace tests exit 0, and the focused 50x loop again passed 50/50.
 
 ## Deviations from the design
 
