@@ -125,3 +125,4 @@ After `feat/mirror-0.3` advanced to `a699d6c`, the base was merged locally with 
 ### Known limit
 
 A low counter together with a stale but structurally clean index remains a known two-fault limit: the validated-index fast path cannot prove that the index still matches every book without scanning all books on each allocation, so a live ref can still be reissued in that combined corruption scenario. This is outside round-2 scope by coordinator decision; no code change was made for it.
+- Refined the watermark implementation so `stored_next_number` itself validates only the invariant range `1..=MAX_REF_NUMBER + 1`; a separate positive-watermark path carries older above-cap values forward solely as exhausted monotonic watermarks. Added a no-op-save regression proving that low-`next` repair marks the book dirty even when entries, order, and tokens are unchanged. Focused result: `cargo test --locked -p tabref --bin tabref ref_book -q` passed 34/34.

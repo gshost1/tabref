@@ -56,15 +56,22 @@ pub(super) fn lock_state(store: &RefStore, name: &str) -> Result<File, AppError>
     Ok(lock)
 }
 
-pub(crate) fn stored_next_number(store: &RefStore) -> Option<u32> {
+fn raw_next_number(store: &RefStore) -> Option<u32> {
     store
         .read_state(NEXT_NUMBER)
         .and_then(|text| text.trim().parse().ok())
-        .filter(|next| *next > 0)
+}
+
+pub(crate) fn stored_next_number(store: &RefStore) -> Option<u32> {
+    raw_next_number(store).filter(|next| (1..=MAX_REF_NUMBER + 1).contains(next))
+}
+
+pub(crate) fn stored_next_watermark(store: &RefStore) -> Option<u32> {
+    raw_next_number(store).filter(|next| *next > 0)
 }
 
 pub(crate) fn next_number(store: &RefStore) -> u32 {
-    stored_next_number(store).unwrap_or(1)
+    stored_next_watermark(store).unwrap_or(1)
 }
 
 pub(crate) fn write_next_number(store: &RefStore, next: u32) -> Result<(), AppError> {

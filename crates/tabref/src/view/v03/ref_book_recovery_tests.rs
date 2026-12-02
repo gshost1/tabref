@@ -127,6 +127,24 @@ fn low_book_next_does_not_erase_entries_or_lower_the_recovery_floor() {
 }
 
 #[test]
+fn repairing_low_book_next_marks_the_book_dirty_without_entry_changes() {
+    let state = State::new();
+    let store = state.store();
+    store.write_state("refs-next", "4").unwrap();
+    store
+        .write_state(
+            &tab_key("a"),
+            r#"{"next":2,"entries":[[1,[41,"[e1 button Save]"]],[2,[42,"[e2 button Save]"]],[3,[43,"[e3 button Save]"]]]}"#,
+        )
+        .unwrap();
+    let mut a = RefBook::open(store.clone(), "a");
+    print(&mut a, &[control(41), control(42), control(43)]);
+    let persisted: serde_json::Value = read_book_state(&store, &tab_key("a")).unwrap().unwrap();
+    assert_eq!(persisted["next"], serde_json::json!(4));
+    assert_eq!(persisted["entries"].as_array().unwrap().len(), 3);
+}
+
+#[test]
 fn huge_index_number_is_discarded_without_poisoning_counter() {
     for extra in ["4294967294", "500"] {
         let state = State::new();

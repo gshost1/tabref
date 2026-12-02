@@ -9,7 +9,8 @@ use tabref_core::{AppError, RefStore};
 #[cfg(test)]
 pub(crate) use super::BOOK_IO;
 use super::{
-    MAX_REF_NUMBER, lock_numbering, read_book_bytes, stored_next_number, write_next_number,
+    MAX_REF_NUMBER, lock_numbering, read_book_bytes, stored_next_number, stored_next_watermark,
+    write_next_number,
 };
 pub(crate) use super::{parse_number, read_book_state, tab_key, write_book_state};
 
@@ -150,7 +151,8 @@ fn validate_or_recover(
     min_floor: u32,
     persist_index: bool,
 ) -> Result<(u32, RefIndex, bool), AppError> {
-    let stored = stored_next_number(store);
+    let stored = stored_next_number(store)
+        .or_else(|| stored_next_watermark(store).filter(|next| *next > MAX_REF_NUMBER + 1));
     let raw_index = read_book_state::<RawIndex>(store, INDEX);
     let missing_index = matches!(&raw_index, Ok(None));
     if stored.is_none() && missing_index && !has_any_book_file(store)? {
