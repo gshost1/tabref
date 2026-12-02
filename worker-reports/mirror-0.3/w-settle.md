@@ -17,3 +17,33 @@ Initial reading:
 - Mirror additionally synchronizes the mirror model each 10 ms sample. That model synchronization cost is architecturally different from legacy and needs separating from deliberate fixed sleeps/windows.
 
 Next: complete the file:line audit across `settlement.rs`, `methods.rs`, `delivery.rs`, `events.rs`, and the legacy action path; inspect the git history for why `LATE_NAVIGATION` exists; then implement early exit on negative evidence without weakening late-navigation coverage.
+
+## Checkpoint 2: audit and first fix
+
+### Audit: mirror action path versus legacy
+
+| Wait | Mirror path | Legacy path | Typical quiet-action cost before fix | Finding |
+|---|---|---|---|---|
+| Page-event-loop turn | `engine/mirror/settlement.rs:122-127`, cap `TURN_CAP` 100 ms at line 22 | `settle/action_settle.rs:59`, cap 1000 ms at line 16 | One CDP evaluation, usually milliseconds | Shared design; mirror cap is smaller, not the regression |
+| Late navigation window | `settlement.rs:212-225`, fixed `LATE_NAVIGATION` 60 ms at line 23 | `engine/legacy/action_effects.rs:32-43` calls `follow_late_navigation` only when options request it; `engine/legacy/actions.rs:60-67` further limits it to click count 1/2 and press | Mirror paid about 60 ms for click/press/select even when callers passed `follow_late_navigation: false` | Primary regression. Mirror discarded `ActOptions`; fixed in `methods.rs` by honoring the option and legacy's action-type gate |
+| Settle polling sample | `settlement.rs:195`, `201`, `224`, `243`: 10 ms `SAMPLE` | Legacy waits on the CDP event stream in `settle/action_settle.rs:149-151` and `177-187` | Zero loops after the quiet-page fix; requested late-follow still polls during the necessary 60 ms window | Mirror needs polls to synchronize its model, but they must not be entered on a quiet action that does not need late-follow |
+| Network quiet/cap | Config read at `settlement.rs:117-120`; readiness at `settlement.rs:227-231` | `settle/action_settle.rs:134-145`: 50 ms network quiet, 1.5 s cap | Before fix any tracked request could hold settle until the 1.5 s cap even after it finished and went quiet | Secondary mismatch. Fixed so `QuietUntil(until)` is network-ready at `until` (the cap remains a backstop) |
+| DOM quiet/cap | `settlement.rs:232-239`: 30 ms quiet, 300 ms cap, using mirror model versions | `settle/action_settle.rs:155-174`: same 30/300 ms windows using mutation counts, only after network or same-document activity | No cost on a page with no request/navigation/DOM effect | Parity; not the quiet-page regression |
+| Child-frame transition retry | `settlement.rs:190-205`, sampled at 10 ms | Legacy frame reads are synchronous in its settle/read path rather than a separate mirror-model retry | Zero on quiet pages | Conditional correctness logic, not a fixed quiet-page cost |
+| Post-timeout browser probe | `delivery.rs:22-39`, `Browser.getVersion` capped at 250 ms at line 35; also called from `settlement.rs:130-132` | No equivalent normal-path probe in legacy action settle | Zero unless a read/page-turn timed out | Conditional failure handling, not a normal-action cost |
+| Popup load wait | `settlement.rs:67-75`, load capped at 3 s; invoked only for a click that closed its own tab after opening another (`methods.rs:182-189`) | Legacy/session popup handoff also waits for an opened tab to load (bounded) | Zero on ordinary quiet actions | Conditional popup correctness, not the benchmark gap |
+| Verification | `verify.rs` performs legacy comparison only when mirror recording verification is enabled | Not part of legacy normal settle | Zero in normal operation | Not a fixed action cost |
+
+### Why the 60 ms window exists
+
+`git log -S LATE_NAVIGATION` led to `1957acb` (`Fix MirrorEngine round-one review findings`). The covering live test is `crates/tabref-page/tests/live_mirror_engine/round_one.rs:132`: a click handler starts `setTimeout(() => location.href='/next', 30)`. There is no navigation/request signal immediately after the first page turn in that case, so removing or blindly shortening the requested 60 ms window can lose that navigation. The safe fast path is explicit evidence from the caller: `follow_late_navigation: false`, which legacy already uses for direct 0.3 actions and final batch actions. When the caller does request late-follow, the full window remains.
+
+### Implementation so far
+
+- `methods.rs` now honors `ActOptions` instead of discarding them, passes the same options into the legacy actor, and uses legacy's late-follow action gate (`click` count 1/2 and `press`).
+- `settlement.rs` now treats `SettleWait::QuietUntil(until)` as network-ready at `until`; `Network` remains capped at the configured network cap.
+- New unit tests in `settlement_action_tests.rs` use scripted/fake CDP transports, no Chrome:
+  - quiet page press with `follow_late_navigation: false` settles in less than 50 ms;
+  - a navigation injected 20 ms after the page turn is still followed and settles quietly.
+
+Focused result: `cargo test --locked -p tabref-page engine::mirror::settlement::action_tests -- --nocapture` passed, 2/2 tests.
