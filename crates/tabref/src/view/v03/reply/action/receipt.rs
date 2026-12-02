@@ -3,9 +3,9 @@ use tabref_core::contract::{Action, Control, Delivery, NodeId, PageModel, Readba
 use super::super::super::{
     RefBook,
     body::{Node, find},
-    tokens::quote_value,
+    tokens::{quote_value, token_without_options},
 };
-use super::super::page_text::{secure, token};
+use super::super::page_text::secure;
 use super::{ActionReply, plain};
 
 pub(super) fn receipt(input: &ActionReply<'_>, refs: &mut RefBook) -> (String, Option<NodeId>) {
@@ -184,5 +184,5 @@ fn target_token(control: &Control, model: &PageModel, refs: &mut RefBook) -> Str
     };
     numbers.finish();
     refs.remember_control(control, &model.tab);
-    token(control, number, &model.url)
+    token_without_options(control, number, &model.url)
 }

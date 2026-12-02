@@ -2,8 +2,9 @@ use tabref_core::contract::{Block, BlockKind, Item};
 use tabref_page::{cut_chars, escape_line, squash};
 
 use super::super::super::super::ref_book::Numbering;
-use super::super::super::super::tokens::{escape_brackets, quote_label, quote_value};
-use super::super::super::page_text::token;
+use super::super::super::super::tokens::{
+    escape_brackets, quote_label, quote_value, token_without_options,
+};
 
 pub(super) fn text(value: &str) -> String {
     quote_value(value, 80).text
@@ -70,7 +71,7 @@ pub(super) fn item_text(
             } else {
                 None
             };
-            let token = token(control, number, url);
+            let token = token_without_options(control, number, url);
             Some(if limit == 40 {
                 cut_token(&token, limit)
             } else {

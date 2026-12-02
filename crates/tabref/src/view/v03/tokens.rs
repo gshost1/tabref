@@ -3,6 +3,8 @@ use tabref_page::{cut_chars, escape_line, origin_of, resolve_href, shown_value, 
 
 use super::escaped::Escaped;
 
+pub(super) const CONTROL_NAME_MAX: usize = 80;
+
 const STATES: &[&str] = &[
     "focused",
     "selected",
@@ -42,7 +44,7 @@ fn control_identity(control: &Control, number: Option<u32>, show_role: bool) -> 
     }
     if !control.name.is_empty() {
         field_space(&mut output);
-        output.push_page_text(&cut_chars(&squash(&control.name), 80), false);
+        output.push_page_text(&cut_chars(&squash(&control.name), CONTROL_NAME_MAX), false);
     }
     output
 }
@@ -58,6 +60,36 @@ pub(super) fn control_token(
     number: Option<u32>,
     page_url: &str,
     full: bool,
+) -> Escaped {
+    format_control(control, number, page_url, ControlOptions::for_view(full))
+}
+
+pub(super) fn token_without_options(
+    control: &Control,
+    number: Option<u32>,
+    page_url: &str,
+) -> String {
+    format_control(control, number, page_url, ControlOptions::Omit).text
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ControlOptions {
+    Compact,
+    Full,
+    Omit,
+}
+
+impl ControlOptions {
+    pub(super) fn for_view(full: bool) -> Self {
+        if full { Self::Full } else { Self::Compact }
+    }
+}
+
+pub(super) fn format_control(
+    control: &Control,
+    number: Option<u32>,
+    page_url: &str,
+    options: ControlOptions,
 ) -> Escaped {
     let mut output = control_identity(
         control,
@@ -81,7 +113,8 @@ pub(super) fn control_token(
         output.push_str(" = ");
         output.append(&quote_value(value, 80));
     }
-    if !control.options.is_empty() {
+    if !matches!(options, ControlOptions::Omit) && !control.options.is_empty() {
+        let full = matches!(options, ControlOptions::Full);
         output.push_str(" options: ");
         let count = if full { control.options.len() } else { 20 };
         for (index, option) in control.options.iter().take(count).enumerate() {

@@ -17,9 +17,8 @@ use view::preview_refs;
 pub(super) use view::full_view;
 pub(crate) use view::{RenderedUpdate, finish_view, render_view_reply};
 
-const MAX_LINES: usize = 30;
-const MAX_CHARS: usize = 2_000;
-const MAX_VIEW_PERCENT: usize = 60;
+const MAX_LINES: usize = 12;
+const MAX_CHARS: usize = 800;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum FullReason {
@@ -73,32 +72,33 @@ pub(crate) fn render_delta(delta: Delta<'_>, refs: &mut RefBook) -> RenderedUpda
     };
     let mut preview = preview_refs(refs, model, delta.before, &changes.records);
     let lines = records(&delta, changes, cursor, &mut preview);
-    let did_change = lines.iter().any(|line| line.count() > 0);
-    if did_change && !lines.iter().any(|line| line.modal) {
-        let mut preview = preview_refs(refs, model, delta.before, &changes.records);
-        let rendered = full_view(model, None, &mut preview);
-        let view_chars: usize = rendered
-            .lines
-            .iter()
-            .map(|line| line.chars().count() + 1)
-            .sum();
-        let delta_chars: usize = lines.iter().map(Line::chars).sum();
-        if delta_chars.saturating_mul(100) >= view_chars.saturating_mul(MAX_VIEW_PERCENT) {
-            return full_view(model, Some(FullReason::TooManyChanges), refs);
-        }
-    }
     let mut shown = cursor.shown.clone();
     shown.ids.clear();
-    let mut text = Vec::new();
+    let capped = cap(lines);
+    let mut renumbered = HashMap::new();
     let mut numbers = refs.numbering();
-    for line in cap(&lines) {
-        for &id in &line.ids {
-            if preview.number(&model.tab, id).is_some() {
-                numbers.number(id);
+    for line in &capped {
+        let ids = line.ids.iter().chain(line.row_ids.iter().flatten());
+        for &id in ids.clone() {
+            if let Some(preview_number) = preview.number(&model.tab, id)
+                && let Some(number) = numbers.number(id)
+                && number != preview_number
+            {
+                renumbered.insert(preview_number, number);
             }
         }
-        shown.ids.extend(line.ids.iter().copied());
-        text.push(line.text);
+        shown.ids.extend(ids.copied());
+    }
+    let mut text: Vec<_> = capped
+        .into_iter()
+        .map(|line| renumber_refs(&line.text, &renumbered))
+        .collect();
+    if !changes.churn.is_empty() {
+        let count = changes.churn.len();
+        let noun = if count == 1 { "place" } else { "places" };
+        text.push(format!(
+            "~ also changing on its own: {count} {noun} (not listed)"
+        ));
     }
     numbers.finish();
     let ids = index(model);
@@ -148,11 +148,12 @@ const KINDS: [(Kind, &str); 5] = [
 ];
 
 struct Line {
-    modal: bool,
+    uncapped: bool,
+    has_header_row: bool,
     text: String,
     ids: Vec<NodeId>,
+    row_ids: Vec<Vec<NodeId>>,
     counts: [usize; KINDS.len()],
-    rows: usize,
 }
 
 impl Line {
@@ -160,30 +161,40 @@ impl Line {
         let mut counts = [0; KINDS.len()];
         counts[kind as usize] = count;
         Self {
-            modal: false,
-            rows: text.lines().count(),
+            uncapped: false,
+            has_header_row: false,
             text,
             ids,
+            row_ids: vec![],
             counts,
         }
     }
 
     fn marker(text: String) -> Self {
         Self {
-            modal: false,
-            rows: 1,
+            uncapped: false,
+            has_header_row: false,
             text,
             ids: vec![],
+            row_ids: vec![],
             counts: [0; KINDS.len()],
         }
     }
 
-    fn chars(&self) -> usize {
-        self.text.chars().count() + 1
+    fn uncapped(text: String, ids: Vec<NodeId>) -> Self {
+        Self {
+            uncapped: true,
+            ids,
+            ..Self::marker(text)
+        }
     }
 
     fn count(&self) -> usize {
         self.counts.iter().sum()
+    }
+
+    fn foldable(&self) -> bool {
+        !self.uncapped && !self.text.contains('\n')
     }
 }
 
@@ -223,8 +234,7 @@ fn records(
             continue;
         }
         if let Some(line) = context.line(position, record) {
-            if !line.modal
-                && line.rows == 1
+            if line.foldable()
                 && let Some(&index) = folded.get(&line.text)
             {
                 let previous: &mut Line = &mut lines[index];
@@ -232,8 +242,9 @@ fn records(
                     *count += added;
                 }
                 previous.ids.extend(line.ids);
+                previous.ids.extend(line.row_ids.into_iter().flatten());
             } else {
-                if !line.modal && line.rows == 1 {
+                if line.foldable() {
                     folded.insert(line.text.clone(), lines.len());
                 }
                 lines.push(line);
@@ -253,15 +264,8 @@ fn records(
         marker.counts = hidden_counts;
         lines.push(marker);
     }
-    if !changes.churn.is_empty() {
-        let count = changes.churn.len();
-        let noun = if count == 1 { "place" } else { "places" };
-        lines.push(Line::marker(format!(
-            "~ also changing on its own: {count} {noun} (not listed)"
-        )));
-    }
-    if lines.is_empty() {
-        lines.push(Line::marker(no_change(&changes.coverage)));
+    if lines.is_empty() && changes.churn.is_empty() {
+        lines.push(Line::uncapped(no_change(&changes.coverage), vec![]));
     }
     lines
 }
@@ -285,41 +289,93 @@ fn no_change(coverage: &Coverage) -> String {
     line
 }
 
-fn cap(lines: &[Line]) -> Vec<Line> {
+fn renumber_refs(text: &str, renumbered: &HashMap<u32, u32>) -> String {
+    if renumbered.is_empty() {
+        return text.to_owned();
+    }
+    let bytes = text.as_bytes();
+    let mut output = String::with_capacity(text.len());
+    let mut copied = 0;
+    let mut at = 0;
+    while at + 2 < bytes.len() {
+        let unescaped = at == 0 || bytes[at - 1] != b'\\';
+        if unescaped && bytes[at] == b'[' && bytes[at + 1] == b'e' {
+            let digits = at + 2;
+            let mut end = digits;
+            while end < bytes.len() && bytes[end].is_ascii_digit() {
+                end += 1;
+            }
+            if end > digits {
+                if let Ok(preview) = text[digits..end].parse::<u32>()
+                    && let Some(number) = renumbered.get(&preview)
+                {
+                    output.push_str(&text[copied..digits]);
+                    output.push_str(&number.to_string());
+                    copied = end;
+                }
+                at = end;
+                continue;
+            }
+        }
+        at += 1;
+    }
+    output.push_str(&text[copied..]);
+    output
+}
+
+fn cap(lines: Vec<Line>) -> Vec<Line> {
     let mut rows = 0;
     let mut chars = 0;
     let mut result = Vec::new();
-    for (position, line) in lines.iter().enumerate() {
-        if !line.modal {
-            rows += line.rows;
-            chars += line.chars();
+    let mut omitted = [0; KINDS.len()];
+    let mut capped = false;
+    for mut line in lines {
+        if line.uncapped {
+            result.push(line);
+            continue;
         }
-        if rows > MAX_LINES || chars > MAX_CHARS {
-            if let Some(summary) = summary(&lines[position..]) {
-                result.push(Line::marker(summary));
+        let mut kept = 0;
+        let mut bytes = 0;
+        for row in line.text.lines() {
+            let cost = row.chars().count() + 1;
+            if capped || rows == MAX_LINES || chars + cost > MAX_CHARS {
+                capped = true;
+                break;
             }
-            break;
+            rows += 1;
+            chars += cost;
+            bytes += row.len() + 1;
+            kept += 1;
         }
-        result.push(Line {
-            modal: line.modal,
-            text: line.text.clone(),
-            ids: line.ids.clone(),
-            counts: line.counts,
-            rows: line.rows,
-        });
+        let lone_header = capped && kept == 1 && line.has_header_row;
+        if capped {
+            for (count, added) in omitted.iter_mut().zip(line.counts) {
+                *count += added;
+            }
+            if kept > 0 {
+                line.text.truncate(bytes - 1);
+                line.row_ids.truncate(kept);
+            }
+        }
+        if kept > 0 && !lone_header {
+            result.push(line);
+        }
+    }
+    if let Some(summary) = summary(omitted) {
+        result.push(Line::marker(summary));
     }
     result
 }
 
-fn summary(lines: &[Line]) -> Option<String> {
-    let count: usize = lines.iter().map(Line::count).sum();
+fn summary(counts: [usize; KINDS.len()]) -> Option<String> {
+    let count: usize = counts.iter().sum();
     if count == 0 {
         return None;
     }
     let parts: Vec<_> = KINDS
         .into_iter()
         .filter_map(|(kind, name)| {
-            let total: usize = lines.iter().map(|line| line.counts[kind as usize]).sum();
+            let total = counts[kind as usize];
             (total > 0).then(|| format!("{total} {name}"))
         })
         .collect();

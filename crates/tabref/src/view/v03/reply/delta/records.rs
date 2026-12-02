@@ -218,11 +218,10 @@ impl<'a> RecordContext<'a> {
                 if let Item::Block(block) = item
                     && modal(block)
                 {
-                    (
+                    return Some(Line::uncapped(
                         format!("closed {}", block_name(block)),
                         vec![],
-                        Kind::Removed,
-                    )
+                    ));
                 } else {
                     (
                         format!("- {}", self.item(item, true)?),
@@ -303,11 +302,12 @@ impl<'a> RecordContext<'a> {
                 vec![],
                 Kind::Text,
             ),
-            Change::Url { old, new } => (
-                format!("~ -> {}", url_change(old, new)),
-                vec![],
-                Kind::Changed,
-            ),
+            Change::Url { old, new } => {
+                return Some(Line::uncapped(
+                    format!("~ -> {}", url_change(old, new)),
+                    vec![],
+                ));
+            }
             Change::Meta { .. } => {
                 let lines: Vec<_> = [
                     self.before

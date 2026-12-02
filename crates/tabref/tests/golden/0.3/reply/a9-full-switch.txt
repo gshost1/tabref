@@ -1,4 +1,2 @@
 ok press Escape
-too many changes: full view
-page "Cart" https://fixture.test/cart
--- 0 lines, 0 chars, all shown
+- "Really long prior page text Really long prior page text Really long prior page …"

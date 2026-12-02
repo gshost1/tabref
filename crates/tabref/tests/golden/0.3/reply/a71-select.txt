@@ -1,2 +1,2 @@
-ok select [e7 select Size = "M"]
+ok select [e7 select Size = "M" (focused)]
 no visible page change
