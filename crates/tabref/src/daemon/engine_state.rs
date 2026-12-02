@@ -67,21 +67,21 @@ impl WaitEngine for DirectWaitEngine<'_> {
 
 #[cfg(not(unix))]
 #[allow(dead_code)]
-pub(crate) fn with_engine<R>(
+pub(crate) fn with_engine<T>(
     session: &mut crate::session::Session,
     download_folder: Option<PathBuf>,
-    operation: impl FnOnce(&mut dyn tabref_core::contract::Engine) -> R,
-) -> R {
+    operation: impl FnOnce(&mut dyn tabref_core::contract::Engine) -> Result<T, AppError>,
+) -> Result<T, AppError> {
     legacy(session, download_folder, operation)
 }
 
 #[cfg(not(unix))]
 #[allow(dead_code)]
-pub(crate) fn with_wait_engine<R>(
+pub(crate) fn with_wait_engine<T>(
     session: &mut crate::session::Session,
     download_folder: Option<PathBuf>,
-    operation: impl FnOnce(&mut dyn WaitEngine) -> R,
-) -> R {
+    operation: impl FnOnce(&mut dyn WaitEngine) -> Result<T, AppError>,
+) -> Result<T, AppError> {
     legacy_wait(session, download_folder, operation)
 }
 

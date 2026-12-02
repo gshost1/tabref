@@ -121,22 +121,7 @@ struct MirrorWaitEngine<'a> {
 }
 
 impl MirrorWaitEngine<'_> {
-    fn ready(&mut self) -> Result<(), AppError> {
-        self.with_mirror(|_| ())
-    }
-
     fn with_mirror<R>(
-        &mut self,
-        operation: impl FnOnce(&mut MirrorEngine) -> R,
-    ) -> Result<R, AppError> {
-        let owner = Arc::clone(&self.owner);
-        let mut slot = owner
-            .lock()
-            .map_err(|_| AppError::internal("Mirror browser owner is unusable"))?;
-        self.with_locked_mirror(&mut slot, operation)
-    }
-
-    fn with_mirror_deadline<R>(
         &mut self,
         deadline: Deadline,
         operation: impl FnOnce(&mut MirrorEngine) -> R,
@@ -171,7 +156,7 @@ impl MirrorWaitEngine<'_> {
         let result = sliced_wait_with_timeout(
             deadline,
             |outer| {
-                let acquired = self.with_mirror_deadline(outer, |engine| {
+                let acquired = self.with_mirror(outer, |engine| {
                     verification.capture(|| engine.before_verify(tab));
                     let slice = outer.capped(WAIT_SLICE);
                     let result = engine.wait_slice(
@@ -210,7 +195,8 @@ impl WaitEngine for MirrorWaitEngine<'_> {
         since: Option<u64>,
         deadline: Deadline,
     ) -> Result<Look, AppError> {
-        self.with_mirror(|engine| engine.look(tab, root, since, deadline))?
+        self.with_mirror(deadline, |engine| engine.look(tab, root, since, deadline))?
+            .unwrap_or_else(|| Err(deadline.timeout_error()))
     }
 
     fn wait(
@@ -220,11 +206,18 @@ impl WaitEngine for MirrorWaitEngine<'_> {
         deadline: Deadline,
     ) -> Result<WaitOutcome, AppError> {
         if sliceable(&condition) {
-            self.sliced_wait(tab, &condition, deadline)
-        } else {
-            self.with_mirror(|engine| engine.wait(tab, condition, deadline))?
+            return self.sliced_wait(tab, &condition, deadline);
         }
+        let acquired = self.with_mirror(deadline, |engine| {
+            engine.wait(tab, condition.clone(), deadline)
+        })?;
+        acquired.unwrap_or_else(|| Err(unacquired_wait_timeout(&condition, deadline)))
     }
+}
+
+fn unacquired_wait_timeout(condition: &WaitFor, deadline: Deadline) -> AppError {
+    let state = MirrorEngine::wait_state();
+    MirrorEngine::wait_timeout(condition, state.as_ref(), deadline)
 }
 
 fn sliceable(condition: &WaitFor) -> bool {
@@ -267,71 +260,70 @@ fn engine<'a>(
 }
 
 #[allow(dead_code)]
-pub(crate) fn with_engine<R>(
+pub(crate) fn with_engine<T>(
     session: &mut Session,
     download_folder: Option<PathBuf>,
-    operation: impl FnOnce(&mut dyn Engine) -> R,
-) -> R {
-    if let Some((owner, config)) = EngineState::owner(session.endpoint())
-        && let Ok(mut slot) = owner.lock()
-        && let Ok(engine) = engine(&mut slot, config, session)
-    {
-        engine.set_download_folder(download_folder);
-        let result = operation(engine);
-        engine.connection().set_cancel(None);
-        return result;
+    operation: impl FnOnce(&mut dyn Engine) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let Some((owner, config)) = EngineState::owner(session.endpoint()) else {
+        return super::legacy(session, download_folder, operation);
+    };
+    let deadline = session.deadline();
+    let mut slot = match lock_until(&owner, deadline) {
+        Ok(Some(slot)) => slot,
+        Ok(None) => return Err(deadline.timeout_error()),
+        Err(error) => return Err(error),
+    };
+    let creating = slot.as_ref().is_none_or(|engine| !engine.is_alive());
+    match engine(&mut slot, config, session) {
+        Ok(engine) => {
+            engine.set_download_folder(download_folder);
+            let result = operation(engine);
+            engine.connection().set_cancel(None);
+            result
+        }
+        Err(_) if creating => {
+            drop(slot);
+            super::legacy(session, download_folder, operation)
+        }
+        Err(error) => Err(error),
     }
-    super::legacy(session, download_folder, operation)
 }
 
-pub(crate) fn with_wait_engine<R>(
+pub(crate) fn with_wait_engine<T>(
     session: &mut Session,
     download_folder: Option<PathBuf>,
-    operation: impl FnOnce(&mut dyn WaitEngine) -> R,
-) -> R {
-    if let Some((owner, config)) = EngineState::owner(session.endpoint()) {
-        let mut mirror = MirrorWaitEngine {
-            owner,
-            config,
-            session: &mut *session,
-            download_folder: download_folder.clone(),
-        };
-        if mirror.ready().is_ok() {
-            return operation(&mut mirror);
+    operation: impl FnOnce(&mut dyn WaitEngine) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let Some((owner, config)) = EngineState::owner(session.endpoint()) else {
+        return super::legacy_wait(session, download_folder, operation);
+    };
+    let deadline = session.deadline();
+    let mut mirror = MirrorWaitEngine {
+        owner: Arc::clone(&owner),
+        config,
+        session: &mut *session,
+        download_folder: download_folder.clone(),
+    };
+    match lock_until(&owner, deadline) {
+        Ok(Some(mut slot)) => {
+            let creating = slot.as_ref().is_none_or(|engine| !engine.is_alive());
+            match mirror.with_locked_mirror(&mut slot, |_| ()) {
+                Ok(()) => drop(slot),
+                Err(_) if creating => {
+                    drop(slot);
+                    drop(mirror);
+                    return super::legacy_wait(session, download_folder, operation);
+                }
+                Err(error) => return Err(error),
+            }
         }
+        Ok(None) => {}
+        Err(error) => return Err(error),
     }
-    super::legacy_wait(session, download_folder, operation)
+    operation(&mut mirror)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_in_flight_browser_does_not_lock_another_browser() -> Result<(), AppError> {
-        let mut state = EngineState {
-            config: EngineConfig::default(),
-            browsers: Vec::new(),
-        };
-        let endpoint = |port| -> Result<BrowserEndpoint, AppError> {
-            Ok(BrowserEndpoint {
-                websocket_url: tabref_cdp::WebSocketUrl::parse(&format!(
-                    "ws://127.0.0.1:{port}/devtools/browser/test"
-                ))?,
-                source: EndpointSource::WebSocketUrl,
-                product: None,
-                user_agent: None,
-            })
-        };
-        let first_endpoint = endpoint(9222)?;
-        let first = state.browser_slot(&first_endpoint);
-        let _in_flight = first
-            .lock()
-            .map_err(|_| AppError::internal("Poisoned browser owner"))?;
-        let same = state.browser_slot(&first_endpoint);
-        let other = state.browser_slot(&endpoint(9223)?);
-        assert!(same.try_lock().is_err());
-        assert!(other.try_lock().is_ok());
-        Ok(())
-    }
-}
+#[path = "engine_state_owner_tests.rs"]
+mod tests;
