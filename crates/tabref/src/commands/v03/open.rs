@@ -84,14 +84,17 @@ pub(super) fn run(
         return Err(error);
     }
     let result = success(
+        state.include_json,
         command,
         update.lines.join("\n"),
         None,
-        json!({
-            "view": view_data(&look.model, &update.cursor.shown.ids, &refs),
-            "events": opened.events,
-            "notes": before.notes,
-        }),
+        || {
+            json!({
+                "view": view_data(&look.model, &update.cursor.shown.ids, &refs),
+                "events": &opened.events,
+                "notes": &before.notes,
+            })
+        },
     )?;
     state.commit(&opened.tab, &before, update.cursor)?;
     Ok(result)

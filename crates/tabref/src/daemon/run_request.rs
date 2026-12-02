@@ -2,14 +2,15 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use clap::Parser;
+use serde_json::Value;
 use tabref_core::AppError;
 
 use super::caller_state::CallerId;
 use super::request_paths::apply_paths;
 use super::server_state::ServerState;
 use super::wire_request::WireRequest;
-use crate::cli::Cli;
 use crate::cli::command::Command;
+use crate::cli::{Cli, OutputFormat};
 use crate::commands;
 use crate::output::outcome::Outcome;
 
@@ -55,6 +56,27 @@ pub(crate) fn run_request(
     let outcome = session.with_warning(outcome);
     state.checkin(session);
     drop(turn);
+    if matches!(cli.format, OutputFormat::V03) && !cli.json {
+        text_only(outcome)
+    } else {
+        outcome
+    }
+}
+
+fn text_only(mut outcome: Result<Outcome, AppError>) -> Result<Outcome, AppError> {
+    match &mut outcome {
+        Ok(outcome) => outcome.data = Value::Null,
+        Err(error) => {
+            if let Some(envelope) = error
+                .details
+                .as_mut()
+                .and_then(|details| details.get_mut("format_03"))
+                .filter(|envelope| envelope.is_string())
+            {
+                *envelope = Value::String(String::new());
+            }
+        }
+    }
     outcome
 }
 
@@ -64,6 +86,8 @@ fn request_caller(caller: Option<CallerId>) -> CallerId {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
 
     #[test]
@@ -73,5 +97,38 @@ mod tests {
             request_caller(Some(CallerId("client".into()))),
             CallerId("client".into())
         );
+    }
+
+    #[test]
+    fn text_only_wire_reply_omits_data_and_preserves_text_and_error_output() {
+        use crate::daemon::wire_reply::WireReply;
+        use crate::output::emit::error_text;
+        use serde_json::json;
+        use tabref_core::ErrorCode;
+
+        let outcome = Ok(Outcome::new(
+            "page view",
+            json!({ "format_03": "large envelope" }),
+        ));
+        let reply = WireReply::from_result(&text_only(outcome));
+        let serialized = serde_json::to_value(&reply).unwrap();
+        assert_eq!(serialized["text"], "page view");
+        assert!(serialized.get("data").is_none());
+        assert_eq!(
+            reply.into_result().unwrap(),
+            Outcome::new("page view", Value::Null)
+        );
+
+        let error = AppError::new(ErrorCode::StaleRef, "gone").with_details(json!({
+            "format_03": "large error envelope",
+            "text": "error stale_ref: gone\npage changed: full view",
+            "warnings": ["unverified connection"],
+        }));
+        let expected = error_text(&error);
+        let reply = WireReply::from_result(&text_only(Err(error)));
+        let error = reply.into_result().unwrap_err();
+        assert_eq!(error.code, ErrorCode::StaleRef);
+        assert_eq!(error_text(&error), expected);
+        assert_eq!(error.details.unwrap()["format_03"], "");
     }
 }

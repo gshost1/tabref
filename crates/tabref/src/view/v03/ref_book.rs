@@ -37,7 +37,7 @@ struct Storage {
 impl Storage {
     /// Hold the tab lock across numbering and printing. The session lock
     /// is nested inside it only when accessing the shared counter or index.
-    fn begin(&self, tab: &str, numbering: bool) -> Result<(Option<File>, u32), AppError> {
+    fn begin(&self, tab: &str) -> Result<(), AppError> {
         if self
             .active
             .borrow()
@@ -46,25 +46,14 @@ impl Storage {
         {
             self.flush();
         }
-        let new_tab = if self.active.borrow().is_none() {
+        if self.active.borrow().is_none() {
             let key = tab_key(tab);
             let lock = lock_state(&self.store, &format!("{key}.lock"))?;
-            Some((key, lock))
-        } else {
-            None
-        };
-        let session = if numbering {
-            lock_numbering(&self.store).ok()
-        } else {
-            None
-        };
-        let next = next_number(&self.store);
-        if let Some((key, lock)) = new_tab {
-            let refs = TabRefs::load(&self.store, &key, next);
+            let refs = TabRefs::load(&self.store, &key);
             self.tabs.borrow_mut().insert(tab.to_owned(), refs);
             self.active.replace(Some((tab.to_owned(), lock)));
         }
-        Ok((session, next))
+        Ok(())
     }
 
     fn flush(&self) {
@@ -86,7 +75,7 @@ impl Storage {
         if let Some(refs) = tabs.get(tab) {
             return read(refs);
         }
-        let refs = TabRefs::load(&self.store, &tab_key(tab), next_number(&self.store));
+        let refs = TabRefs::load(&self.store, &tab_key(tab));
         let result = read(&refs);
         tabs.insert(tab.to_owned(), refs);
         result
@@ -102,6 +91,7 @@ impl Storage {
 
 pub(crate) struct RefBook {
     storage: Option<Storage>,
+    preview_store: Option<RefStore>,
     tab: String,
     next: u32,
     memory: HashMap<String, HashMap<NodeId, u32>>,
@@ -127,10 +117,17 @@ impl RefBook {
     ) -> Self {
         Self {
             storage: None,
+            preview_store: None,
             tab: tab.to_owned(),
             next,
             memory,
         }
+    }
+
+    pub(super) fn preview(&self, tab: &str, known: HashMap<NodeId, u32>) -> Self {
+        let mut book = Self::memory(tab, self.next, [(tab.to_owned(), known)].into());
+        book.preview_store = self.storage.as_ref().map(|storage| storage.store.clone());
+        book
     }
 
     pub(crate) fn select_tab(&mut self, tab: &str) {
@@ -225,7 +222,7 @@ impl RefBook {
             .as_ref()
             .is_none_or(|(active, _)| active != tab)
         {
-            if let Err(error) = storage.begin(tab, false) {
+            if let Err(error) = storage.begin(tab) {
                 storage.error.replace(Some(error));
                 return;
             }
@@ -250,23 +247,16 @@ impl RefBook {
     }
 
     pub(super) fn numbering(&mut self) -> Numbering<'_> {
-        let lock = self
-            .storage
-            .as_ref()
-            .and_then(|storage| match storage.begin(&self.tab, true) {
-                Ok((lock, next)) => {
-                    self.next = self.next.max(next);
-                    lock
-                }
-                Err(error) => {
-                    storage.error.replace(Some(error));
-                    None
-                }
-            });
+        if let Some(storage) = &self.storage
+            && let Err(error) = storage.begin(&self.tab)
+        {
+            storage.error.replace(Some(error));
+        }
         let next = self.next;
         Numbering {
             book: self,
-            _lock: lock,
+            lock: None,
+            reserved: false,
             next,
             pending: HashMap::new(),
             ordered: Vec::new(),
@@ -293,7 +283,8 @@ impl Drop for RefBook {
 
 pub(super) struct Numbering<'a> {
     book: &'a mut RefBook,
-    _lock: Option<File>,
+    lock: Option<File>,
+    reserved: bool,
     next: u32,
     pending: HashMap<NodeId, u32>,
     ordered: Vec<NodeId>,
@@ -307,6 +298,16 @@ impl Numbering<'_> {
         if let Some(number) = self.book.number(&self.book.tab, id) {
             return Some(number);
         }
+        if !self.reserved {
+            if let Some(storage) = &self.book.storage {
+                self.lock = lock_numbering(&storage.store).ok();
+                self.next = self.next.max(next_number(&storage.store));
+            } else if let Some(store) = self.book.preview_store.take() {
+                self.next = self.next.max(next_number(&store));
+                self.book.next = self.next;
+            }
+            self.reserved = true;
+        }
         let number = self.next;
         self.next = number.checked_add(1)?;
         self.pending.insert(id, number);
@@ -315,11 +316,11 @@ impl Numbering<'_> {
     }
 
     pub(super) fn mark(&self) -> u32 {
-        self.next
+        self.ordered.len() as u32
     }
 
-    pub(super) fn rewind(&mut self, next: u32) {
-        while self.next > next {
+    pub(super) fn rewind(&mut self, mark: u32) {
+        while self.mark() > mark {
             self.next -= 1;
             if let Some(id) = self.ordered.pop() {
                 self.pending.remove(&id);

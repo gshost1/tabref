@@ -15,8 +15,8 @@ use crate::view::v03::reply::{
     Delta, ErrorInput, ErrorText, error_json, finish_view, render_error, stale_message,
 };
 use crate::view::v03::{
-    RefBook, RefError, RowWindow, ViewOptions, find_json, heading_root, named_section, render_main,
-    render_view, section_root, view_data,
+    RefBook, RefError, RowWindow, ViewOptions, find_json, heading_root, named_section, render_find,
+    render_main, render_view, section_root, view_data,
 };
 
 use super::engine_call::with_engine;
@@ -94,6 +94,7 @@ pub(super) fn view(
             &look,
             &cursor,
             &mut refs,
+            state.include_json,
         )
     })?;
     let model = &mut look.model;
@@ -122,15 +123,13 @@ pub(super) fn view(
     if let Some(error) = refs.take_error() {
         return Err(error);
     }
-    let outcome = success(
-        command,
-        update.lines.join("\n"),
-        None,
+    let text = update.lines.join("\n");
+    let outcome = success(state.include_json, command, text, None, || {
         json!({
             "view": view_data(model, &update.cursor.shown.ids, &refs),
-            "notes": cursor.notes,
-        }),
-    )?;
+            "notes": &cursor.notes,
+        })
+    })?;
     state.commit(&tab, &cursor, update.cursor)?;
     Ok(outcome)
 }
@@ -164,11 +163,19 @@ pub(super) fn find(
             engine.look(&tab, None, None, deadline)?,
         ))
     })?;
-    let envelope = find_json(command, text, &hits, &model.url, &mut refs);
+    let outcome = if state.include_json {
+        let envelope = find_json(command, text, &hits, &model.url, &mut refs);
+        encoded(true, envelope.text().to_owned(), || envelope)?
+    } else {
+        Outcome::new(
+            render_find(text, &hits, &model.url, &mut refs),
+            serde_json::Value::Null,
+        )
+    };
     if let Some(error) = refs.take_error() {
         return Err(error);
     }
-    encoded(envelope.text().to_owned(), &envelope)
+    Ok(outcome)
 }
 
 pub(super) fn png(
@@ -197,7 +204,9 @@ pub(super) fn png(
     let replaced = path.exists();
     write_atomic(&path, &image.png)?;
     let report = saved(&path, replaced, &image, target)?;
-    success(command, report.text, None, report.data)
+    success(state.include_json, command, report.text, None, move || {
+        report.data
+    })
 }
 
 pub(super) fn options(all: bool, full: bool, rows: Option<&str>) -> Result<ViewOptions, AppError> {
@@ -283,8 +292,13 @@ pub(super) fn ref_failure(
         receipt_target: None,
     });
     let reply = render_error(&display, &caller.notes, update, &mut refs);
-    let envelope = error_json(command, &reply, &display, None, None);
-    Some(carry_error(error.clone(), &display, &reply.text, &envelope))
+    Some(carry_error(
+        state.include_json,
+        error.clone(),
+        &display,
+        &reply.text,
+        || error_json(command, &reply, &display, None, None),
+    ))
 }
 
 pub(super) fn stale_display(

@@ -1,7 +1,8 @@
-use std::fs::{DirBuilder, OpenOptions};
+use std::fs::{DirBuilder, File, Metadata, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -14,6 +15,15 @@ static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// launch record) is a cache that a crash may lose without harm, and a sync
 /// cost 10 to 20 ms per snapshot on a real disk.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_atomic_with_mtime(path, bytes, None)
+}
+
+/// Sets the replacement file's modification time before it becomes visible.
+pub fn write_atomic_with_mtime(
+    path: &Path,
+    bytes: &[u8],
+    modified: Option<SystemTime>,
+) -> std::io::Result<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     create_private_dir(parent)?;
     let name = path
@@ -29,7 +39,10 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     options.write(true).create_new(true);
     private_file_mode(&mut options);
     let mut file = options.open(&temp)?;
-    if let Err(error) = file.write_all(bytes) {
+    if let Err(error) = file
+        .write_all(bytes)
+        .and_then(|()| modified.map_or(Ok(()), |time| file.set_modified(time)))
+    {
         let _ = std::fs::remove_file(&temp);
         return Err(error);
     }
@@ -76,14 +89,40 @@ fn private_file_mode(_options: &mut OpenOptions) {}
 /// Reads at most `limit` bytes of `path`; a longer file is an error, so a
 /// corrupt or hostile state file cannot exhaust memory.
 pub fn read_bounded(path: &Path, limit: u64) -> std::io::Result<Vec<u8>> {
-    let file = std::fs::File::open(path)?;
-    let mut bytes = Vec::new();
+    let file = File::open(path)?;
+    read_bounded_file(&file, None, limit).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::InvalidData {
+            std::io::Error::new(
+                error.kind(),
+                format!("{} is larger than {limit} bytes", path.display()),
+            )
+        } else {
+            error
+        }
+    })
+}
+
+/// Reads a bounded file from an already-open descriptor, using metadata from
+/// that descriptor if available.
+pub fn read_bounded_file(
+    file: &File,
+    metadata: Option<&Metadata>,
+    limit: u64,
+) -> std::io::Result<Vec<u8>> {
+    let size = metadata.map_or(0, Metadata::len);
+    let too_large = || {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("file is larger than {limit} bytes"),
+        )
+    };
+    if size > limit {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::with_capacity(metadata.map_or(0, |_| (size as usize).saturating_add(1)));
     file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            format!("{} is larger than {limit} bytes", path.display()),
-        ));
+        return Err(too_large());
     }
     Ok(bytes)
 }

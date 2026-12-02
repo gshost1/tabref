@@ -1,5 +1,32 @@
 use super::{harness, live, serve};
 
+#[test]
+fn see_text_matches_the_json_envelopes_text() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[("/", "<title>Stable</title><button>Save</button>")]);
+    let harness = harness("v03-see-text");
+    let url = format!("http://127.0.0.1:{port}/");
+    harness.ok(&["--format", "0.3", "open", &url]);
+    let plain = harness.ok(&["--format", "0.3", "see"]);
+    let json = harness.ok(&["--format", "0.3", "--json", "see"]).json();
+    assert_eq!(
+        plain.stdout,
+        format!("{}\n", json["text"].as_str().unwrap())
+    );
+    assert_eq!(json["data"]["view"]["url"], url);
+    let batch = "see; js 1 + 1";
+    let plain = harness.ok(&["--format", "0.3", "do", batch]);
+    let json = harness
+        .ok(&["--format", "0.3", "--json", "do", batch])
+        .json();
+    assert_eq!(
+        plain.stdout,
+        format!("{}\n", json["text"].as_str().unwrap())
+    );
+}
+
 pub(super) fn assert_retired_ref(reply: &serde_json::Value) {
     let code = reply["error"]["code"].as_str().unwrap();
     assert!(matches!(code, "stale_ref" | "cdp_node_gone"), "{reply}");

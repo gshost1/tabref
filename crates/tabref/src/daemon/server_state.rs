@@ -10,10 +10,10 @@ use super::tab_locks::TabLocks;
 use super::user_browser_turn::{UserBrowserTurn, UserBrowserTurns};
 use crate::commands::{download_tend, downloads};
 use crate::session::Session;
+use crate::session::browser_choice::BrowserRecords;
 use crate::session::capture_cache::CaptureCache;
 use crate::session::session_options::SessionOptions;
 use crate::session::tab_claim::TabClaim;
-use crate::session::user_chrome_record::choice_in_use;
 
 const MAX_IDLE_SESSIONS: usize = 4;
 
@@ -105,7 +105,9 @@ impl ServerState {
         cancel: &Arc<AtomicBool>,
     ) -> Result<(Session, Option<UserBrowserTurn<'_>>), AppError> {
         let mut options = options.clone();
-        let turn = if uses_user_browser(&options) {
+        let store = RefStore::open()?;
+        let records = BrowserRecords::default();
+        let turn = if records.user(&store, &options).is_some() {
             let limit = Duration::from_millis(options.timeout_ms);
             let (turn, waited) = self.user_browser.take(limit, cancel)?;
             let waited = u64::try_from(waited.as_millis()).unwrap_or(u64::MAX);
@@ -117,13 +119,13 @@ impl ServerState {
         let owner = self.next_owner.fetch_add(1, Ordering::SeqCst);
         while let Some(mut session) = self.take_idle() {
             let claim = TabClaim::new(Arc::clone(&self.locks), owner, Arc::clone(cancel));
-            if session.begin(&options, Some(claim)).is_ok() {
+            if session.begin(&options, Some(claim), &records).is_ok() {
                 downloads::begin_command(&session);
                 return Ok((session, turn));
             }
         }
         let claim = TabClaim::new(Arc::clone(&self.locks), owner, Arc::clone(cancel));
-        let mut session = Session::open_claimed(&options, Some(claim))?;
+        let mut session = Session::open_claimed(&options, Some(claim), store, &records)?;
         session.connection().set_attach_probe(false);
         downloads::begin_command(&session);
         Ok((session, turn))
@@ -192,13 +194,6 @@ impl ServerState {
     fn take_idle(&self) -> Option<Session> {
         self.pool.lock().ok()?.pop()
     }
-}
-
-/// Whether a command with `options` runs in the user's own browser.
-fn uses_user_browser(options: &SessionOptions) -> bool {
-    RefStore::open()
-        .ok()
-        .is_some_and(|store| choice_in_use(&store, options).is_some())
 }
 
 #[cfg(test)]

@@ -31,7 +31,8 @@ pub use response::envelope::{ENVELOPE_VERSION, Response};
 pub use response::error_payload::ErrorPayload;
 pub use response::recovery_hint::RecoveryHint;
 pub use storage::private_file::{
-    create_new_private_dir, create_private_dir, read_bounded, write_atomic,
+    create_new_private_dir, create_private_dir, read_bounded, read_bounded_file, write_atomic,
+    write_atomic_with_mtime,
 };
 pub use storage::state_root::{STATE_ROOT_ENV, resolve_state_root};
 pub use tree::capability;
