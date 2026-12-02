@@ -126,3 +126,26 @@ After `feat/mirror-0.3` advanced to `a699d6c`, the base was merged locally with 
 
 A low counter together with a stale but structurally clean index remains a known two-fault limit: the validated-index fast path cannot prove that the index still matches every book without scanning all books on each allocation, so a live ref can still be reissued in that combined corruption scenario. This is outside round-2 scope by coordinator decision; no code change was made for it.
 - Refined the watermark implementation so `stored_next_number` itself validates only the invariant range `1..=MAX_REF_NUMBER + 1`; a separate positive-watermark path carries older above-cap values forward solely as exhausted monotonic watermarks. Added a no-op-save regression proving that low-`next` repair marks the book dirty even when entries, order, and tokens are unchanged. Focused result: `cargo test --locked -p tabref --bin tabref ref_book -q` passed 34/34.
+- Final no-live gate results on the round-2 implementation:
+  - `cargo fmt --all -- --check`: exit 0, empty output.
+  - `bash scripts/check-rust-file-size.sh`: exit 0, empty output.
+  - `cargo clippy --locked --workspace --all-targets -- -D warnings`: exit 0. Tail:
+    ```text
+        Checking tabref v0.2.1 (/home/boxd/work/repo/crates/tabref)
+        Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.94s
+    ```
+  - `cargo test --locked --workspace`: exit 0. Tail:
+    ```text
+       Doc-tests tabref_page
+
+    running 0 tests
+
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    ```
+  - `for i in $(seq 50); do cargo test --locked -p tabref --bin tabref ref_book -q || break; done`: 50/50 iterations passed. Iteration 50 tail:
+    ```text
+    running 34 tests
+    ..................................
+    test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 503 filtered out; finished in 0.20s
+    ```
+- No live Chrome was installed or run on this VM. Coordinator-run live checks remain those listed in the round-1 report.

@@ -202,7 +202,7 @@ fn parse_clean_index(raw: RawIndex, next: u32) -> Option<RefIndex> {
 fn rebuild_from_books(
     store: &RefStore,
     min_floor: u32,
-    valid_stored: Option<u32>,
+    stored: Option<u32>,
     persist_index: bool,
 ) -> Result<(u32, RefIndex), AppError> {
     let mut floor = min_floor.max(1);
@@ -221,7 +221,7 @@ fn rebuild_from_books(
             rebuilt.insert(tab, numbers);
         }
     }
-    let recovered = floor.min(MAX_REF_NUMBER + 1).max(valid_stored.unwrap_or(1));
+    let recovered = floor.min(MAX_REF_NUMBER + 1).max(stored.unwrap_or(1));
     write_next_number(store, recovered)?;
     let index = RefIndex(rebuilt);
     if persist_index {
