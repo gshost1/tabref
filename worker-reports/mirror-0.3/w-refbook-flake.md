@@ -28,3 +28,11 @@
 - Test isolation fix: `State::new()` now includes a process-local atomic sequence in addition to pid and wall time.
 - The recovery tests were moved into the owned sibling `ref_book_recovery_tests.rs` so the original file remains below the 400-line source-shape cap.
 - Verification so far: all 14 ref-book tests pass. Direct test-binary stress: 200 parallel ref-book iterations passed in 35s, followed by 200 deterministic counter-loss regression iterations passed.
+
+## Checkpoint 4: final verification
+
+- Root-cause conclusion: the immediate correctness bug was the missing counter invariant. A book file can validly contain refs when `refs-next` is absent or lower than the book's own `next`; a rename-only print does not allocate, so before the fix nothing restored the counter before the index was sanitized. The index could be rewritten correctly and then read back as empty because `valid_number` requires every ref to be below the missing counter's default value of 1.
+- The CI-only trigger was test isolation, not APFS mtime granularity, the caller-state mtime/length stamp, atomic rename ordering, or `HashMap` ordering. Ref-book files are read directly from their opened descriptors; the index uses `BTreeMap` and per-tab write order is explicit. The plausible macOS-specific part is the coarse realtime clock plus parallel tests using clock-only temporary names.
+- Fixes are therefore two-layered: repair the production counter invariant whenever a changed book is saved, and make the test state paths unique with an atomic sequence.
+- Required gates: `cargo fmt --all -- --check` exit 0; `bash scripts/check-rust-file-size.sh` exit 0; `cargo clippy --locked --workspace --all-targets -- -D warnings` exit 0; `cargo test --locked --workspace` exit 0.
+- Live gates for the touched 0.3 view/ref path: `TABREF_LIVE=1 TABREF_CHROME_ARGS="--no-sandbox" cargo test --locked -p tabref --test live_v03_commands --test live_view` exit 0. Results: `live_v03_commands` 27 passed/0 failed in 33.56s; `live_view` 1 passed/0 failed in 1.30s.
