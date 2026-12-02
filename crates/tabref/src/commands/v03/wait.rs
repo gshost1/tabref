@@ -14,7 +14,7 @@ use crate::view::v03::reply::{Delta, ErrorInput, error_json, render_error, rende
 use crate::view::v03::{ViewOptions, render_view};
 
 use super::action;
-use super::engine_call::with_engine;
+use super::engine_call::with_wait_engine;
 use super::report::{carry_error, display, error, success};
 use super::state::State;
 
@@ -113,7 +113,7 @@ pub(super) fn run(
         _ => None,
     };
     let mut refs = state.refs(&tab);
-    let (outcome, before, look) = with_engine(session, |engine| {
+    let (outcome, before, look) = with_wait_engine(session, |engine| {
         let before = engine.look(&tab, None, None, deadline).ok();
         let since = before.as_ref().map(|look| look.model.version);
         let remaining = deadline.remaining();

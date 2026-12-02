@@ -123,14 +123,14 @@ impl MirrorEngine {
         })
     }
 
-    pub(super) fn before_verify(&self, tab: &TabId) -> Option<PageModel> {
+    pub fn before_verify(&self, tab: &TabId) -> Option<PageModel> {
         self.recording
             .verifying()
             .then(|| self.tabs.get(tab)?.history.current().cloned())
             .flatten()
     }
 
-    pub(super) fn verify_settle(
+    pub fn verify_settle(
         &mut self,
         tab: &TabId,
         before: Option<&PageModel>,
