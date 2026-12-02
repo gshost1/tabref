@@ -7,7 +7,9 @@ use tabref_core::contract::{Block, Control, Item, NodeId, PageModel};
 use tabref_core::{AppError, RefStore};
 
 use super::counter::book::{Entry, RefIndex, TabRefs, parse_number, tab_key};
-use super::counter::{lock_numbering, lock_state, next_number, write_next_number};
+use super::counter::{
+    lock_numbering, lock_state, next_number, stored_next_number, write_next_number,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RefError {
@@ -84,7 +86,7 @@ impl Storage {
     fn owner_tab(&self, number: u32) -> Option<String> {
         self.index
             .borrow_mut()
-            .get_or_insert_with(|| RefIndex::load(&self.store).0)
+            .get_or_insert_with(|| RefIndex::load(&self.store, false).0)
             .owner(number)
     }
 }
@@ -301,7 +303,19 @@ impl Numbering<'_> {
         if !self.reserved {
             if let Some(storage) = &self.book.storage {
                 self.lock = lock_numbering(&storage.store).ok();
-                self.next = self.next.max(next_number(&storage.store));
+                let stored = stored_next_number(&storage.store);
+                let book_next = storage.tab(&self.book.tab, |refs| refs.next);
+                let mut counter_next = stored.unwrap_or(1);
+                if stored.is_none() || counter_next == 1 || counter_next < book_next {
+                    match super::counter::book::recover_next_number(&storage.store, book_next) {
+                        Ok(recovered) => counter_next = recovered,
+                        Err(error) => {
+                            storage.error.replace(Some(error));
+                            return None;
+                        }
+                    }
+                }
+                self.next = self.next.max(counter_next);
             } else if let Some(store) = self.book.preview_store.take() {
                 self.next = self.next.max(next_number(&store));
                 self.book.next = self.next;
