@@ -77,7 +77,7 @@ fn hits(input: &OutlineInput, ax: &AccessibilityNode, text: &str, role: Option<&
         (&Loaders::new(), &mut Default::default()),
         ax,
         text,
-        role,
+        (role, false),
     )
 }
 
@@ -183,7 +183,7 @@ fn search_preserves_each_dom_match_including_hidden_text_and_its_expander() {
         (&loaders, &mut search_tokens),
         &AccessibilityNode::default(),
         "Edit",
-        None,
+        (None, false),
     );
     let id = control_id(&origin);
     assert_ne!(id, control_id(&token));

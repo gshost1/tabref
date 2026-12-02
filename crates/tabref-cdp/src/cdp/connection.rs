@@ -11,10 +11,27 @@ use super::connection_io::session_detached;
 use super::dialog_answers::DialogAnswers;
 use super::dialog_choice::DialogChoice;
 use super::event_buffer::EventBuffer;
+use super::observation::Observations;
 use super::reply_stash::ReplyStash;
 use super::session_ledger::SessionLedger;
 use super::waiter::Waiter;
 use crate::transport::cdp_transport::CdpTransport;
+
+struct Disconnected;
+
+impl CdpTransport for Disconnected {
+    fn send_text(&mut self, _: &str, _: Deadline) -> Result<(), AppError> {
+        Err(crate::transport_closed("CDP connection disconnected"))
+    }
+
+    fn receive_text(&mut self, _: Deadline) -> Result<String, AppError> {
+        Err(crate::transport_closed("CDP connection disconnected"))
+    }
+
+    fn poll_text(&mut self) -> Result<Option<String>, AppError> {
+        Err(crate::transport_closed("CDP connection disconnected"))
+    }
+}
 
 /// A CDP client over one transport. Requests carry monotonic ids and may be
 /// pipelined: [`send`](Self::send) several, then collect each reply with
@@ -31,6 +48,7 @@ pub struct CdpConnection {
     pub(super) next_id: u64,
     input_sends: u64,
     pub(super) events: EventBuffer,
+    pub(super) observations: Option<Box<Observations>>,
     pub(super) bindings: Option<Box<BindingQueue>>,
     pub(super) ledger: SessionLedger,
     pub(super) replies: ReplyStash,
@@ -48,6 +66,7 @@ impl CdpConnection {
             next_id: 1,
             input_sends: 0,
             events: EventBuffer::default(),
+            observations: None,
             bindings: None,
             ledger: SessionLedger::default(),
             replies: ReplyStash::default(),
@@ -57,6 +76,12 @@ impl CdpConnection {
             initial_attach: false,
             fresh_targets: HashSet::new(),
         }
+    }
+
+    /// Drops the transport and retires this connection.
+    pub fn disconnect(&mut self) {
+        self.transport = Box::new(Disconnected);
+        self.health.closed = true;
     }
 
     /// Whether a JavaScript dialog that opens while this connection waits is
@@ -135,6 +160,14 @@ impl CdpConnection {
     /// guard stays until it is replaced.
     pub fn set_guard(&mut self, guard: Option<ConnectionGuard>) {
         self.health.guard = guard;
+    }
+
+    pub fn inherit_guard(&mut self, source: &Self) {
+        self.health.guard.clone_from(&source.health.guard);
+    }
+
+    pub fn inherit_cancel(&mut self, source: &Self) {
+        self.health.cancel.clone_from(&source.health.cancel);
     }
 
     /// Sends `method` and waits for its reply. A flattened target session is

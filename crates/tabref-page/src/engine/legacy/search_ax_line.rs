@@ -12,22 +12,22 @@ pub(super) struct AxMatch<'a> {
 
 impl AxMatch<'_> {
     pub(super) fn fallback(self) -> TextMatch {
+        self.fallback_with_control(None)
+    }
+
+    pub(super) fn fallback_with_control(self, input: Option<&OutlineInput>) -> TextMatch {
         TextMatch {
             hits: 1,
             section: Vec::new(),
             line: describe(self.node, self.owner),
-            control: None,
+            control: input.and_then(|input| self.control(input)),
             hidden: false,
             expander: None,
         }
     }
 
     pub(super) fn text_match(self, input: &OutlineInput, section: Vec<String>) -> TextMatch {
-        let control = self
-            .reference
-            .and_then(|reference| crate::ElementToken::parse(reference).ok())
-            .and_then(|token| input.refs.get(&(token.target_id, token.backend_node_id)))
-            .map(label_control);
+        let control = self.control(input);
         TextMatch {
             hits: 1,
             section,
@@ -36,6 +36,13 @@ impl AxMatch<'_> {
             hidden: false,
             expander: None,
         }
+    }
+
+    fn control(&self, input: &OutlineInput) -> Option<Control> {
+        self.reference
+            .and_then(|reference| crate::ElementToken::parse(reference).ok())
+            .and_then(|token| input.refs.get(&(token.target_id, token.backend_node_id)))
+            .map(label_control)
     }
 }
 
