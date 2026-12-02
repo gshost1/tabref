@@ -84,7 +84,6 @@ jobs:
       fail-fast: false
       matrix:
         engine: [legacy, mirror]
-    continue-on-error: ${{ matrix.engine == 'mirror' }}
     env:
       TABREF_ENGINE: ${{ matrix.engine }}
       TABREF_LIVE: "1"
