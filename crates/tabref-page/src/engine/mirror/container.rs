@@ -147,10 +147,10 @@ fn scan(node: &Node, input: &Input<'_>, parent: ScanState) -> Scan {
     let shown = rendered
         && layout
         && visibility == Visibility::Visible
-        && !node
+        && node
             .attrs
             .get("aria-hidden")
-            .is_some_and(|value| value == "true");
+            .is_none_or(|value| value != "true");
     Scan {
         shown,
         layout,

@@ -229,7 +229,7 @@ fn hidden_link_nodes(with_list: bool) -> serde_json::Value {
             {"id":1,"k":"el","tag":"body","kids":[2]},
             {"id":2,"k":"el","tag":"a","attrs":{"href":"/x"},"kids":[3]},
             {"id":3,"k":"el","tag":"div","kids":[4]},
-            {"id":4,"k":"text","text":"hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden"}
+            {"id":4,"k":"text","text":"hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden"}
         ])
     }
 }
@@ -271,20 +271,27 @@ fn text_under_display_none_does_not_open_a_container() {
 }
 
 #[test]
-fn content_visibility_hidden_and_missing_layout_do_not_open_containers() {
-    for facts in [
-        hidden_link_facts("hidden"),
-        hidden_link_facts("visible")
-            .into_iter()
-            .filter(|(id, ..)| *id != 3)
-            .collect(),
-    ] {
-        assert_eq!(
-            project_shapes(hidden_link_nodes(true), &facts, &[(2, "link", "Open")]),
-            [("link".to_owned(), "Open".to_owned())],
-            "{facts:?}"
-        );
-    }
+fn content_visibility_hidden_does_not_open_a_container() {
+    assert_eq!(
+        project_shapes(
+            hidden_link_nodes(true),
+            &hidden_link_facts("hidden"),
+            &[(2, "link", "Open")]
+        ),
+        [("link".to_owned(), "Open".to_owned())]
+    );
+}
+
+#[test]
+fn missing_layout_does_not_open_a_container() {
+    let facts: Vec<_> = hidden_link_facts("visible")
+        .into_iter()
+        .filter(|(id, ..)| *id != 3)
+        .collect();
+    assert_eq!(
+        project_shapes(hidden_link_nodes(true), &facts, &[(2, "link", "Open")]),
+        [("link".to_owned(), "Open".to_owned())]
+    );
 }
 
 #[test]

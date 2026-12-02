@@ -76,3 +76,21 @@ The new rows are `changes::c28_removing_hidden_from_a_listbox_shows_its_options`
 - Finding 3 fix in `crates/tabref/src/view/v03/reply/delta/records.rs`: `Added` records are classified by the added item's document position, not by whether their transparent parent wrapper had a printed row. Offline regression passes.
 - Finding 4 cause: mirror row refresh scans every DOM `<ul>`/`<ol>`/`<dl>`/`<table>`, including ARIA listbox popups. The combobox popup therefore gets a rows-below count even though legacy does not report one for that control-popup surface.
 - Finding 4 fix in `crates/tabref-page/src/engine/mirror/rows.rs`: exclude first-token role `listbox` (case-normalized) from mirror row collections; offline seam test passes.
+- Invert-check on detached `3a6e66de` with only the new offline tests copied in:
+  - `cargo test --locked -p tabref-page engine::mirror::project::tests --lib` exited 101. Five intended regressions failed: hidden structure, hidden long text, content-visibility, missing layout, and summary role heading. The visibility-override and first-token negative guards passed, as expected.
+  - `cargo test --locked -p tabref an_added_child_of_a_transparent_wrapper` exited 101 and produced exactly `… 1 change in parts not shown: tabref see --all`, matching the coordinator's mirror symptom.
+  - The listbox rows guard has no equivalent pre-fix offline seam because the helper/filter itself is the new seam; it is covered on the fixed branch by `engine::mirror::rows::tests::listbox_popups_are_not_row_collections` and needs the live coordinator check below.
+- Fixed-branch targeted results:
+  - `cargo test --locked -p tabref-page engine::mirror::project::tests --lib`: 9 passed.
+  - `cargo test --locked -p tabref-page engine::mirror::rows::tests --lib`: 1 passed.
+  - `cargo test --locked -p tabref an_added_child_of_a_transparent_wrapper`: passed.
+  - c28/c29 were compile-checked through the non-live conformance harness only; those non-live passes are not evidence because the tests return without `TABREF_LIVE`.
+- Final non-live gates:
+  - `cargo fmt --all -- --check`: pass, no output.
+  - `bash scripts/check-rust-file-size.sh`: pass, no output.
+  - `cargo clippy --locked --workspace --all-targets -- -D warnings`: pass (`Finished dev profile`).
+  - `cargo test --locked --workspace`: pass; tail includes 57 passed in `live_mirror_engine`, 5 passed in `live_page`, 2 passed in `live_upload`, 6 passed in `live_upload_bounds`, and doc-tests pass. These live-named harnesses ran their non-live early-return paths on this VM.
+- Coordinator live checks still needed on the laptop (no Chrome was run here):
+  1. `TABREF_LIVE=1 TABREF_ENGINE=legacy cargo test --locked -p tabref-page --features fault-inject --test conformance`
+  2. `TABREF_LIVE=1 TABREF_ENGINE=mirror cargo test --locked -p tabref-page --features fault-inject --test conformance`
+  3. Release-build bench CMS reproduction on `/cms/posts/<id>/edit` with `--format 0.3` and `TABREF_ENGINE=mirror`: click the Category combobox; expected action output prints the opened options rather than `parts not shown`, and `see` must not print a rows-below line after the 18 already-listed options. Capture `worker-reports/mirror-0.3/boxd/local-241-live.log`.
