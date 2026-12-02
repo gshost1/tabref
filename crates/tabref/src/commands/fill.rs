@@ -1,6 +1,6 @@
 use serde_json::json;
 use tabref_core::{AppError, Deadline};
-use tabref_page::{ActionNeed, LocateIntent, fill};
+use tabref_page::{ActionNeed, LocateIntent, fill, shown_value};
 
 use super::act_target::{ActTarget, resolve_target};
 use super::acted::Acted;
@@ -52,7 +52,8 @@ pub(crate) fn act(
         None => format!("{} = {}", target.label, quote_value(observed)),
     };
     if !filled.verified {
-        summary.push_str(&format!(" (asked for {})", quote_value(text)));
+        let asked = shown_value(filled.secret, text);
+        summary.push_str(&format!(" (asked for {})", quote_value(&asked)));
     }
     Ok(Acted {
         verb: "fill",

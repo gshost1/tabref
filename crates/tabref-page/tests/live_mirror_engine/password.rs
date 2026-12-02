@@ -4,7 +4,8 @@ use serde::Serialize;
 use serde_json::json;
 use tabref_cdp::{BindingEvent, CdpConnection};
 use tabref_core::contract::{
-    ActOptions, Action, Block, Engine, EngineConfig, Item, Readback, Target,
+    ActOptions, Action, Block, Deadline, ElementState, Engine, EngineConfig, Item, Readback,
+    Target, WaitFor, WaitOutcome,
 };
 use tabref_page::{engine::MirrorEngine, mirror::Mirror};
 
@@ -162,15 +163,50 @@ fn passwords_are_masked_before_leaving_the_page() {
     }
     assert!(saw_model && saw_changes);
 
+    let before_waits = fs::read_to_string(&verify).unwrap().lines().count();
+    let wait = || WaitFor::Element {
+        target: Target::Id(id),
+        state: ElementState::Value("hunter2".into()),
+    };
+    let matched = engine.wait(tab, wait(), deadline()).unwrap();
+    assert!(
+        matches!(&matched, WaitOutcome::Element(state) if state.held && state.now.contains(mask))
+    );
+    protected(&matched);
+    eval(
+        &mut command,
+        &page.session_id,
+        "typed.value = 'another-secret'",
+    );
+    let error = engine
+        .wait(tab, wait(), Deadline::after(200).unwrap())
+        .unwrap_err();
+    assert_eq!(error.code, tabref_core::ErrorCode::Timeout);
+    let outputs = [
+        serde_json::to_string(&error).unwrap(),
+        serde_json::to_string(&engine.events_since(tab, 0).unwrap()).unwrap(),
+        fs::read_to_string(&verify).unwrap(),
+    ];
+    assert_eq!(outputs[2].lines().count(), before_waits + 2);
+    for output in outputs.into_iter().chain(
+        fs::read_dir(&record)
+            .unwrap()
+            .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap()),
+    ) {
+        assert!(!output.contains("hunter2"));
+        assert!(!output.contains("another-secret"));
+    }
+
     eval(&mut command, &page.session_id, "scripted.type = 'text'");
     observer.flush(&mut tap, tab, deadline()).unwrap();
     assert!(
         payloads(&mut tap, &observer)
             .iter()
-            .any(|payload| payload.contains("hunter2"))
+            .all(|payload| !payload.contains("hunter2"))
     );
     let shown = engine.look(tab, None, None, deadline()).unwrap().model;
-    assert!(values(&shown.body).iter().any(|value| value == "hunter2"));
+    protected(&shown);
+    assert_eq!(values(&shown.body), [mask, mask, mask]);
 
     eval(
         &mut command,
@@ -186,9 +222,12 @@ fn passwords_are_masked_before_leaving_the_page() {
         .unwrap();
     protected(&hidden.model);
     protected(&hidden.since);
-    assert!(
-        matches!(hidden.since, Some(tabref_core::contract::Since::Changes(set))
-        if set.overflow && set.records.is_empty())
+    let Some(tabref_core::contract::Since::Changes(set)) = hidden.since else {
+        panic!("expected changes since the already-masked model");
+    };
+    assert_eq!(
+        tabref_core::contract::apply(&shown, &set).unwrap(),
+        hidden.model
     );
     assert_eq!(values(&hidden.model.body), [mask, mask, mask]);
     engine.shutdown(deadline());

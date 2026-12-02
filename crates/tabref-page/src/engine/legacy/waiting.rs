@@ -43,7 +43,7 @@ impl LegacyEngine<'_> {
             }
             WaitFor::Element { target, state } => {
                 let label = match &target {
-                    Target::Id(_) => "that element".to_owned(),
+                    Target::Id(_) => "{ref}".to_owned(),
                     Target::Locate(locator) => locator.describe(),
                     _ => return Err(target_kind()),
                 };
@@ -55,7 +55,7 @@ impl LegacyEngine<'_> {
                             Ok((page, token))
                         }),
                     Target::Locate(_) => self
-                        .resolve(tab, target, LocateIntent::Read, deadline, None)
+                        .resolve_control(tab, &target, (LocateIntent::Read, false), deadline, None)
                         .map(|target| (target.page, target.token)),
                     _ => return Err(target_kind()),
                 };
@@ -90,7 +90,7 @@ impl LegacyEngine<'_> {
     }
 
     fn wait_download(&mut self, tab: &TabId, deadline: Deadline) -> Result<WaitOutcome, AppError> {
-        self.enable_action_downloads(deadline)?;
+        crate::enable_downloads(self.connection, self.download_folder.as_deref(), deadline)?;
         loop {
             if let Some(done) = self
                 .downloads
@@ -130,6 +130,93 @@ impl LegacyEngine<'_> {
             .collect();
         for event in events {
             self.record_event(tab, event);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use tabref_cdp::ScriptedTransport;
+    use tabref_core::ErrorCode;
+    use tabref_core::contract::{ElementState, Engine, NodeId, Target, WaitFor};
+
+    use super::super::action_tests::engine_with_id;
+    use crate::CdpConnection;
+    use crate::act::act_fixture::{deadline, proven, resolved, session};
+
+    #[test]
+    fn download_wait_propagates_a_rejected_download_policy() {
+        let transport = ScriptedTransport::new().expect_error(
+            "Browser.setDownloadBehavior",
+            -32000,
+            "Download behavior rejected",
+        );
+        let sent = transport.sent_log();
+        let mut connection = CdpConnection::new(transport.boxed());
+        let error = engine_with_id(&mut connection)
+            .wait(&session().target_id, WaitFor::Download, deadline())
+            .unwrap_err();
+        assert!(tabref_cdp::is_protocol_error(&error));
+        assert!(
+            error
+                .platform_detail
+                .as_deref()
+                .unwrap()
+                .contains("Download behavior rejected")
+        );
+        let sent = sent.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(
+            sent[0]["params"],
+            json!({"behavior":"default","eventsEnabled":true})
+        );
+    }
+
+    #[test]
+    fn id_wait_timeouts_use_the_full_ref_placeholder_for_every_state() {
+        for state in [
+            ElementState::Enabled,
+            ElementState::Visible,
+            ElementState::Hidden,
+            ElementState::Gone,
+            ElementState::Value("ready".into()),
+        ] {
+            let mut transport = resolved(proven(ScriptedTransport::new()));
+            if matches!(state, ElementState::Value(_)) {
+                transport = transport.expect(
+                    "Runtime.callFunctionOn",
+                    json!({"result":{"value":{"secret":{"inputType":"text"}}}}),
+                );
+            }
+            let transport = transport
+                .expect(
+                    "Runtime.callFunctionOn",
+                    json!({"result":{"value":{"held":false,"now":"visible"}}}),
+                )
+                .expect("Runtime.releaseObject", json!({}));
+            let mut connection = CdpConnection::new(transport.boxed());
+            let label = state.describe();
+            let error = engine_with_id(&mut connection)
+                .wait(
+                    &session().target_id,
+                    WaitFor::Element {
+                        target: Target::Id(NodeId(9)),
+                        state,
+                    },
+                    deadline(),
+                )
+                .unwrap_err();
+            assert_eq!(error.code, ErrorCode::Timeout);
+            assert!(
+                error
+                    .message
+                    .ends_with(&format!(" ms for {{ref}} to be {label}"))
+            );
+            assert_eq!(
+                error.details,
+                Some(json!({"kind":"wait_timeout","state":label,"now":"visible"}))
+            );
         }
     }
 }

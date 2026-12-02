@@ -13,7 +13,9 @@ use crate::outline::url_resolve::origin_of;
 use super::{
     MirrorModelStore,
     ax::AxCache,
+    delivery::with_failed_frame,
     live::{Frame, Tab, count, graft, read_facts},
+    processing::MAX_SEED_ATTEMPTS,
     project::{Input, Projection, RefEntry, empty_block},
     replay::{FrameDom, Impact},
 };
@@ -27,7 +29,10 @@ impl Tab {
         (budget, deadline): (usize, Deadline),
     ) -> Result<(), AppError> {
         let Some(world) = world else { return Ok(()) };
-        let dom = FrameDom::new(mirror.dump(conn, &world.frame_id, Some(budget), deadline)?);
+        let dump = mirror
+            .dump(conn, &world.frame_id, Some(budget), deadline)
+            .map_err(|error| with_failed_frame(error, &world.frame_id))?;
+        let dom = FrameDom::new(dump);
         let navigation = world.frame_id == page.target_id && dom.doc != self.document;
         let replacement = self
             .frames
@@ -141,7 +146,7 @@ impl Tab {
         let Some(frame) = self.frames.get(tab) else {
             return Ok(());
         };
-        let (url, title) = (frame.dom.url.clone(), frame.dom.title.clone());
+        let url = frame.dom.url.clone();
         let [width, height] = frame
             .environment
             .as_ref()
@@ -159,7 +164,7 @@ impl Tab {
             tab: tab.clone(),
             version: ids.first_version(),
             url: url.clone(),
-            title,
+            title: frame.dom.title.clone(),
             body: empty_block(body, BlockKind::Generic),
             dialogs: empty_block(dialogs, BlockKind::Dialogs),
             ref_order: vec![],
@@ -214,7 +219,10 @@ impl Tab {
                     excluded.insert(block);
                     return None;
                 }
-                Some((block, child))
+                let label = origin_of(&frame.dom.url)
+                    .and_then(|origin| origin.split_once("://"))
+                    .map(|(_, host)| host.to_owned());
+                Some((block, (child, label)))
             })
             .collect();
         if let Some(main) = fragments.remove(tab) {
@@ -235,11 +243,11 @@ impl Tab {
             &mut fragments,
             &mut model.frames.stats.shown,
         );
-        model.frames.stats.unread = fragments.len();
+        model.frames.stats.unread = unread_frames(tab, fragments.len(), &self.seed_failures);
         self.project_rows(&mut model);
         let coverage = Coverage {
-            unread_frames: count(fragments.len()),
-            unchecked_blocks: self.frames.values().fold(
+            unread_frames: count(model.frames.stats.unread),
+            unchecked_elements: self.frames.values().fold(
                 uncovered.saturating_add(count(cuts.len())),
                 |gaps, frame| {
                     gaps.saturating_add(count(frame.dom.opaque.len()))
@@ -261,6 +269,19 @@ impl Tab {
 
 type FrameRefs = HashMap<String, Vec<RefEntry>>;
 
+fn unread_frames(
+    tab: &TabId,
+    unmounted: usize,
+    failures: &HashMap<String, (FrameWorld, u8)>,
+) -> usize {
+    unmounted.saturating_add(
+        failures
+            .iter()
+            .filter(|(frame, (_, attempts))| *frame != tab && *attempts == MAX_SEED_ATTEMPTS)
+            .count(),
+    )
+}
+
 fn holds_frame_input(items: &[Item]) -> bool {
     items.iter().any(|item| match item {
         Item::Control(control) => FORM_ROLES.contains(&control.role.as_str()),
@@ -280,5 +301,37 @@ fn graft_refs(
         if let Some(child) = mounts.get(&(frame.to_owned(), dom)) {
             graft_refs(child, mounts, refs, out);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropped_subframes_stay_unread_until_the_failure_is_cleared() {
+        let tab = "top".to_owned();
+        let entry = |frame: &str, attempts| {
+            (
+                frame.to_owned(),
+                (
+                    FrameWorld {
+                        frame_id: frame.to_owned(),
+                        session_id: "session".into(),
+                        context_id: 1,
+                    },
+                    attempts,
+                ),
+            )
+        };
+        let mut failures = HashMap::from([
+            entry("top", MAX_SEED_ATTEMPTS),
+            entry("dropped", MAX_SEED_ATTEMPTS),
+            entry("retrying", MAX_SEED_ATTEMPTS - 1),
+        ]);
+        assert_eq!(unread_frames(&tab, 0, &failures), 1);
+        assert_eq!(unread_frames(&tab, 2, &failures), 3);
+        failures.remove("dropped");
+        assert_eq!(unread_frames(&tab, 0, &failures), 0);
     }
 }

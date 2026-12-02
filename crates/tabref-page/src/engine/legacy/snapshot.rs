@@ -5,11 +5,11 @@ use tabref_core::capability::CLICK;
 use tabref_core::contract::{
     Block, Deadline, Frames, Item, Look, NodeId, PageModel, RefNode, Since, TabId,
 };
-use tabref_core::{AppError, is_ref_able};
+use tabref_core::{AppError, is_ref_able, state};
 
 use super::LegacyEngine;
 use super::id::{element_id, hash};
-use super::model::{ModelBuilder, add_verified_focus};
+use super::model::{ModelBuilder, identities};
 use crate::outline::build::{OutlineWithOrigins, outline_at_with_origins, outline_with_origins};
 use crate::outline::outline_builder::Loaders;
 use crate::{
@@ -106,20 +106,9 @@ impl LegacyEngine<'_> {
         opaque: &HashSet<(String, i64)>,
         deadline: Deadline,
     ) -> Result<PageModel, AppError> {
-        let mut focused = HashSet::new();
         let mut model = self
             .model_from_capture(tab, (None, None), deadline, |capture| {
                 super::super::mirror::password::mask_capture(&mut capture.input);
-                for (&id, token) in &capture.tokens {
-                    if capture
-                        .input
-                        .refs
-                        .get(&(token.target_id.clone(), token.backend_node_id))
-                        .is_some_and(|label| label.states.iter().any(|state| state == "focused"))
-                    {
-                        focused.insert(id);
-                    }
-                }
                 let mut hidden_refs = HashSet::new();
                 for tree in capture
                     .input
@@ -145,8 +134,6 @@ impl LegacyEngine<'_> {
                 });
             })?
             .model;
-        add_verified_focus(&mut model.body, &focused);
-        add_verified_focus(&mut model.dialogs, &focused);
         let mut blocks = Vec::new();
         let mut collect = |block: &mut Block| blocks.push(block.id);
         super::super::rows::visit(&mut model.body, &mut collect);
@@ -214,11 +201,20 @@ impl LegacyEngine<'_> {
             })?,
             None => outline_with_origins(&capture.input, Some(&loaders)),
         };
-        let (body, dialogs, stats) = capture.convert(tracked, &doc);
+        let (mut body, mut dialogs, stats) = capture.convert(tracked, &doc);
+        let focused: HashSet<_> = capture
+            .snapshot
+            .preorder()
+            .into_iter()
+            .filter(|(node, _)| state::has_state(&node.presentation.states, state::FOCUSED))
+            .filter_map(|(_, origin)| {
+                origin.map(|origin| (origin.target_id.as_str(), origin.backend_node_id))
+            })
+            .collect();
         self.version += 1;
         let mut non_elements = HashSet::new();
-        non_element_ids(&body, &capture.tokens, &mut non_elements);
-        non_element_ids(&dialogs, &capture.tokens, &mut non_elements);
+        index_model_nodes(&mut body, &capture.tokens, &focused, &mut non_elements);
+        index_model_nodes(&mut dialogs, &capture.tokens, &focused, &mut non_elements);
         self.non_elements.insert(tab.clone(), non_elements);
         self.identities
             .insert(tab.clone(), identities(&capture.ref_order));
@@ -242,7 +238,7 @@ impl LegacyEngine<'_> {
         })
     }
 
-    fn read_loaders(&mut self, capture: &Capture, deadline: Deadline) -> Loaders {
+    pub(super) fn read_loaders(&mut self, capture: &Capture, deadline: Deadline) -> Loaders {
         let mut loaders: Loaders = capture
             .snapshot
             .origins
@@ -282,28 +278,28 @@ impl LegacyEngine<'_> {
     }
 }
 
-pub(super) fn identities(ref_order: &[RefNode]) -> HashMap<NodeId, (String, Option<String>)> {
-    ref_order
-        .iter()
-        .map(|node| (node.id, (node.role.clone(), node.name.clone())))
-        .collect()
-}
-
-fn non_element_ids(
-    block: &Block,
+fn index_model_nodes(
+    block: &mut Block,
     tokens: &HashMap<NodeId, ElementToken>,
+    focused: &HashSet<(&str, i64)>,
     ids: &mut HashSet<NodeId>,
 ) {
     if !tokens.contains_key(&block.id) {
         ids.insert(block.id);
     }
-    for item in &block.items {
+    for item in &mut block.items {
         match item {
-            Item::Block(child) => non_element_ids(child, tokens, ids),
+            Item::Block(child) => index_model_nodes(child, tokens, focused, ids),
             Item::Text { id, .. } | Item::Break { id } => {
                 ids.insert(*id);
             }
-            Item::Control(_) => {}
+            Item::Control(control) => {
+                if tokens.get(&control.id).is_some_and(|token| {
+                    focused.contains(&(token.target_id.as_str(), token.backend_node_id))
+                }) {
+                    control.states.insert(0, state::FOCUSED.to_owned());
+                }
+            }
         }
     }
 }

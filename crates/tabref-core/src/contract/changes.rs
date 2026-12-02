@@ -27,7 +27,7 @@ pub struct ChangeSet {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Coverage {
     pub unread_frames: u32,
-    pub unchecked_blocks: u32,
+    pub unchecked_elements: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

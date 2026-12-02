@@ -1,1 +1,1 @@
-error cdp_node_gone: [e5 button Save] left the page before input was sent
+error cdp_node_gone: e5 is gone (was [e5 button Save])

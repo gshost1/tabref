@@ -17,7 +17,6 @@ pub enum MirrorEventKind {
     Batch(Batch),
     Resync(Resync),
     ShadowCoverage(Resync),
-    SeedCoverage,
     FrameGone,
 }
 
@@ -150,6 +149,8 @@ pub struct Properties {
     pub selected_indexes: Option<Vec<u32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub open: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forwarding_label: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assigned: Option<Vec<NodeId>>,
 }

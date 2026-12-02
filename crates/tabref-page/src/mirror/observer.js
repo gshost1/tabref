@@ -2,7 +2,12 @@
   const key = Symbol.for('tabref.mirror.v1');
   if (globalThis[key]) return;
   const binding = globalThis[__TABREF_BINDING_NAME__];
+  const invalidation = __TABREF_INVALIDATION__;
   const hiddenValue = __TABREF_HIDDEN_VALUE__;
+  const secretFacts = __SECRET_FACTS__;
+  const secretInputTypes = __SECRET_INPUT_TYPES__;
+  const secretAutocomplete = __SECRET_AUTOCOMPLETE__;
+  const passwordFields = new WeakSet();
   const doc = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     byte => byte.toString(16).padStart(2, '0')).join('');
   const ids = new WeakMap([[document, 0]]);
@@ -28,25 +33,12 @@
   let lastUrl = location.href;
 
   function layoutChanged() { layout++; }
-  function sheetLoaded(event) {
-    if (event.target?.localName === 'link') layoutChanged();
-  }
 
   function environment() {
-    const media = [];
-    const read = rules => {
-      for (const rule of rules) {
-        if (rule instanceof CSSMediaRule) media.push(matchMedia(rule.conditionText).matches);
-        if (rule.cssRules) read(rule.cssRules);
-      }
-    };
-    for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
-      if (sheet.media.length) media.push(matchMedia(sheet.media.mediaText).matches);
-      try { read(sheet.cssRules); } catch (_) {}
-    }
     let active = document.activeElement;
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-    return {layout: JSON.stringify([layout, innerWidth, innerHeight, media]), active: active ? idOf(active) : null,
+    return {layout: JSON.stringify([layout, innerWidth, innerHeight, mediaMatches()]), active: active ? idOf(active) : null,
+      modal: document.querySelector(':modal') !== null || active?.matches(':modal') === true,
       viewport: [document.documentElement?.clientWidth ?? innerWidth, document.documentElement?.clientHeight ?? innerHeight]};
   }
 
@@ -98,6 +90,9 @@
     if (root !== document) fresh.add(root);
     roots.add(identify(root));
     observer.observe(root, {subtree: true, childList: true, attributes: true, characterData: true});
+    if (root !== document) {
+      for (const type of visibilityEvents) root.addEventListener(type, layoutChanged, true);
+    }
     for (const type of ['input', 'change', 'toggle', 'slotchange']) root.addEventListener(type, onProp, true);
   }
 
@@ -112,7 +107,7 @@
     append({propTarget: target, record: {t: 'prop', id, ...fields}});
   }
 
-  const controlTags = new Set(['input', 'textarea', 'select', 'details', 'dialog']);
+  const controlTags = new Set(['input', 'textarea', 'select', 'details', 'dialog', 'label']);
   function scan(root, restartLate = false) {
     const todo = [root];
     while (todo.length) {
@@ -161,7 +156,10 @@
         late.delete(id);
         if (!observed.has(host.shadowRoot)) sweepShadows(host);
       } else if (host.matches(':defined')) {
-        if (until === null) late.set(id, now + 1_000);
+        if (until === null) {
+          late.set(id, now + 1_000);
+          layoutChanged();
+        }
         else if (now >= until) late.delete(id);
       }
     }
@@ -339,6 +337,9 @@
 
   function flushCoverage() {
     const seq = flush();
+    checkedEnvironment = signature();
+    checkedSeq = seq;
+    checkedAnimations = document.getAnimations().length;
     return [seq, uncheckedVisibility];
   }
 
@@ -351,6 +352,7 @@
     checkControls();
     clearTimeout(timer);
     timer = undefined;
+    if (queue.length || overflow || fresh.size) visibilityRemaining = null;
     if (send(sweep ? sweepFacts() : [])) last = performance.now();
     fresh.clear();
     if (late.size || controls.size) timer = setTimeout(drain, interval);
@@ -360,18 +362,19 @@
   function stop() {
     clearTimeout(timer);
     observer.disconnect();
-    removeEventListener('resize', layoutChanged);
-    document.removeEventListener('load', sheetLoaded, true);
+    watchPage(false);
     for (const id of roots) {
       const root = node(id);
+      if (root !== document) {
+        for (const type of visibilityEvents) root?.removeEventListener(type, layoutChanged, true);
+      }
       for (const type of ['input', 'change', 'toggle', 'slotchange']) root?.removeEventListener(type, onProp, true);
     }
     delete globalThis[key];
   }
 
-  globalThis[key] = {dump, facts, flush, flushCoverage, node, idOf, doc, stop, environment};
-  addEventListener('resize', layoutChanged);
-  document.addEventListener('load', sheetLoaded, true);
+  globalThis[key] = {dump, facts, flush, flushCoverage, lookCoverage, node, idOf, doc, stop, environment};
+  watchPage(true);
   observe(document);
   sweepShadows(document);
   fresh.clear();

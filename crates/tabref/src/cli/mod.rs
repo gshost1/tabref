@@ -78,6 +78,8 @@ pub(crate) enum OutputFormat {
     #[default]
     #[value(name = "0.2")]
     V02,
+    #[value(name = "0.3")]
+    V03,
 }
 
 pub(crate) fn is_format_error(error: &clap::Error) -> bool {
@@ -147,6 +149,17 @@ impl clap::CommandFactory for Cli {
 impl clap::FromArgMatches for Cli {
     fn from_arg_matches(matches: &clap::ArgMatches) -> Result<Self, clap::Error> {
         let mut globals = Globals::from_arg_matches(matches)?;
+        if matches!(globals.format, OutputFormat::V03)
+            && let Some(("see" | "snap" | "read", args)) = matches.subcommand()
+            && ["from", "to"]
+                .iter()
+                .any(|arg| args.value_source(arg) == Some(clap::parser::ValueSource::CommandLine))
+        {
+            return Err(clap::Error::raw(
+                clap::error::ErrorKind::InvalidValue,
+                "--from and --to are not available in format 0.3; use --rows",
+            ));
+        }
         let command = if let Some(command) = five::desugar(matches, &mut globals.tab)? {
             command
         } else {

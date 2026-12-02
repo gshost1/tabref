@@ -1,6 +1,7 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
-use tabref_core::contract::{Block, BlockKind, Control, Item, NodeId, StableKey};
+use tabref_core::contract::{Block, BlockKind, Control, Item, NodeId, RefNode, StableKey};
+use tabref_core::state;
 
 use super::id::{child_id, element_id};
 use crate::outline::outline_builder::{BlockOrigin, ItemOrigin};
@@ -9,6 +10,13 @@ use crate::{ElementToken, OutlineInput, PageOutline};
 pub(super) struct ModelBuilder<'a> {
     pub(super) input: &'a OutlineInput,
     pub(super) tokens: &'a mut HashMap<NodeId, ElementToken>,
+}
+
+pub(super) fn identities(ref_order: &[RefNode]) -> HashMap<NodeId, (String, Option<String>)> {
+    ref_order
+        .iter()
+        .map(|node| (node.id, (node.role.clone(), node.name.clone())))
+        .collect()
 }
 
 impl ModelBuilder<'_> {
@@ -49,15 +57,7 @@ impl ModelBuilder<'_> {
                     }
                     crate::Item::Control(control) => {
                         let origin = node_origin(origin);
-                        let token = origin.or_else(|| ref_token(&control));
-                        let clickable = token.as_ref().is_some_and(|token| {
-                            self.input
-                                .refs
-                                .get(&(token.target_id.clone(), token.backend_node_id))
-                                .is_some_and(|label| label.clickable)
-                        });
-                        let id = self.id(token, "control", child_id(id, "control", index));
-                        Item::Control(control_with_id(control, id, clickable))
+                        Item::Control(self.control(control, origin, child_id(id, "control", index)))
                     }
                 }
             })
@@ -71,6 +71,37 @@ impl ModelBuilder<'_> {
             stable: None,
             rows_below: None,
         }
+    }
+
+    fn control(
+        &mut self,
+        source: crate::Control,
+        origin: Option<ElementToken>,
+        fallback: NodeId,
+    ) -> Control {
+        let token = origin.or_else(|| ref_token(&source));
+        let clickable = token.as_ref().is_some_and(|token| {
+            self.input
+                .refs
+                .get(&(token.target_id.clone(), token.backend_node_id))
+                .is_some_and(|label| label.clickable)
+        });
+        let id = self.id(token, "control", fallback);
+        control_with_id(source, id, clickable)
+    }
+
+    pub(super) fn search_control(
+        &mut self,
+        source: crate::Control,
+        origins: &HashMap<(String, i64), ElementToken>,
+        fallback: NodeId,
+    ) -> Control {
+        let origin = ref_token(&source).and_then(|token| {
+            origins
+                .get(&(token.target_id, token.backend_node_id))
+                .cloned()
+        });
+        self.control(source, origin, fallback)
     }
 
     pub(super) fn dialogs(
@@ -96,28 +127,11 @@ fn node_origin(origin: Option<ItemOrigin>) -> Option<ElementToken> {
     }
 }
 
-pub(super) fn add_verified_focus(block: &mut Block, focused: &HashSet<NodeId>) {
-    for item in &mut block.items {
-        match item {
-            Item::Block(child) => add_verified_focus(child, focused),
-            Item::Control(control) if focused.contains(&control.id) => {
-                control.states.push("focused".to_owned());
-            }
-            _ => {}
-        }
-    }
-}
-
 fn ref_token(source: &crate::Control) -> Option<ElementToken> {
     source
         .ref_text
         .as_deref()
         .and_then(|text| ElementToken::parse(text).ok())
-}
-
-pub(super) fn model_control(source: crate::Control, fallback: NodeId) -> Control {
-    let id = ref_token(&source).map_or(fallback, |token| element_id(&token, "control"));
-    control_with_id(source, id, false)
 }
 
 fn control_with_id(source: crate::Control, id: NodeId, clickable: bool) -> Control {
@@ -179,7 +193,12 @@ fn outline_block(block: &Block, label: &impl Fn(NodeId) -> Option<String>) -> cr
                     name: control.name.clone(),
                     href: control.href.clone(),
                     value: control.value.clone(),
-                    states: control.states.clone(),
+                    states: control
+                        .states
+                        .iter()
+                        .filter(|token| token.as_str() != state::FOCUSED)
+                        .cloned()
+                        .collect(),
                     options: control.options.clone(),
                 }),
             })

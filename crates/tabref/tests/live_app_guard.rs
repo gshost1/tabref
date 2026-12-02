@@ -103,6 +103,38 @@ fn an_apps_window_is_read_and_acted_on_but_never_opened_over_or_beside() {
 }
 
 #[test]
+fn v03_blocks_app_navigation_and_close_before_any_step_runs() {
+    if !live() {
+        return;
+    }
+    let tabref = app_harness("app-guard-v03");
+    let port = serve(&[("/app", APP_PAGE), ("/help", WEB_PAGE)]);
+    let base = format!("http://127.0.0.1:{port}");
+    tabref.ok(&["js", &format!("location.href = '{base}/app'; 1")]);
+    tabref.ok(&["wait", "--text", "My notes"]);
+    let help = format!("{base}/help");
+    for args in [
+        vec!["open", &help],
+        vec!["open", "--new-tab", &help],
+        vec!["tabs", "--close"],
+        vec!["do", "click \"New note\"; open /help"],
+        vec!["do", "click \"New note\"; goto /help"],
+    ] {
+        let refused = tabref.run(&[&["--format", "0.3", "--json"][..], &args].concat());
+        assert!(!refused.ok);
+        let reply = refused.json();
+        assert_eq!(reply["error"]["code"], "cdp_not_a_browser", "{reply}");
+        assert_eq!(
+            reply["error"]["hint"],
+            "read and act on the app's page with see and do (js to read it)"
+        );
+    }
+    assert_eq!(tabref.ok(&["tabs"]).stdout.lines().count(), 1);
+    let still = tabref.ok(&["js", "document.getElementById('out').textContent"]);
+    assert_eq!(still.stdout.trim(), "No note yet");
+}
+
+#[test]
 fn a_file_page_in_a_normal_chrome_still_opens_a_web_page() {
     if !live() {
         return;

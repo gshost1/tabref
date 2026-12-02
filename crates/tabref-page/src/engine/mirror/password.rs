@@ -1,13 +1,15 @@
+use std::sync::LazyLock;
+
 use serde_json::json;
 use tabref_core::{
     AppError, Deadline,
-    contract::{Block, ElementReading, Item, NodeId, PageModel, SelectOption},
+    contract::{Block, Item, NodeId, PageModel, SelectOption},
 };
 
 use crate::act::{element_call::ElementCall, remote_element::call_on_element};
-use crate::mirror::{
-    Node,
-    password::{HIDDEN_VALUE, mask, password_role},
+use crate::mirror::{Node, password::password_role};
+use crate::secret_value::{
+    HIDDEN_VALUE, is_secret_field, reported_secret, shown_value, with_secret_facts,
 };
 use crate::{CdpConnection, ElementToken, OutlineInput, PageSession};
 
@@ -19,63 +21,57 @@ pub(in crate::engine) fn password_or_unreadable(
     token: &ElementToken,
     deadline: Deadline,
 ) -> bool {
+    static SCRIPT: LazyLock<String> = LazyLock::new(|| {
+        with_secret_facts("function() { return {secret: (__SECRET_FACTS__)(this)}; }")
+    });
     call_on_element(
         connection,
         page,
         token,
         ElementCall {
-            function: r#"function() {
-                return (this.localName === 'input' && this.type === 'password') ||
-                    this.getAttribute?.('role')?.toLowerCase() === 'password';
-            }"#,
+            function: &SCRIPT,
             arguments: vec![],
         },
         deadline,
     )
-    .ok()
-    .and_then(|result| result.as_bool())
-    .unwrap_or(true)
+    .map_or(true, |result| reported_secret(&result, token))
 }
 
-pub(super) fn read_element(
+pub(super) fn value_probe(
     connection: &mut CdpConnection,
     page: &PageSession,
     token: &ElementToken,
+    expected: &str,
     deadline: Deadline,
-) -> Result<ElementReading, AppError> {
-    const SCRIPT: &str = r#"function(mask) {
-        const input = this.localName === 'input';
-        const checkable = input && (this.type === 'checkbox' || this.type === 'radio');
-        const aria = this.getAttribute?.('aria-checked') ?? null;
-        const raw = this.innerText ?? this.textContent;
-        const value = this.value == null ? null : String(this.value);
-        const secret = (input && this.type === 'password') ||
-            this.getAttribute?.('role')?.toLowerCase() === 'password';
+) -> Result<(bool, bool), AppError> {
+    static SCRIPT: LazyLock<String> = LazyLock::new(|| {
+        with_secret_facts(
+            r"function(expected) {
         return {
-            value: secret && value ? mask : value,
-            text: raw ? String(raw).slice(0, 10000) : null,
-            checked: checkable ? this.checked : (aria === null ? null : aria === 'true'),
+            matches: String(this.value ?? this.innerText ?? this.textContent ?? '') === expected,
+            secret: (__SECRET_FACTS__)(this),
         };
-    }"#;
-    let result = call_on_element(
+    }",
+        )
+    });
+    call_on_element(
         connection,
         page,
         token,
         ElementCall {
-            function: SCRIPT,
-            arguments: vec![json!(HIDDEN_VALUE)],
+            function: &SCRIPT,
+            arguments: vec![json!(expected)],
         },
         deadline,
-    )?;
-    serde_json::from_value(result)
-        .map_err(|error| tabref_cdp::transport_failed("Runtime.callFunctionOn", error.to_string()))
+    )
+    .map(|result| (reported_secret(&result, token), result["matches"] == true))
 }
 
 pub(super) fn mask_ax(node: &Node, ax: &mut AxControl) {
-    if (node.is_password() || password_role(&ax.role))
+    if (node.is_secret() || password_role(&ax.role))
         && let Some(value) = &mut ax.value
     {
-        mask(value);
+        *value = shown_value(true, value);
     }
 }
 
@@ -84,21 +80,29 @@ pub(super) fn control_value(
     ax: &AxControl,
     options: &[SelectOption],
 ) -> Option<String> {
-    let secret = node.is_password() || password_role(&ax.role);
-    let mut value = match node.tag.as_deref() {
+    let secret = node.is_secret() || password_role(&ax.role);
+    let value = match node.tag.as_deref() {
         Some("select") => options
             .iter()
             .find(|option| option.selected)
             .map(|option| option.label.clone()),
         Some("textarea") => node.properties.value.clone(),
+        Some("input")
+            if node
+                .attrs
+                .get("type")
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("file")) =>
+        {
+            node.properties
+                .value
+                .clone()
+                .filter(|value| !value.is_empty())
+        }
         Some("input") if ax.role == "textfield" || secret => node.properties.value.clone(),
         _ => None,
     }
     .or_else(|| ax.value.clone())?;
-    if secret {
-        mask(&mut value);
-    }
-    (!value.is_empty()).then_some(value)
+    (!value.is_empty()).then(|| shown_value(secret, &value))
 }
 
 pub(super) fn clear_to_password(old: &PageModel, new: &PageModel) -> bool {
@@ -119,7 +123,8 @@ pub(super) fn clear_to_password(old: &PageModel, new: &PageModel) -> bool {
     let clear: std::collections::HashSet<NodeId> = controls(&old.body)
         .chain(controls(&old.dialogs))
         .filter(|control| {
-            !password_role(&control.role)
+            control.value.as_deref() != Some(HIDDEN_VALUE)
+                && !password_role(&control.role)
                 && !control.states.iter().any(|state| state == "type=password")
         })
         .map(|control| control.id)
@@ -129,7 +134,8 @@ pub(super) fn clear_to_password(old: &PageModel, new: &PageModel) -> bool {
             .chain(controls(&new.dialogs))
             .any(|control| {
                 clear.contains(&control.id)
-                    && (password_role(&control.role)
+                    && (control.value.as_deref() == Some(HIDDEN_VALUE)
+                        || password_role(&control.role)
                         || control.states.iter().any(|state| state == "type=password"))
             })
 }
@@ -140,11 +146,9 @@ pub(in crate::engine) fn mask_capture(input: &mut OutlineInput) {
         .iter_mut()
         .chain(input.frames.values_mut().flatten())
     {
+        let doc = crate::secret_memory::DocKey::new(&tree.target_id, Some(&tree.loader_id));
         for node in &mut tree.nodes {
-            let password = node.tag() == "INPUT"
-                && node
-                    .attr("type")
-                    .is_some_and(crate::mirror::password::password_type);
+            let password = is_secret_field(doc, node);
             let label = input
                 .refs
                 .get_mut(&(tree.target_id.clone(), node.backend_id));
@@ -165,7 +169,7 @@ pub(in crate::engine) fn mask_capture(input: &mut OutlineInput) {
                     )
                     .chain(label.and_then(|label| label.value.as_mut()))
                 {
-                    mask(value);
+                    *value = shown_value(true, value);
                 }
             }
         }

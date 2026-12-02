@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tabref_cdp::{PageSession, navigate};
+use tabref_core::contract::Engine;
 use tabref_core::{AppError, Deadline};
-use tabref_page::{LoadWatch, LocateIntent, PageInfo, Word, evaluate, page_text, read_element};
+use tabref_page::{LoadWatch, LocateIntent, PageInfo, Word, page_text, read_element};
 
 use super::act_target::resolve_target;
 use super::action_report::dialog_lines;
@@ -16,15 +17,18 @@ use super::dialog_report::{error_with_dialogs, kept_page, navigation_dialogs};
 use super::download_lines::{download_json, download_line};
 use super::downloads;
 use super::find;
+use super::js;
+use super::legacy_engine_call::BoundRef;
 use super::new_tab::{in_new_tab, new_tab_address, open_tab};
 use super::open::normalize_url;
 use super::open_settle::settle_after;
-use super::page_url::{resolve_url, short_url};
+use super::page_url::{resolve_url, shown_url};
 use super::page_view::{current_page_view, record_unread, unread_note};
 use super::step_done::StepDone;
 use super::target_spec::TargetSpec;
 use super::wait::wait_for;
 use super::wait_condition::Condition;
+use crate::output::url_secrets::{redact_url, shown_title};
 use crate::session::Session;
 use crate::view::node_line::quote_text;
 
@@ -124,7 +128,11 @@ fn opened_line(
                 let mut data = kept.data;
                 data["action"] = json!("open");
                 return Ok((
-                    format!("ok open {url}: {}", kept.text.replace('\n', "; ")),
+                    format!(
+                        "ok open {}: {}",
+                        redact_url(url),
+                        kept.text.replace('\n', "; ")
+                    ),
                     data,
                 ));
             }
@@ -136,7 +144,7 @@ fn opened_line(
         if !started.is_empty() {
             let lines: Vec<String> = started.iter().map(download_line).collect();
             let downloads: Vec<Value> = started.iter().map(download_json).collect();
-            let text = format!("ok open {url}: {}{said}", lines.join("; "));
+            let text = format!("ok open {}: {}{said}", redact_url(url), lines.join("; "));
             let mut data =
                 json!({ "action": "open", "opened": "download", "downloads": downloads });
             if !dialogs.is_empty() {
@@ -152,10 +160,14 @@ fn opened_line(
         let info = PageInfo::read(session.connection(), &page.target_id, deadline)?;
         let text = format!(
             "ok open {} {}{said}",
-            short_url(from, &info.url),
-            quote_text(&info.title)
+            shown_url(from, &info.url),
+            quote_text(&shown_title(&info.title, &info.url))
         );
-        let mut data = json!({ "action": "open", "url": info.url, "title": info.title });
+        let mut data = json!({
+            "action": "open",
+            "url": redact_url(&info.url),
+            "title": shown_title(&info.title, &info.url),
+        });
         if !dialogs.is_empty() {
             data["dialogs"] = json!(dialogs);
         }
@@ -178,7 +190,7 @@ pub(crate) fn expect_step(
     let (detail, extra) = wait_for(session, &condition, deadline, false)?;
     let mut text = format!("ok {}", step.source);
     match condition {
-        Condition::Url(_) => text.push_str(&format!(" ({})", short_url(&detail, &detail))),
+        Condition::Url(_) => text.push_str(&format!(" ({})", shown_url(&detail, &detail))),
         Condition::Download => text.push_str(&format!(": {detail}")),
         _ => {}
     }
@@ -209,19 +221,29 @@ pub(crate) fn read_step(
         });
     }
     let spec = TargetSpec::from_words(args)?;
-    let target = resolve_target(session, &spec, LocateIntent::Read, deadline)?;
-    let reading = read_element(
-        session.connection(),
-        &target.session,
-        &target.token,
-        deadline,
-    )?;
+    let (label, reading) =
+        if let Some(bound) = BoundRef::lookup(session, &spec, super::read::is_field)? {
+            let label = bound.label();
+            let reading = bound.call(session, |engine, tab, id| {
+                engine.read_element(tab, id, deadline)
+            })?;
+            (label, reading)
+        } else {
+            let target = resolve_target(session, &spec, LocateIntent::Read, deadline)?;
+            let reading = read_element(
+                session.connection(),
+                &target.session,
+                &target.token,
+                deadline,
+            )?;
+            (target.label, reading)
+        };
     let shown = match (&reading.value, &reading.text) {
         (Some(value), _) => format!("= {}", quote_text(value)),
         (None, Some(text)) => quote_text(text.trim()),
         (None, None) => "(empty)".to_owned(),
     };
-    let mut text = format!("ok read {} {shown}", target.label);
+    let mut text = format!("ok read {label} {shown}");
     if let Some(checked) = reading.checked {
         text.push_str(if checked {
             " [checked]"
@@ -233,7 +255,7 @@ pub(crate) fn read_step(
         text,
         data: json!({
             "action": "read",
-            "target": target.label,
+            "target": label,
             "value": reading.value,
             "text": reading.text,
             "checked": reading.checked,
@@ -289,8 +311,7 @@ pub(crate) fn js_step(
             .split_once(char::is_whitespace)
             .map_or_else(String::new, |(_, rest)| rest.trim().to_owned()),
     };
-    let page = session.page()?;
-    let value = evaluate(session.connection(), &page, &expression, deadline)?;
+    let value = js::evaluate(session, &expression, deadline)?;
     let shown = match &value {
         Value::String(text) => text.clone(),
         other => other.to_string(),

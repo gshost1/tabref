@@ -1,4 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
 use tabref_cdp::{
     BrowserEndpoint, EndpointSource, ListenerVerdict, check_listener, connect, connect_held,
@@ -144,17 +147,19 @@ fn engine<'a>(
 #[allow(dead_code)]
 pub(crate) fn with_engine<R>(
     session: &mut Session,
+    download_folder: Option<PathBuf>,
     operation: impl FnOnce(&mut dyn Engine) -> R,
 ) -> R {
     if let Some((owner, config)) = EngineState::owner(session.endpoint())
         && let Ok(mut slot) = owner.lock()
         && let Ok(engine) = engine(&mut slot, config, session)
     {
+        engine.set_download_folder(download_folder);
         let result = operation(engine);
         engine.connection().set_cancel(None);
         return result;
     }
-    super::legacy(session, operation)
+    super::legacy(session, download_folder, operation)
 }
 
 #[cfg(test)]

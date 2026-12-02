@@ -9,11 +9,12 @@ use crate::mirror::{
     missing_context,
 };
 
-const MAX_SEED_ATTEMPTS: u8 = 3;
+pub(super) const MAX_SEED_ATTEMPTS: u8 = 3;
 
 use super::{
     MirrorEngine, MirrorModelStore,
     ax::AxWork,
+    delivery::with_failed_frame,
     live::{Frame, Tab, read_facts},
     project::Input,
     replay::Impact,
@@ -29,6 +30,7 @@ pub(super) struct Refresh {
 pub(super) struct Environment {
     active: Option<NodeId>,
     layout: String,
+    modal: bool,
     pub(super) viewport: [f64; 2],
 }
 
@@ -46,7 +48,8 @@ impl MirrorEngine {
         let ids = &mut self.ids;
         let recording = &self.recording;
         let budget = self.config.node_budget_per_frame;
-        self.connection
+        let result = self
+            .connection
             .with_tab(tab, |conn, page, mirror, _| {
                 loop {
                     if deadline.is_expired() {
@@ -74,23 +77,56 @@ impl MirrorEngine {
                 }
                 let missing: Vec<_> = mirror
                     .frames()
-                    .filter(|world| !state.frames.contains_key(&world.frame_id))
+                    .filter(|world| state.needs_seed(world))
                     .cloned()
                     .collect();
                 for world in missing {
                     state.seed_frame((conn, page, mirror), world, ids, (budget, deadline))?;
                 }
-                for (key, frame) in &mut state.frames {
+                let mut incomplete = mirror.frames().any(|world| state.needs_seed(world));
+                let mut environments = Vec::new();
+                let mut modal_changed = false;
+                let mut modal_open = false;
+                for (key, frame) in &state.frames {
+                    if !mirror.frames().any(|world| world == &frame.world) {
+                        continue;
+                    }
                     let next: Environment =
                         match frame
                             .world
                             .read(conn, &format!("{OBSERVER}.environment()"), deadline)
                         {
                             Ok(next) => next,
-                            Err(error) if missing_context(&error) => continue,
-                            Err(error) => return Err(error),
+                            Err(error) if missing_context(&error) => {
+                                incomplete = true;
+                                continue;
+                            }
+                            Err(error) => return Err(with_failed_frame(error, key)),
                         };
+                    modal_changed |= frame
+                        .environment
+                        .as_ref()
+                        .map_or(next.modal, |last| last.modal != next.modal);
+                    modal_open |= next.modal;
+                    environments.push((key.clone(), next));
+                }
+                modal_changed |= state.modal_open != modal_open;
+                for (key, next) in environments {
+                    let Some(frame) = state.frames.get_mut(&key) else {
+                        continue;
+                    };
                     let mut impact = Impact::default();
+                    if modal_changed {
+                        frame.ax = super::ax::AxCache::load(
+                            conn,
+                            mirror,
+                            &frame.world,
+                            &frame.dom,
+                            deadline,
+                        )?;
+                        impact.whole_document = true;
+                    }
+                    frame.ax.modal = modal_open;
                     if frame
                         .environment
                         .as_ref()
@@ -104,7 +140,6 @@ impl MirrorEngine {
                             .touched
                             .extend(previous.into_iter().chain(next.active));
                     }
-                    frame.environment = Some(next);
                     if impact.whole_document || !impact.touched.is_empty() {
                         let mut work = frame.begin(impact);
                         if let Err(error) =
@@ -115,18 +150,35 @@ impl MirrorEngine {
                         }
                         state.publish_pending.get_or_insert(0);
                     }
+                    frame.environment = Some(next);
+                }
+                if state.modal_open != modal_open {
+                    state.modal_open = modal_open;
+                    state.mark_dirty(0);
                 }
                 if state.refresh_rows(conn, mirror, deadline)? || state.publish_pending.is_some() {
                     state.publish(tab, ids, recording, state.publish_pending.unwrap_or(0))?;
                 }
                 state.publish_pending = None;
-                Ok(())
+                Ok(incomplete)
             })
-            .unwrap_or(Ok(()))
+            .unwrap_or(Ok(false));
+        state.process_dirty = result.as_ref().map_or(true, |incomplete| *incomplete);
+        result.map(|_| ())
     }
 }
 
 impl Tab {
+    pub(super) fn needs_seed(&self, world: &FrameWorld) -> bool {
+        self.frames
+            .get(&world.frame_id)
+            .is_none_or(|frame| &frame.world != world)
+            && !self
+                .seed_failures
+                .get(&world.frame_id)
+                .is_some_and(|(failed, count)| failed == world && *count == MAX_SEED_ATTEMPTS)
+    }
+
     fn seed_frame(
         &mut self,
         (conn, page, mirror): (&mut CdpConnection, &PageSession, &mut Mirror),
@@ -171,12 +223,8 @@ impl Tab {
                 if key == page.target_id {
                     self.roots = None;
                 }
-                self.events.push_back(MirrorEvent {
-                    session_id: world.session_id.clone(),
-                    frame_id: key.clone(),
-                    kind: MirrorEventKind::SeedCoverage,
-                });
                 self.seed_failures.insert(key, (world, attempts));
+                self.mark_dirty(0);
             }
         }
         Ok(())
@@ -254,7 +302,6 @@ impl Tab {
                     self.mark_dirty(0);
                 }
             }
-            MirrorEventKind::SeedCoverage => self.mark_dirty(1),
             _ => {}
         }
         self.events.pop_front();

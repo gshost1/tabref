@@ -11,7 +11,11 @@ use crate::act::act_fixture::{deadline, proven, resolved, session, token};
 use crate::engine::control_id;
 use crate::tree::snapshot_fixture::main_frame_only;
 
-fn capture() -> ScriptedTransport {
+pub(super) fn capture() -> ScriptedTransport {
+    capture_after(ScriptedTransport::new())
+}
+
+pub(super) fn capture_after(transport: ScriptedTransport) -> ScriptedTransport {
     let dom = json!({
         "strings": ["#document", "BUTTON", "#text", "Go", "MAIN", "block", "visible", "static"],
         "documents": [{
@@ -27,7 +31,7 @@ fn capture() -> ScriptedTransport {
             }
         }]
     });
-    ScriptedTransport::new()
+    transport
         .expect("Target.setAutoAttach", json!({}))
         .expect("Page.getFrameTree", main_frame_only())
         .expect("DOMSnapshot.captureSnapshot", dom)
@@ -41,7 +45,7 @@ fn capture() -> ScriptedTransport {
         .expect("Target.setAutoAttach", json!({}))
 }
 
-fn look_capture() -> ScriptedTransport {
+pub(super) fn look_capture() -> ScriptedTransport {
     capture()
         .expect(
             "Page.getLayoutMetrics",
@@ -53,7 +57,7 @@ fn look_capture() -> ScriptedTransport {
         )
 }
 
-fn identity(name: &str, ignored: bool) -> Value {
+pub(super) fn identity(name: &str, ignored: bool) -> Value {
     json!({"nodes":[{
         "nodeId":"1", "backendDOMNodeId":9, "ignored":ignored,
         "role":{"type":"role","value":"button"},
@@ -314,6 +318,7 @@ fn missing_locator_does_not_get_a_fresh_marker() {
 fn adopted_session_reuses_surface_page_enable_and_never_attaches() {
     let transport = ScriptedTransport::new()
         .expect("Page.enable", json!({}))
+        .expect("Browser.setDownloadBehavior", json!({}))
         .expect("Network.enable", json!({}));
     let transport = proven(transport)
         .expect("Runtime.evaluate", json!({"result":{"value":{}}}))

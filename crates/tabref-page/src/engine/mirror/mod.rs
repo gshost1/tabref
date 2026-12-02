@@ -1,8 +1,12 @@
 mod ax;
 mod block_kind;
 mod connection;
+mod delivery;
 mod diff;
 mod dom_control;
+mod events;
+#[cfg(feature = "fault-inject")]
+mod faults;
 mod history;
 mod live;
 mod methods;
@@ -15,9 +19,11 @@ mod recording;
 pub mod replay;
 mod rows;
 mod scope;
+mod settlement;
 mod tab;
 mod targets;
 mod verify;
+mod waiting;
 
 pub use connection::MirrorConnection;
 pub use history::ModelHistory;

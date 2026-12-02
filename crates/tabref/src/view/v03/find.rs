@@ -27,6 +27,7 @@ pub(crate) fn render_find(text: &str, hits: &[Hit], page_url: &str, refs: &mut R
     }
     out.push('\n');
     let mut numbers = refs.numbering();
+    let mut printed = Vec::new();
     for hit in hits.iter().take(MAX_HITS) {
         out.push_str("- ");
         if !hit.section.is_empty() {
@@ -39,6 +40,7 @@ pub(crate) fn render_find(text: &str, hits: &[Hit], page_url: &str, refs: &mut R
         }
         if let Some(control) = hit.control.as_ref().filter(|control| has_token(control)) {
             out.push_str(&token(control, page_url, &mut numbers));
+            printed.push(control);
         } else {
             out.push_str(&plain(&hit.line));
         }
@@ -46,6 +48,7 @@ pub(crate) fn render_find(text: &str, hits: &[Hit], page_url: &str, refs: &mut R
             out.push_str(" (hidden");
             if let Some(expander) = hit.expander.as_ref().filter(|control| has_token(control)) {
                 let _ = write!(out, "; expand {}", token(expander, page_url, &mut numbers));
+                printed.push(expander);
             }
             out.push(')');
         }
@@ -60,6 +63,9 @@ pub(crate) fn render_find(text: &str, hits: &[Hit], page_url: &str, refs: &mut R
         );
     }
     numbers.finish();
+    for control in printed {
+        refs.remember_control(control, refs.tab());
+    }
     out
 }
 

@@ -66,6 +66,16 @@ impl Mirror {
             .read(conn, &format!("{OBSERVER}.flushCoverage()"), deadline)
     }
 
+    pub(crate) fn look_coverage(
+        &self,
+        conn: &mut CdpConnection,
+        frame: &str,
+        deadline: Deadline,
+    ) -> Result<(u64, u32, bool), AppError> {
+        self.world(frame)?
+            .read(conn, &format!("{OBSERVER}.lookCoverage()"), deadline)
+    }
+
     pub fn node_object(
         &self,
         conn: &mut CdpConnection,

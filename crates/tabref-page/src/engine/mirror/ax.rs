@@ -14,12 +14,20 @@ use crate::tree::{
     web_roles::{is_frame_owner_role, map_cdp_role},
 };
 
-use super::replay::{FrameDom, Impact};
+use super::{
+    delivery::with_failed_frame,
+    replay::{FrameDom, Impact},
+};
+
+#[path = "native_ax.rs"]
+mod native;
 
 #[derive(Clone, Default)]
 pub(super) struct AxCache {
     pub controls: HashMap<NodeId, AxControl>,
+    pub modal: bool,
     pub order: Vec<NodeId>,
+    pub native: HashMap<NodeId, Vec<(i64, AxControl)>>,
     backends: HashMap<NodeId, i64>,
 }
 
@@ -38,6 +46,12 @@ pub(super) struct AxWork {
 }
 
 impl AxCache {
+    pub(super) fn dom_for_backend(&self, backend: i64) -> Option<NodeId> {
+        self.backends
+            .iter()
+            .find_map(|(&dom, &id)| (id == backend).then_some(dom))
+    }
+
     pub fn load(
         conn: &mut CdpConnection,
         mirror: &Mirror,
@@ -45,20 +59,15 @@ impl AxCache {
         dom: &FrameDom,
         deadline: Deadline,
     ) -> Result<Self, AppError> {
-        let id = conn.send_raw(
-            "Accessibility.getFullAXTree",
-            json!({"frameId": world.frame_id}),
-            Some(&world.session_id),
-            deadline,
-        )?;
-        let nodes = parse_nodes(conn.reply(id, deadline)?)?;
+        let nodes = full_tree(conn, world, deadline)?;
         let mut cache = Self::default();
         for node in preorder(&nodes) {
             let Some(backend) = node.backend_dom_node_id else {
                 continue;
             };
-            let control = control(node);
-            if control.is_none() && !is_frame_owner_role(&node.raw_role()) {
+            let role = node.raw_role();
+            if role != "LabelText" && control(node, false).is_none() && !is_frame_owner_role(&role)
+            {
                 continue;
             }
             let id = match mirror.id_of(conn, &world.frame_id, backend, deadline) {
@@ -67,6 +76,10 @@ impl AxCache {
                 Err(error) => return Err(error),
             };
             if let Some((id, element)) = id.and_then(|id| Some((id, dom.nodes.get(&id)?))) {
+                let control = control(node, element.properties.forwarding_label == Some(true));
+                if control.is_none() && !is_frame_owner_role(&role) {
+                    continue;
+                }
                 if !cache.backends.contains_key(&id) {
                     cache.order.push(id);
                 }
@@ -77,6 +90,8 @@ impl AxCache {
                 cache.backends.insert(id, backend);
             }
         }
+        let hosts = cache.order.clone();
+        cache.refresh_native((conn, world, deadline), dom, &hosts, Some(&nodes))?;
         Ok(cache)
     }
 
@@ -97,6 +112,7 @@ impl AxCache {
         for id in &impact.removed {
             self.controls.remove(id);
             self.backends.remove(id);
+            self.native.remove(id);
         }
         self.order.retain(|id| !impact.removed.contains(id));
         AxWork {
@@ -141,15 +157,19 @@ impl AxCache {
                     )
                 })
                 .collect();
-            for ((id, backend), reply) in
-                wanted
-                    .iter()
-                    .zip(conn.call_all(&calls, Some(&world.session_id), deadline)?)
-            {
+            let replies = conn
+                .call_all(&calls, Some(&world.session_id), deadline)
+                .map_err(|error| with_failed_frame(error, &world.frame_id))?;
+            for ((id, backend), reply) in wanted.iter().zip(replies) {
                 let found = parse_nodes(reply)?
                     .iter()
                     .find(|node| node.backend_dom_node_id == Some(*backend))
-                    .and_then(control);
+                    .and_then(|node| {
+                        control(
+                            node,
+                            dom.nodes[id].properties.forwarding_label == Some(true),
+                        )
+                    });
                 if let Some(mut control) = found
                     && let Some(element) = dom.nodes.get(id)
                 {
@@ -161,7 +181,7 @@ impl AxCache {
             }
             work.pending.drain(..wave.len());
         }
-        Ok(())
+        self.refresh_native((conn, world, deadline), dom, &work.dirty, None)
     }
 
     pub fn backend(
@@ -254,6 +274,23 @@ impl AxWork {
     }
 }
 
+fn full_tree(
+    conn: &mut CdpConnection,
+    world: &FrameWorld,
+    deadline: Deadline,
+) -> Result<Vec<CdpAxNode>, AppError> {
+    let id = conn.send_raw(
+        "Accessibility.getFullAXTree",
+        json!({"frameId": world.frame_id}),
+        Some(&world.session_id),
+        deadline,
+    )?;
+    parse_nodes(
+        conn.reply(id, deadline)
+            .map_err(|error| with_failed_frame(error, &world.frame_id))?,
+    )
+}
+
 fn preorder(nodes: &[CdpAxNode]) -> Vec<&CdpAxNode> {
     let children: HashSet<_> = nodes.iter().flat_map(|node| &node.child_ids).collect();
     let by_id: HashMap<_, _> = nodes.iter().map(|node| (&node.node_id, node)).collect();
@@ -281,18 +318,38 @@ fn preorder(nodes: &[CdpAxNode]) -> Vec<&CdpAxNode> {
 fn candidate(node: &Node) -> bool {
     matches!(
         node.tag.as_deref(),
-        Some("button" | "a" | "input" | "select" | "textarea" | "option" | "summary" | "td" | "th")
+        Some(
+            "button"
+                | "a"
+                | "input"
+                | "select"
+                | "textarea"
+                | "option"
+                | "summary"
+                | "td"
+                | "th"
+                | "label"
+        )
     ) || ["role", "contenteditable", "onclick"]
         .iter()
         .any(|attr| node.attrs.contains_key(*attr))
 }
 
-fn control(node: &CdpAxNode) -> Option<AxControl> {
+fn control(node: &CdpAxNode, forwarding_label: bool) -> Option<AxControl> {
     if node.ignored {
         return None;
     }
     let raw = node.raw_role();
     let role = map_cdp_role(&raw);
+    if forwarding_label && raw == "LabelText" {
+        return Some(AxControl {
+            role: role.into(),
+            name: None,
+            value: None,
+            states: vec![],
+            clickable: true,
+        });
+    }
     let actions = actions_of(role, node);
     is_ref_able_role_actions(role, &actions).then(|| AxControl {
         role: role.into(),

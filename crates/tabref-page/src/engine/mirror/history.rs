@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
 use tabref_core::contract::{
     Change, ChangeSet, Coverage, EngineConfig, Item, NodeId, PageModel, Since, apply,
@@ -10,7 +11,8 @@ pub struct ModelHistory {
     config: EngineConfig,
     versions: VecDeque<Version>,
     recent: VecDeque<(u64, HashSet<NodeId>)>,
-    current: Option<PageModel>,
+    current: Option<Arc<PageModel>>,
+    unchecked_visibility: u32,
 }
 
 struct Version {
@@ -19,6 +21,7 @@ struct Version {
     checkpoint: Option<PageModel>,
     delta: Option<ChangeSet>,
     coverage: Coverage,
+    unchecked_visibility: u32,
 }
 
 impl ModelHistory {
@@ -28,11 +31,16 @@ impl ModelHistory {
             versions: VecDeque::new(),
             recent: VecDeque::new(),
             current: None,
+            unchecked_visibility: 0,
         }
     }
 
     pub fn current(&self) -> Option<&PageModel> {
-        self.current.as_ref()
+        self.current.as_deref()
+    }
+
+    pub(super) fn cached_model(&self) -> Option<Arc<PageModel>> {
+        self.current.clone()
     }
 
     pub fn publish(
@@ -41,7 +49,8 @@ impl ModelHistory {
         mut model: PageModel,
         coverage: Coverage,
     ) -> Option<ChangeSet> {
-        let (Some(previous), Some(current)) = (self.versions.back(), self.current.as_ref()) else {
+        let (Some(previous), Some(current)) = (self.versions.back(), self.current.as_deref())
+        else {
             self.push(document, model, coverage, None);
             return None;
         };
@@ -81,7 +90,16 @@ impl ModelHistory {
             records,
         };
         self.push(document, model, step.coverage.clone(), Some(&step));
-        Some(step)
+        let mut published = step;
+        published.coverage.unchecked_elements = published
+            .coverage
+            .unchecked_elements
+            .saturating_add(self.unchecked_visibility);
+        Some(published)
+    }
+
+    pub(super) fn set_unchecked_visibility(&mut self, unchecked: u32) {
+        self.unchecked_visibility = unchecked;
     }
 
     pub fn changes_since(&self, from: u64) -> Since {
@@ -104,8 +122,15 @@ impl ModelHistory {
                 .and_then(|start| diff(&start, current, self.config.record_cap))
         };
         let mut coverage = last.coverage.clone();
+        coverage.unchecked_elements = coverage
+            .unchecked_elements
+            .saturating_add(self.unchecked_visibility);
         for version in self.versions.iter().skip(index + 1) {
-            merge_coverage(&mut coverage, &version.coverage);
+            let mut historic = version.coverage.clone();
+            historic.unchecked_elements = historic
+                .unchecked_elements
+                .saturating_add(version.unchecked_visibility);
+            merge_coverage(&mut coverage, &historic);
         }
         Since::Changes(ChangeSet {
             from,
@@ -144,8 +169,9 @@ impl ModelHistory {
             checkpoint: checkpoint.then(|| model.clone()),
             delta: if checkpoint { None } else { step.cloned() },
             coverage,
+            unchecked_visibility: self.unchecked_visibility,
         });
-        self.current = Some(model);
+        self.current = Some(model.into());
         while self.versions.len() > self.config.history_versions.saturating_add(1) {
             if self.versions[1].checkpoint.is_none() {
                 self.versions[1].checkpoint = self.materialize(1);
@@ -185,7 +211,7 @@ impl ModelHistory {
 
 fn merge_coverage(coverage: &mut Coverage, next: &Coverage) {
     coverage.unread_frames = coverage.unread_frames.max(next.unread_frames);
-    coverage.unchecked_blocks = coverage.unchecked_blocks.max(next.unchecked_blocks);
+    coverage.unchecked_elements = coverage.unchecked_elements.max(next.unchecked_elements);
 }
 
 fn changed_ids(records: &[Change]) -> HashSet<NodeId> {

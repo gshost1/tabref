@@ -17,6 +17,7 @@ use super::open_settle::{STILL_RENDERING, settle_after};
 use super::page_url::resolve_url;
 use super::page_view::{record_unread, unread_note};
 use crate::output::outcome::Outcome;
+use crate::output::url_secrets::{page_fields, redact_url, shown_title};
 use crate::session::Session;
 use crate::view::node_line::quote_text;
 use crate::view::snapshot_view::snapshot_view;
@@ -164,13 +165,17 @@ fn page_report(session: &mut Session, page: &PageSession, url: &str) -> Outcome 
 fn unread_page(url: &str, info: Result<PageInfo, AppError>, error: &AppError) -> Outcome {
     let (text, data, note) = match info {
         Ok(info) => (
-            format!("page {} {}", quote_text(info.title.trim()), info.url),
-            serde_json::json!({ "url": info.url, "title": info.title }),
+            format!(
+                "page {} {}",
+                quote_text(&shown_title(info.title.trim(), &info.url)),
+                redact_url(&info.url)
+            ),
+            page_fields(&info.url, &info.title),
             unread_note("the page", error),
         ),
         Err(_) => (
-            format!("opened {url}"),
-            serde_json::json!({ "url": url, "title": null }),
+            format!("opened {}", redact_url(url)),
+            serde_json::json!({ "url": redact_url(url), "title": null }),
             format!(
                 "{}; the address shown is the one opened",
                 unread_note("the page or the address it ended at", error)

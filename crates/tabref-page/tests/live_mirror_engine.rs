@@ -1,21 +1,112 @@
 #![allow(clippy::unwrap_used)]
 
 mod common;
+#[path = "live_mirror_engine/desk.rs"]
+mod desk;
+#[path = "live_mirror_engine/element_kind.rs"]
+mod element_kind;
 #[path = "live_mirror_engine/fixtures.rs"]
 mod fixtures;
+#[path = "live_mirror_engine/native_inputs.rs"]
+mod native_inputs;
+#[path = "live_mirror_engine/observation_failure.rs"]
+mod observation_failure;
 #[path = "live_mirror_engine/password.rs"]
 mod password;
+#[path = "live_mirror_engine/resolution.rs"]
+mod resolution;
 #[path = "live_mirror_engine/review.rs"]
 mod review;
+#[path = "live_mirror_engine/round_one.rs"]
+mod round_one;
 
 use serde_json::json;
 use tabref_core::contract::{
-    ActOptions, Action, Deadline, Engine, EngineConfig, Item, Since, Target, WaitFor, apply,
+    ActOptions, Action, Deadline, Engine, EngineConfig, Item, Locator, Since, Target, WaitFor,
+    apply,
 };
+use tabref_page::LegacyEngine;
 use tabref_page::engine::{MirrorConnection, MirrorEngine};
 use tabref_page::mirror::MirrorEventKind;
 
 use common::{connect_to, deadline, eval, launch, live, open_tab, serve};
+
+#[test]
+fn a_scoped_look_does_not_replace_the_full_model() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[(
+        "/",
+        "<main><button>Go</button><button>Outside</button></main>",
+    )]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    let tab = &page.target_id;
+
+    let check = |engine: &mut dyn Engine| {
+        let full = engine.look(tab, None, None, deadline()).unwrap();
+        let root = Some(full.model.ref_order[0].id);
+        let scoped = engine.look(tab, root, None, deadline()).unwrap();
+        assert_ne!(scoped.model.body, full.model.body);
+        let full_again = engine.look(tab, None, None, deadline()).unwrap();
+        assert_eq!(full_again.model.body, full.model.body);
+        assert_eq!(full_again.model.ref_order, full.model.ref_order);
+        let scoped_again = engine.look(tab, root, None, deadline()).unwrap();
+        assert_eq!(scoped_again.model.body, scoped.model.body);
+        assert_eq!(scoped_again.model.ref_order, scoped.model.ref_order);
+    };
+    let mut mirror = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    check(&mut mirror);
+    mirror.shutdown(deadline());
+    check(&mut LegacyEngine::new(
+        &mut command,
+        EngineConfig::default(),
+        None,
+    ));
+}
+
+#[test]
+fn the_first_look_can_be_scoped_without_affecting_a_full_look() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[(
+        "/",
+        "<main><button>Go</button><button>Outside</button></main>",
+    )]);
+    let chrome = launch();
+    let mut connection = connect_to(&chrome);
+    let page = open_tab(&mut connection, &format!("http://127.0.0.1:{port}/"));
+    let tab = &page.target_id;
+    let check = |engine: &mut dyn Engine| {
+        let root = engine
+            .resolve(
+                tab,
+                &Target::Locate(Locator {
+                    name: Some("Go".into()),
+                    ..Locator::default()
+                }),
+                None,
+                deadline(),
+            )
+            .unwrap();
+        let scoped = engine.look(tab, Some(root), None, deadline()).unwrap();
+        let full = engine.look(tab, None, None, deadline()).unwrap();
+        assert_ne!(scoped.model.body, full.model.body);
+        assert!(full.model.ref_order.iter().any(|entry| entry.id == root));
+        assert_eq!(full.model.ref_order.len(), 2);
+    };
+    let mut mirror = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    check(&mut mirror);
+    mirror.shutdown(deadline());
+    check(&mut LegacyEngine::new(
+        &mut connection,
+        EngineConfig::default(),
+        None,
+    ));
+}
 
 #[test]
 fn mirror_projects_and_applies_incremental_changes() {

@@ -371,7 +371,8 @@ def mirror(path):
     engines = defaultdict(dict)
     for row in data["rows"]:
         for arm, details in row.get("arms", {}).items():
-            engines[arm].setdefault(details["engine"], []).append(row["page"])
+            label = details["engine"] + (f" in {details['format']}" if "format" in details else "")
+            engines[arm].setdefault(label, []).append(row["page"])
     arm_labels = []
     for arm, reported in engines.items():
         values = [engine if len(reported) == 1 else f"{engine} ({', '.join(pages)})"
@@ -380,12 +381,12 @@ def mirror(path):
     legacy_mode = json.dumps(data.get("legacy_vs_legacy", data.get("mirror_engine") == "legacy"))
     provenance = (
         f"legacy_vs_legacy: {legacy_mode}; mirror_engine: {data.get('mirror_engine') or '—'}; "
-        f"arm engines: {', '.join(arm_labels) or '—'}; baseline_source: {data.get('baseline_source') or '—'}"
+        f"arm engines and formats: {', '.join(arm_labels) or '—'}; baseline_source: {data.get('baseline_source') or '—'}"
     )
     lines = ["## Mirror go/no-go", "", provenance, f"Process spawn floor: {fmt(data['spawn_floor_ms'], 3)} ms", ""]
     header = [
-        "| Page | a_changed legacy / mirror ms | Ratio | a_unchanged legacy / mirror ms | Ratio | Tokens v0.2.1 | Tokens legacy | Tokens mirror | Misses | a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra (of missed) | Verify shadow gaps |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|",
+        "| Page | After script: a_changed legacy / mirror ms | Ratio | After script: a_unchanged legacy / mirror ms | Ratio | After open: a_changed legacy / mirror ms | Ratio | Tokens as designed v0.2.1 / legacy / mirror | Tokens look after every action v0.2.1 / legacy / mirror (diagnostic) | Misses | (a) a_changed | (b) | (c1) | (c2) | Verify missed | Verify extra (of missed) | Verify shadow gaps | Verify unchecked | Nodes after open / timed page | Engine check |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for diagnostic in (False, True):
         rows = [row for row in data["rows"] if row["diagnostic"] == diagnostic]
@@ -406,10 +407,40 @@ def mirror(path):
                 else:
                     cells += [" / ".join(fmt(stats[name]["median_ms"], 3) for name in ("legacy", "mirror")),
                               fmt(stats["ratio"], 3)]
-            cells += [fmt(row[key], 2) for key in ("tokens_v0_2_1", "tokens_legacy", "tokens_mirror")]
+            readings = row.get("tokens") or {
+                # Runs before the two readings counted a look after every action only.
+                "look_after_every_action": {"v0.2.1": row.get("tokens_v0_2_1"), "legacy": row.get("tokens_legacy"),
+                                            "mirror": row.get("tokens_mirror")},
+            }
+            opened = (row.get("after_open") or {}).get("a_changed")
+            cells += ["—", "—"] if opened is None else [
+                " / ".join(fmt(opened[name]["median_ms"], 3) for name in ("legacy", "mirror")), fmt(opened["ratio"], 3)]
+            old_run = "tokens" not in row
+            for reading in ("as_designed", "look_after_every_action"):
+                values = readings.get(reading)
+                cell = "—" if values is None else " / ".join(
+                    fmt(values.get(name, values.get("legacy_repeat") if name == "mirror" else None), 2)
+                    for name in ("v0.2.1", "legacy", "mirror"))
+                # Old runs had one reading, look after every action, and their (b) verdict was for it.
+                verdict = row["verdict"].get("b" if old_run else "b_look_after_every_action")
+                if reading == "look_after_every_action" and values is not None and verdict:
+                    cell += f" ({verdict})"
+                if reading == "as_designed" and values is not None and row.get("as_designed_mirror_run") == "mirror (inferred)":
+                    cell += " (mirror inferred)"
+                cells.append(cell)
             cells.append(str(len(row["misses"])))
-            cells.append(row["verdict"].get("a_changed", "not measured"))
-            cells += [row["verdict"][gate] for gate in ("b", "c1")]
+            verdicts = row["verdict"]
+            a_verdict = verdicts.get("a_changed", "not measured")
+            if "a_changed_after_script" in verdicts:
+                # Since the after-open point gates (a): a_changed is after open, after script is reported only.
+                a_verdict = f"after open {a_verdict}; after script {verdicts['a_changed_after_script']} (not gated)"
+            else:
+                # Older runs gated after the script (#200's also reported after open).
+                a_verdict = f"after script {a_verdict} (gated)"
+                if "a_changed_after_open" in verdicts:
+                    a_verdict += f"; after open {verdicts['a_changed_after_open']} (not gated)"
+            cells.append(a_verdict)
+            cells += ["— (old run)" if old_run else row["verdict"]["b"], row["verdict"]["c1"]]
             c2 = row["verdict"]["c2"]
             verify = row.get("verify")
             if verify and verify.get("reason") == "incomplete":
@@ -422,7 +453,15 @@ def mirror(path):
             cells.append(c2)
             cells += [str(verify[key]) if verify is not None else "—"
                       for key in ("missed_total", "extra_total", "shadow_gaps_total")]
+            cells.append(str(verify.get("unchecked_total", "—")) if verify is not None else "—")
+            nodes = row.get("nodes") or {}
+            cells.append(" / ".join(str(nodes[key]["nodes"]) if key in nodes else "—"
+                                    for key in ("after_open", "after_script")))
+            cells.append(row["verdict"].get("engine", "—"))
             lines.append("| " + " | ".join(cells) + " |")
+        problems = [problem for row in rows for problem in row.get("engine_check", ())]
+        if problems:
+            lines += ["", "Engine check failures:", *(f"- {problem}" for problem in problems)]
     return lines
 
 

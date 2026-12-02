@@ -7,13 +7,15 @@ use super::super::RefBook;
 use super::Cursor;
 
 mod records;
+#[cfg(test)]
+mod tests;
 mod view;
 
 use records::{RecordContext, index, opens_modal};
 use view::preview_refs;
 
 pub(super) use view::full_view;
-pub(crate) use view::{RenderedUpdate, render_view_reply};
+pub(crate) use view::{RenderedUpdate, finish_view, render_view_reply};
 
 const MAX_LINES: usize = 30;
 const MAX_CHARS: usize = 2_000;
@@ -103,6 +105,7 @@ pub(crate) fn render_delta(delta: Delta<'_>, refs: &mut RefBook) -> RenderedUpda
     shown.ids.retain(|id| ids.contains_key(id));
     let mut seen = HashSet::new();
     shown.ids.retain(|id| seen.insert(*id));
+    refs.remember_printed(model, &shown.ids);
     shown
         .cuts
         .retain(|cut| ids.contains_key(&cut.first) && ids.contains_key(&cut.last));
@@ -271,10 +274,10 @@ fn no_change(coverage: &Coverage) -> String {
         1 => parts.push("1 frame from another site".to_owned()),
         count => parts.push(format!("{count} frames from other sites")),
     }
-    match coverage.unchecked_blocks {
+    match coverage.unchecked_elements {
         0 => {}
-        1 => parts.push("1 block too large to check".to_owned()),
-        count => parts.push(format!("{count} blocks too large to check")),
+        1 => parts.push("1 element".to_owned()),
+        count => parts.push(format!("{count} elements")),
     }
     if !parts.is_empty() {
         let _ = write!(line, "; not checked: {}", parts.join(", "));

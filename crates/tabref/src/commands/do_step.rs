@@ -8,12 +8,14 @@ use super::act_target::{ActTarget, resolve_target};
 use super::action_report::step_report;
 use super::batch_step::BatchStep;
 use super::do_read_steps::{expect_step, find_step, js_step, open_step, read_step, snap_step};
-use super::page_url::short_url;
+use super::page_url::shown_url;
 use super::page_view::{record_unread, unread_note};
 use super::step_done::StepDone;
+use super::step_echo::{hidden_target_error, names_aim_plainly};
 use super::target_spec::TargetSpec;
 use super::{check, click, fill, focus, hover, press, scroll, select, type_text};
 use crate::cli::{command::Command, five::see_step_command};
+use crate::output::url_secrets::shown_title;
 use crate::session::Session;
 use crate::view::node_line::quote_text;
 
@@ -62,12 +64,12 @@ pub(crate) fn run_step(
         }
         "fill" => {
             let (aim, value) = split_value(step)?;
-            let found = target(session, aim, LocateIntent::Fill, deadline)?;
+            let found = text_target(session, step, aim, deadline)?;
             fill::act(session, found, &value, deadline)?
         }
         "type" => {
             let (aim, value) = split_value(step)?;
-            let found = target(session, aim, LocateIntent::Fill, deadline)?;
+            let found = text_target(session, step, aim, deadline)?;
             type_text::act(session, found, &value, deadline)?
         }
         "select" => {
@@ -117,6 +119,7 @@ pub(crate) fn run_step(
 fn act_options(verb: &str, last: bool) -> ActOptions {
     ActOptions {
         follow_late_navigation: !last && matches!(verb, "click" | "double-click" | "press"),
+        report_navigation_event: false,
     }
 }
 
@@ -133,8 +136,8 @@ pub(super) fn render_late(
                 summary_end,
                 &format!(
                     " -> {} {} (after the step settled)",
-                    short_url(before, &url),
-                    quote_text(&title)
+                    shown_url(before, &url),
+                    quote_text(&shown_title(&title, &url))
                 ),
             );
         }
@@ -222,6 +225,25 @@ fn target(
     resolve_target(session, &TargetSpec::from_words(words)?, intent, deadline)
 }
 
+/// The target of a `fill` or `type` step. When the step names it in a form
+/// its echo shows (see [`names_aim_plainly`]), a failure names it too;
+/// otherwise the failure repeats no word of the step, which may be the
+/// text.
+fn text_target(
+    session: &mut Session,
+    step: &BatchStep,
+    aim: &[Word],
+    deadline: Deadline,
+) -> Result<ActTarget, AppError> {
+    target(session, aim, LocateIntent::Fill, deadline).map_err(|error| {
+        if names_aim_plainly(aim) {
+            error
+        } else {
+            hidden_target_error(&step.verb(), error)
+        }
+    })
+}
+
 /// Splits a fill or select step into its target and its value. When the
 /// target ends in a quoted name or is a ref (`fill "Title" 401 bad gateway`,
 /// `fill e4 Ada Lovelace`), every word after it is the value, so the value
@@ -247,9 +269,8 @@ pub(crate) fn split_value(step: &BatchStep) -> Result<(&[Word], String), AppErro
         && SCOPES.contains(&first.text.to_ascii_lowercase().as_str())
     {
         return Err(AppError::invalid_args(format!(
-            "{} has no value after its target; quote the value if it starts with '{}'",
-            step.verb(),
-            first.text
+            "{} has no value after its target; quote the value if it starts with in, after, before or nth",
+            step.verb()
         )));
     }
     let words: Vec<&str> = value.iter().map(|word| word.text.as_str()).collect();
@@ -268,7 +289,7 @@ fn ends_target(aim: &[Word]) -> bool {
     last.quoted || after_nth || (aim.len() == 1 && is_ref(&last.text))
 }
 
-fn is_ref(text: &str) -> bool {
+pub(crate) fn is_ref(text: &str) -> bool {
     let short = text.strip_prefix('@').unwrap_or(text);
     text.starts_with("@s")
         || short
@@ -310,11 +331,21 @@ fn scroll_step(
             data: outcome.data,
         });
     }
-    let found = target(session, args, LocateIntent::Click, deadline)?;
-    scroll_into_view(session.connection(), &found.session, &found.token, deadline)?;
+    let label = if let [word] = args
+        && !word.quoted
+        && super::target_spec::looks_like_ref(&word.text)
+        && let Some(label) =
+            scroll::into_ref(session, &TargetSpec::Ref(word.text.clone()), deadline)?
+    {
+        label
+    } else {
+        let found = target(session, args, LocateIntent::Click, deadline)?;
+        scroll_into_view(session.connection(), &found.session, &found.token, deadline)?;
+        found.label
+    };
     Ok(StepDone {
-        text: format!("ok scroll {} into view", found.label),
-        data: json!({ "action": "scroll", "target": found.label }),
+        text: format!("ok scroll {label} into view"),
+        data: json!({ "action": "scroll", "target": label }),
     })
 }
 

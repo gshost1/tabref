@@ -1,5 +1,51 @@
 use super::*;
-use tabref_core::contract::{ActOptions, Action, NodeId, Target, WaitFor};
+use tabref_core::contract::{ActOptions, Action, Locator, NodeId, RefusalCode, Target, WaitFor};
+
+#[test]
+fn resolve_addresses_an_invalid_click_count_but_act_refuses_it() {
+    if !live() {
+        return;
+    }
+    let port = serve(&[("/", "<button>Operate</button>")]);
+    let chrome = launch();
+    let mut command = connect_to(&chrome);
+    let page = open_tab(&mut command, &format!("http://127.0.0.1:{port}/"));
+    let mut engine = MirrorEngine::new(connect_to(&chrome), EngineConfig::default());
+    let tab = &page.target_id;
+    let id = engine
+        .look(tab, None, None, deadline())
+        .unwrap()
+        .model
+        .ref_order[0]
+        .id;
+    let target = Target::Locate(Locator {
+        name: Some("Operate".into()),
+        ..Locator::default()
+    });
+    let action = Action::Click { count: 0 };
+    assert_eq!(
+        engine.resolve(tab, &target, Some(&action), deadline()),
+        Ok(id)
+    );
+    let refusal = engine
+        .act(tab, target, action, ActOptions::default(), deadline())
+        .unwrap_err();
+    assert_eq!(refusal.code, RefusalCode::InvalidArgs);
+    engine.shutdown(deadline());
+}
+
+#[test]
+fn keeps_the_actual_empty_document_title() {
+    check(
+        "<p>Untitled page</p>",
+        &[
+            ("", &|model| assert!(model.title.is_empty())),
+            ("document.title = 'Named'", &|model| {
+                assert_eq!(model.title, "Named")
+            }),
+        ],
+    );
+}
 
 #[test]
 fn iframe_navigation_during_look() {

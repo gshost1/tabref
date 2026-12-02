@@ -3,10 +3,16 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
+#[path = "live_action_reuse/legacy_page.rs"]
+mod legacy_page;
 #[path = "live_action_reuse/proxy.rs"]
 mod proxy;
+#[path = "live_action_reuse/record.rs"]
+mod record;
 
 use std::process::Command;
+use std::thread;
+use std::time::Duration;
 
 use common::{Harness, Run, live, serve};
 use serde_json::{Value, json};
@@ -17,6 +23,16 @@ use tabref_page::{arm_capture_watch, check_capture_watch};
 const LARGE: &str = include_str!("fixtures/action-reuse.html");
 
 fn run(tabref: &Harness, proxy: &proxy::Proxy, args: &[&str], local: bool) -> Run {
+    run_with_context(tabref, proxy, args, local, "")
+}
+
+fn run_with_context(
+    tabref: &Harness,
+    proxy: &proxy::Proxy,
+    args: &[&str],
+    local: bool,
+    context: &str,
+) -> Run {
     let mut command = Command::new(env!("CARGO_BIN_EXE_tabref"));
     command
         .args(["--cdp", &proxy.endpoint, "--json", "--timeout", "30000"])
@@ -32,11 +48,19 @@ fn run(tabref: &Harness, proxy: &proxy::Proxy, args: &[&str], local: bool) -> Ru
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     };
-    assert!(result.ok, "{args:?}: {}{}", result.stdout, result.stderr);
+    assert!(
+        result.ok,
+        "{args:?}{context}: {}{}",
+        result.stdout, result.stderr
+    );
     result
 }
 
 fn edit(tabref: &Harness, expression: &str) {
+    edit_then_wait(tabref, expression, None);
+}
+
+fn edit_then_wait(tabref: &Harness, expression: &str, expected_path: Option<&str>) {
     let deadline = Deadline::after(30_000).unwrap();
     let mut connection = connect(&tabref.browser.endpoint().unwrap(), deadline).unwrap();
     let target = list_page_targets(&mut connection, deadline)
@@ -53,7 +77,36 @@ fn edit(tabref: &Harness, expression: &str) {
             deadline,
         )
         .unwrap();
-    assert!(reply.get("exceptionDetails").is_none(), "{reply}");
+    assert!(
+        reply.get("exceptionDetails").is_none(),
+        "{expression}: {reply}"
+    );
+    if let Some(path) = expected_path {
+        let ready = format!(
+            "location.pathname === {} && document.readyState === 'complete'",
+            json!(path)
+        );
+        let deadline = Deadline::after(10_000).unwrap();
+        loop {
+            let reply = connection.call(
+                "Runtime.evaluate",
+                json!({ "expression": ready, "returnByValue": true }),
+                Some(&page.session_id),
+                deadline,
+            );
+            if reply
+                .as_ref()
+                .is_ok_and(|reply| reply["result"]["value"] == true)
+            {
+                break;
+            }
+            assert!(
+                !deadline.is_expired(),
+                "{expression}: did not finish loading {path}: {reply:?}"
+            );
+            thread::sleep(Duration::from_millis(25).min(deadline.remaining()));
+        }
+    }
 }
 
 fn site(name: &str) -> (Harness, proxy::Proxy, String) {
@@ -94,20 +147,32 @@ fn changes_between_snap_and_click_force_a_fresh_resolve() {
     if !live() {
         return;
     }
+    let local = std::env::var_os("TABREF_NO_DAEMON").is_some_and(|value| !value.is_empty());
     let (tabref, proxy, url) = site("action-reuse-changed");
-    for change in [
-        "document.getElementById('out').textContent='edited'",
-        "location.href='/away'",
-        "const f=document.createElement('iframe'); f.srcdoc='<button>Inner</button>'; document.body.append(f)",
+    for (change, expected_path) in [
+        ("document.getElementById('out').textContent='edited'", None),
+        ("location.href='/away'", Some("/away")),
+        (
+            "const f=document.createElement('iframe'); f.srcdoc='<button>Inner</button>'; document.body.append(f)",
+            None,
+        ),
     ] {
-        run(&tabref, &proxy, &["open", &url], false);
-        run(&tabref, &proxy, &["snap"], false);
-        edit(&tabref, change);
+        run(&tabref, &proxy, &["open", &url], local);
+        run(&tabref, &proxy, &["snap"], local);
+        edit_then_wait(&tabref, change, expected_path);
         let before = proxy.captures();
-        run(&tabref, &proxy, &["click", "Noop"], false);
+        run_with_context(
+            &tabref,
+            &proxy,
+            &["click", "Noop"],
+            local,
+            &format!(" after {change}"),
+        );
         assert!(proxy.captures() > before, "reused after {change}");
     }
-    run(&tabref, &proxy, &["daemon", "stop"], false);
+    if !local {
+        run(&tabref, &proxy, &["daemon", "stop"], false);
+    }
 }
 
 fn report(mut value: Value) -> Value {

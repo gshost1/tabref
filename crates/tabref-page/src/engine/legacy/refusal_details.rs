@@ -3,10 +3,51 @@ use std::collections::HashMap;
 use serde::Serialize;
 use serde_json::json;
 use tabref_core::contract::{Action, BlockKind, Locator, NodeId, Refusal, RefusalCode, Target};
-use tabref_core::{AccessibilityNode, state};
+use tabref_core::{AccessibilityNode, ErrorCode, state};
 
 use super::control_id;
 use crate::ElementToken;
+
+impl super::LegacyEngine<'_> {
+    pub(in crate::engine) fn bind_mirror_identity(
+        &mut self,
+        tab: &tabref_core::contract::TabId,
+        id: NodeId,
+        role: String,
+        name: Option<String>,
+    ) {
+        self.identities
+            .entry(tab.clone())
+            .or_default()
+            .insert(id, (role, name));
+    }
+}
+
+fn with_indefinite_article(role: &str) -> String {
+    let article = match role.as_bytes().first().map(u8::to_ascii_lowercase) {
+        Some(b'a' | b'e' | b'i' | b'o' | b'u') => "an",
+        _ => "a",
+    };
+    format!("{article} {role}")
+}
+
+#[cfg(test)]
+#[test]
+fn dynamic_target_kinds_use_the_role_article() {
+    assert_eq!(with_indefinite_article("button"), "a button");
+    for role in [
+        "image",
+        "option",
+        "input",
+        "item",
+        "article",
+        "application",
+        "alert",
+        "alertdialog",
+    ] {
+        assert_eq!(with_indefinite_article(role), format!("an {role}"));
+    }
+}
 
 #[derive(Serialize)]
 pub(super) struct ControlDetails {
@@ -31,11 +72,6 @@ impl ControlDetails {
         details.states.clone_from(&node.presentation.states);
         details
     }
-
-    pub(super) fn candidate(node: &AccessibilityNode) -> Option<Self> {
-        let token = ElementToken::parse(node.identity.retained_object.as_deref()?).ok()?;
-        Some(Self::from_node(control_id(&token), node))
-    }
 }
 
 #[derive(Default)]
@@ -43,6 +79,7 @@ pub(super) struct ResolutionDetails {
     pub(super) control: Option<ControlDetails>,
     pub(super) candidates: Vec<ControlDetails>,
     pub(super) token: Option<ElementToken>,
+    pub(super) addressed: Option<NodeId>,
 }
 
 pub(super) struct ActionDetails {
@@ -53,6 +90,15 @@ pub(super) struct ActionDetails {
 }
 
 impl ActionDetails {
+    pub(super) fn for_resolution(target: &Target) -> Self {
+        Self {
+            target: target.clone(),
+            verb: "see",
+            option: None,
+            resolution: ResolutionDetails::default(),
+        }
+    }
+
     pub(super) fn new(target: &Target, action: &Action) -> Self {
         let verb = match action {
             Action::Click { count: 2 } => "double-click",
@@ -82,6 +128,27 @@ impl ActionDetails {
 
     pub(super) fn enrich(self, mut refusal: Refusal) -> Refusal {
         use RefusalCode::*;
+
+        if let Some(error) = &refusal.legacy
+            && let Some(id) = self.resolution.addressed
+            && let Some((expected, actual)) = self.element_kind(error)
+        {
+            refusal.code = TargetKind;
+            refusal.candidates = vec![id];
+            let kind = actual.unwrap_or_else(|| {
+                self.resolution.control.as_ref().map_or_else(
+                    || "an element".to_owned(),
+                    |control| with_indefinite_article(&control.role),
+                )
+            });
+            refusal.details = json!({
+                "kind": "target_kind",
+                "verb": self.verb,
+                "target_kind": kind,
+                "expected": expected,
+            });
+            return refusal;
+        }
 
         match refusal.code {
             LocateNotFound | LocateAmbiguous | LocateNthOutOfRange | LocateScopeNotFound
@@ -178,6 +245,51 @@ impl ActionDetails {
         }
         refusal
     }
+
+    fn element_kind(
+        &self,
+        error: &tabref_core::AppError,
+    ) -> Option<(&'static str, Option<String>)> {
+        if error.code != ErrorCode::ActionNotSupported {
+            return None;
+        }
+        let backend = || {
+            self.resolution
+                .token
+                .as_ref()
+                .map(|token| token.backend_node_id)
+        };
+        let input_kind = || error.details.as_ref()?.get("input_type")?.as_str();
+        match self.verb {
+            "select"
+                if backend().is_some_and(|id| {
+                    error.message == format!("DOM node {id} is not a <select>")
+                }) =>
+            {
+                Some(("a select", None))
+            }
+            "check" | "uncheck"
+                if backend().is_some_and(|id| {
+                    error.message == format!("DOM node {id} has no checked state")
+                }) =>
+            {
+                Some(("a checkbox", None))
+            }
+            "upload" if error.kind() == Some("no_file_input") => Some(("a file input", None)),
+            "type" | "append" if error.kind() == Some("cdp_whole_value_input") => Some((
+                "a text field",
+                Some(with_indefinite_article(&format!("{} input", input_kind()?))),
+            )),
+            "fill" if error.kind() == Some("cdp_input_part") => Some((
+                "a whole input",
+                Some(format!(
+                    "a part of {}",
+                    with_indefinite_article(&format!("{} input", input_kind()?))
+                )),
+            )),
+            _ => None,
+        }
+    }
 }
 
 pub(super) fn set_intercepting_control(
@@ -235,13 +347,13 @@ fn set_control_candidates(refusal: &mut Refusal, controls: &[ControlDetails]) {
 }
 
 #[derive(Serialize)]
-pub(super) struct BlockDetails {
-    pub(super) id: NodeId,
-    pub(super) kind: BlockKind,
-    pub(super) label: String,
+pub(in crate::engine) struct BlockDetails {
+    pub(in crate::engine) id: NodeId,
+    pub(in crate::engine) kind: BlockKind,
+    pub(in crate::engine) label: String,
 }
 
-pub(super) fn set_block_candidates(refusal: &mut Refusal, blocks: &[BlockDetails]) {
+pub(in crate::engine) fn set_block_candidates(refusal: &mut Refusal, blocks: &[BlockDetails]) {
     refusal.candidates = blocks.iter().map(|block| block.id).collect();
     refusal.details["candidates"] = json!(blocks);
 }

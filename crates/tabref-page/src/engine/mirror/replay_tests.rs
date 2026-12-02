@@ -18,7 +18,7 @@ fn ingest_masks_password_dump_and_records() -> Result<(), Box<dyn std::error::Er
         "doc":"d", "url":"about:blank", "seq":1, "roots":[1], "nodes_left":0,
         "nodes":[{"id":1,"k":"el","tag":"input","attrs":{"type":"PASSWORD","value":"clear"},"value":"clear"}]
     }))?);
-    let mask = crate::mirror::password::HIDDEN_VALUE;
+    let mask = crate::secret_value::HIDDEN_VALUE;
     assert_eq!(dom.nodes[&1].properties.value.as_deref(), Some(mask));
     assert_eq!(dom.nodes[&1].attrs["value"], mask);
     dom.replay(serde_json::from_value(json!({

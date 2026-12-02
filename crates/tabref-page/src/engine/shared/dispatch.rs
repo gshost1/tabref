@@ -5,7 +5,7 @@ use tabref_core::{AppError, Deadline};
 use super::outcomes::checked_report;
 use crate::{
     CdpConnection, ElementToken, PageSession, append_text, click_times, fill, hover, press_key,
-    select_option, set_checked,
+    set_checked,
 };
 
 pub(in crate::engine) fn dispatch(
@@ -27,8 +27,10 @@ pub(in crate::engine) fn dispatch(
             append_text(connection, page, token, &text, deadline)
                 .map(|result| Some(LegacyReadback::Append(result)))
         }
-        Action::Select { option } => select_option(connection, page, token, &option, deadline)
-            .map(|result| Some(LegacyReadback::Select(result))),
+        Action::Select { option } => {
+            crate::select_option(connection, page, token, &option, deadline)
+                .map(|result| Some(LegacyReadback::Select(result)))
+        }
         Action::SetChecked(checked) => {
             let state = set_checked(connection, page, token, checked, deadline)?;
             report.checked = Some(checked_report(state, false));

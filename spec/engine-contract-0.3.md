@@ -105,7 +105,7 @@ Truncation{ frames: Vec<{ frame: String, nodes_left: u32 }> }
 Since     = Changes(ChangeSet) | Gone
 ChangeSet { from: u64, to: u64, navigated: bool, overflow: bool, coverage: Coverage,
             churn: Vec<NodeId>, records: Vec<Change> }
-Coverage  { unread_frames: u32, unchecked_blocks: u32 }
+Coverage  { unread_frames: u32, unchecked_elements: u32 }
 Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
           | Removed  { id: NodeId, item: Item }              // the item at removal [B5]
           | Moved    { id: NodeId, parent: NodeId, after: Option<NodeId> }
@@ -139,6 +139,7 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
   records: [] }`. `Gone` only for a version this instance never issued (salt mismatch, restart) or one
   older than history (`history_versions`, default 64; history is bounded by versions only, so a range
   inside history with too many net records is `overflow`, not `Gone`) [G-F2, E-F13].
+  With current version c, `changes_since(v)` answers for c - history_versions <= v <= c (v == c gives an empty set) and returns `Gone` for v < c - history_versions; with the default 64, c - 64 is the oldest answerable version.
 - **Order is fixed** so recordings replay byte for byte: dependencies first (a `Moved` out of a block
   precedes its `Removed`; a parent's `Added` precedes anything placed in it; a record placed `after` an
   anchor that is itself removed precedes that `Removed`; an anchor that survives creates no tie to it). Independent records sort
@@ -148,12 +149,18 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 - **Background churn:** `ChangeSet.churn: Vec<NodeId>` lists ids that changed in at least 2 of the last
   8 versions before the range began (tickers, clocks). The surface prints the action's own changes
   first and folds churn ids into one line [ADG-5].
-- `coverage` counts what was not watched (cross-origin or unread frames, blocks too large to check);
+- `coverage` counts what was not watched (cross-origin or unread frames, elements not yet checked);
   the surface never prints "no change" while coverage is non-zero without saying so [B9].
 - **LegacyEngine** returns `Gone` from `changes_since` and, in action outcomes, `overflow: true` with
   empty records plus `legacy: Some(LegacyReport)` (§5) [E-F8].
 - Per-caller cursors are the surface's (daemon side), keyed by (caller, tab).
-  `WireRequest.caller: Option<String>` = `TABREF_CALLER` if set, else client session id + tty. A
+  `WireRequest.caller: Option<String>` = `TABREF_CALLER` if set, else the client's controlling tty, else one
+  default caller per tabref session (never a process or session id: agent harnesses start each command in a
+  new process session, which made every command a first look). Parallel agents sharing one tabref session set
+  `TABREF_CALLER`. A cursor unused for more than 10 minutes, or whose tab or document no longer matches, gives a
+  first look (full view) instead of a delta, so an agent that inherits a reused tty or the default caller never
+  gets a delta against a page it did not see. Caller state is stored per caller and bounded (cursors for at most 16 tabs per caller, at
+  most 32 callers, least recently used evicted), so a command reads and writes only its own caller's state. A
   cursor moves to `to` only when that view or delta went out in a successful reply [N7].
 - Output rules agreed with agent-data-gen: a delta never replaces the view; first look at a document
   = full view; a reply = receipt + delta with the full view one command away; a pinnable notes line
@@ -168,7 +175,7 @@ Change    = Added    { parent: NodeId, after: Option<NodeId>, item: Item }
 
 ```
 act(tab, Target, Action, ActOptions, Deadline) -> Result<ActionOutcome, Refusal>
-ActOptions { follow_late_navigation: bool } // defaults to true
+ActOptions { follow_late_navigation: bool, report_navigation_event: bool } // both default to true
 Target   = Id(NodeId) | Locate(Locator) | Page | Css(String) | Block(String)
 Action   = Click { count: u8 /* 1..=3 */ } | Fill { text } | Type { text } | Append { text }
          | Select { option: String } | SetChecked(bool) | Press { key, in_target: bool }
@@ -235,17 +242,25 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
   `events` = events stamped in [dispatch start, settle end]; a `Target::Id` this engine instance issued
   and then saw removed = `cdp_node_gone`; one it never issued (another instance, a restart) = `stale_ref`.
   Both are refusals before any input.
-- Real input stays CDP `Input.*`. The in-page script only observes; it never clicks.
+- Real input stays CDP `Input.*`. The in-page script only observes; it never clicks. One exception,
+  for both engines: `Select` sets the option in the page and fires one synthetic `input` and one
+  `change`, as 0.2 does. CDP has no trusted choose-option input, and stepping with arrow keys fires
+  `change` once per step (jump menus navigate to the wrong option; dependent selects refetch N times).
 - `tabref-page` gets a cargo feature `fault-inject` with points `after_dispatch:{close_tab, detach,
   navigate, drop_socket}` read from `TABREF_FAULT`, so the never-NotDelivered rule is testable.
 
 ## 6. Queries
 
-- Every `Engine` call except `act` returns `Result<T, AppError>`, using 0.2's existing
+- Every `Engine` call except `act` and `resolve` returns `Result<T, AppError>`, using 0.2's existing
   `tabref-core::AppError` type and codes unchanged so `--format 0.2` error lines stay byte-identical.
   This includes `changes_since` (§4) and `events_since` (§8). `act` still returns
   `Result<ActionOutcome, Refusal>`; a transport error before input was sent is a `Refusal` using
   the matching existing code.
+- `resolve(tab, target, action: Option<&Action>, deadline) -> Result<NodeId, Refusal>`: no input or settle.
+  With `Some(action)`, it uses the same intent and target-resolution refusals as `act` for that action,
+  except act-only checks. act-only: target-kind checks per action (Css outside Upload, Block outside Scroll, Page combinations), element-kind checks that need a page read (select on a non-select, check on a non-checkbox, upload on a non-file input), actionability, editability, option availability, file validation.
+  With `None`, it uses 0.2's read intent (`snap eN` / `read`).
+  `resolve(None)` accepts `Target::Block` (the one block with that exact label).
 - `look(tab, root: Option<NodeId>, since: Option<u64>, deadline: Deadline) -> Result<Look, AppError>`.
   `Look { model: PageModel, since: Option<Since> }`: model and changes from the same version
   (`model.version == changes.to`) [B6].
@@ -261,7 +276,8 @@ LegacyReadback = Fill(FillOutcome) | Append(AppendOutcome) | Select(SelectOutcom
   `main_text` is dropped; `read` uses the model's main block, picked by the surface [N3].
 - `eval(tab, expr, deadline: Deadline) -> Result<Json, AppError>`;
   `screenshot(tab, Option<NodeId>, deadline: Deadline) -> Result<Screenshot { png: Vec<u8>, device_scale: f64 }, AppError>`.
-- `tabs() -> Result<Vec<TabInfo>, AppError>`, with `TabInfo { id, index, url, title }`;
+- `tabs(deadline: Deadline) -> Result<Vec<TabInfo>, AppError>`, with `TabInfo { id, index, url, title }`
+  in browser order; the surface applies the saved order.
   `open(url, new_tab, deadline: Deadline) -> Result<OpenOutcome, AppError>`, with
   `OpenOutcome { tab, url, title, settle, events }`; `close(tab) -> Result<(), AppError>`.
   Which tab is current is the surface's, per caller [N4].
@@ -352,16 +368,19 @@ outside your area: ask the orchestrator; do not make it.
    (§5); Select fires 0.2's synthetic input/change events (§5); settle keeps 0.2.1's constants, ignores
    `EngineConfig.settle`, and reports only what 0.2 knew (`Quiet`, or `Capped` at 0.2's cap; never
    `Busy`) (§7); console and request events are empty (§8); no per-frame node budget (§3); `Scroll` uses 0.2's
-   page-script scroll, not a trusted wheel event (§5). 0.2's "still rendering" maps to
+   page-script scroll, not a trusted wheel event (§5); there are no fault-inject points, so the
+   fault rows (C14) apply to MirrorEngine only and legacy rows say so explicitly. 0.2's "still rendering" maps to
    `near_empty: true`, never to `Busy`.
    4b. **Prototype go/no-go** (George, 2026-11-30), `bench/mirror/gonogo.py`, free, local, laptop
    [G-F13]: on 3 dev pages, (a) `see` right after a page change (legacy can't serve it from its
-   capture cache): median CLI wall time ≥ 5× faster than legacy; snaps of an unchanged page are reported,
-   not gated; (b) output tokens over the scripted sequence ≤ the v0.2.1 binary; (c) 0 missed changes,
+   capture cache) on the page as opened, the full page (once, before timing there, 3 untimed `see` per arm): legacy median
+   CLI wall time ÷ mirror median ≥ 5; the same ratio after the scripted sequence and snaps of an unchanged
+   page are reported, not gated; (b) output tokens over the scripted sequence ≤ the v0.2.1 binary; (c) 0 missed changes,
    checked by `TABREF_MIRROR_VERIFY=<file>`: after each settle the engine builds a fresh legacy outline
    and compares it with its model and with `apply`, appending one JSON line per step to `<file>`
-   (`{tab, version, missed: [...], extra: [...], shadow_gaps: n}`); the harness sums `missed` and
-   reports `shadow_gaps` separately. `missed` lists every difference between the mirror model and the
+   (`{tab, version, missed: [...], extra: [...], shadow_gaps: n, unchecked: n}`); the harness sums
+   `missed` and reports `shadow_gaps` and `unchecked` (elements a bounded visibility pass skipped this
+   settle; also in `ChangeSet.coverage.unchecked_elements`) separately, never as passes. `missed` lists every difference between the mirror model and the
    fresh legacy outline in either direction (structure, text, states, href; a stale leftover is a
    missed removal); `extra` is only the stale-leftover part of `missed`, never added to it. A line is
    written after every settle that ends a `look`, `act` or `wait` on a mirror tab, and flushed before
@@ -379,3 +398,23 @@ outside your area: ask the orchestrator; do not make it.
 ## Appendix A: remaining direct `tabref_page` uses
 
 Written by the engine and surface leads in E1/S1. One row per use: file, call, trait call replacing it.
+
+### Surface (`crates/tabref/src`), 0.2 path
+
+Moved to the trait (W1b #175): page screenshot, `js` / `do js`, `wait --url` / `--text`, upload by ref, field
+`read`, element screenshot by ref. The rest:
+
+| File | Call | Replacement | Status |
+|---|---|---|---|
+| commands/find.rs, find_room.rs | AX/DOM text search, room context | none | **Deliberate 0.2 path.** `--format 0.2 find` keeps `search_text` + the CLI's ref allocation: the engine tree has no ref ids, so `Hit` can't reproduce 0.2's `eN ` prefix or the ` in eN button …` owner ref for AX-only and role-filtered matches. The 0.3 path uses `search` / `Hit`. |
+| commands/{click,check,fill,focus,hover,press,select,type_text}.rs, act_target.rs | ref actions (`locate`, `wait_actionable`, verb dispatch) | `act` with `Target::Id` via `bind_snapshot` + `adopt_session` | Pending E1f: `Browser.setDownloadBehavior` after preflight. |
+| commands/scroll.rs, scroll_until.rs, do_step.rs | `scroll_and_settle`, `scroll_into_view`, loop | `act(Scroll)` | Pending E1f: loop cap on a step timeout. |
+| commands/wait.rs | element conditions (`wait_for_state`) | `wait` with `Target::Id` | Pending E1f: `{subject}` in the Id timeout text. |
+| commands/tabs.rs | tab listing | `tabs()`; the surface orders from its saved order (§6) | Pending E1f: command deadline. |
+| commands/read.rs, do_read_steps.rs | non-field `read eN` (scoped view), page text | `look(Some(id))` | Open: 0.2's scoped view differs from a field readback. |
+| commands/upload.rs | `CSS=` file input | none | Deliberate 0.2 path: no CSS target outside Upload in 0.2's resolution. |
+| commands/snap.rs, snapshot_view.rs, outline_source.rs | raw capture, snapshot/ref accounting, outline input | `look` | Open (W1 gap c): `look` lacks the snapshot id, ref count and outline input 0.2 prints. |
+| commands/open.rs, open_settle.rs | load watch, load-timeout distinction | `open` | Open (W1 gap e): `cdp_load_timeout` / `load_finished` fold into `SettleEnd`. |
+| commands/download*.rs, kept_download.rs | download events, ledger, cancel | none | Deliberate: downloads stay in the connection buffer (§8). |
+| commands/dialog_report.rs | buffered dialogs | none | Deliberate: dialogs after settle stay in the connection buffer (#150). |
+| commands/redrawn_rows*.rs, action_report*.rs | DomTree helpers on captured trees | none | Local formatting on data already read; no browser call. |

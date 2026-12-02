@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
+#[path = "live_mirror/coverage.rs"]
+mod coverage;
 #[path = "live_mirror/review.rs"]
 mod review;
 #[path = "live_mirror/review_round2.rs"]

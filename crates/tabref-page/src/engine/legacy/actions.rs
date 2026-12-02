@@ -1,7 +1,6 @@
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use tabref_core::AppError;
 use tabref_core::contract::legacy::{LegacyReadback, LegacyReport};
 use tabref_core::contract::{
     ActOptions, Action, ActionOutcome, ChangeSet, Coverage, Deadline, Delivery, Event, Readback,
@@ -14,15 +13,14 @@ use super::super::shared::outcomes::{
     checked_report, millis, standalone_error, standalone_outcome,
 };
 use super::super::shared::refusals::{
-    after_delivery, delivery_after_input, input_error, refusal, target_kind, uncertain,
+    after_delivery, delivery_after_input, input_error, refusal, uncertain,
 };
-use super::LegacyEngine;
-use super::refusal_details::ResolutionDetails;
-use super::resolve::{Resolved, field_then_control};
+use super::preflight::validate_target;
+use super::resolve::{ResolvedTarget, validate_request};
+use super::{LegacyEngine, refusal_details::ResolutionDetails};
 use crate::press_key;
 use crate::{
-    ActionNeed, FocusTarget, FocusWatch, LocateIntent, WatchedAction, focus, focus_kept,
-    focus_target, read_element, release_focus_watch, wait_actionable, watch_focus,
+    FocusWatch, WatchedAction, focus, focus_kept, read_element, release_focus_watch, watch_focus,
 };
 
 impl LegacyEngine<'_> {
@@ -36,61 +34,42 @@ impl LegacyEngine<'_> {
         deadline: Deadline,
         details: &mut ResolutionDetails,
     ) -> Result<ActionOutcome, Refusal> {
-        if deadline.is_expired() {
-            return Err(refusal(deadline.timeout_error()));
-        }
-        let (intent, need) = match &action {
-            Action::Click { count: 1..=3 } => (LocateIntent::Click, ActionNeed::Click),
-            Action::Click { .. } => {
-                return Err(refusal(AppError::invalid_args(
-                    "click count must be between 1 and 3",
-                )));
+        validate_request(Some(&action), deadline)?;
+        validate_target(&target, Some(&action))?;
+        let started = Instant::now();
+        let resolved =
+            self.resolve_address(tab, &target, Some(&action), true, deadline, details)?;
+        match &action {
+            Action::Scroll(scroll) => {
+                return self.scroll((tab, resolved), scroll, deadline, started);
             }
-            Action::Fill { .. } => (LocateIntent::Fill, ActionNeed::Fill),
-            Action::Type { .. } | Action::Append { .. } => (LocateIntent::Fill, ActionNeed::Fill),
-            Action::Select { .. } => (LocateIntent::Select, ActionNeed::Select),
-            Action::SetChecked(_) => (LocateIntent::Check, ActionNeed::Check),
-            Action::Hover => (LocateIntent::Hover, ActionNeed::Hover),
-            Action::Focus => (LocateIntent::Click, ActionNeed::Press),
-            Action::Press { .. } => (LocateIntent::Click, ActionNeed::Press),
-            Action::Scroll(scroll) => return self.scroll(tab, target, scroll, deadline, details),
-            Action::Upload { files } => return self.upload(tab, target, files, deadline, details),
+            Action::Upload { files } => {
+                let ResolvedTarget::Element(element) = resolved else {
+                    unreachable!()
+                };
+                if element.css_file_input == Some(false) {
+                    return Err(refusal(super::super::shared::upload_css::not_file_input()));
+                }
+                self.begin_mirror_dispatch(tab, deadline).map_err(refusal)?;
+                let explicit_input = element.css_file_input.is_some();
+                return self.upload((element, explicit_input), files, deadline, started);
+            }
+            _ => {}
+        }
+        let (already_checked, chosen) = self.action_preflight(&resolved, &action, deadline)?;
+        let opts = ActOptions {
+            follow_late_navigation: opts.follow_late_navigation
+                && matches!(
+                    action,
+                    Action::Click { count: 1 | 2 } | Action::Press { .. }
+                ),
+            ..opts
         };
-        let follow_late = opts.follow_late_navigation
-            && matches!(
-                action,
-                Action::Click { count: 1 | 2 } | Action::Press { .. }
-            );
-        let target = match (&target, &action) {
-            (
-                Target::Page,
-                Action::Press {
-                    in_target: false, ..
-                },
-            ) => None,
-            (
-                _,
-                Action::Press {
-                    in_target: false, ..
-                },
-            ) => return Err(refusal(target_kind())),
-            (Target::Locate(_), Action::Focus) => Some(
-                field_then_control(|intent| {
-                    self.resolve(tab, target.clone(), intent, deadline, Some(details))
-                })
-                .map_err(refusal)?,
-            ),
-            _ => Some(
-                self.resolve(tab, target, intent, deadline, Some(details))
-                    .map_err(refusal)?,
-            ),
+        let (target, resolved_page) = match resolved {
+            ResolvedTarget::Page(_, page) => (None, Some(page)),
+            ResolvedTarget::Element(element) => (Some(element), None),
         };
-        if let (Action::SetChecked(checked), Some(target)) = (&action, &target)
-            && read_element(self.connection, &target.page, &target.token, deadline)
-                .map_err(refusal)?
-                .checked
-                == Some(*checked)
-        {
+        if already_checked && let (Action::SetChecked(checked), Some(target)) = (&action, &target) {
             let mut outcome =
                 standalone_outcome(target.id, self.version, Duration::ZERO, true, (None, None));
             if let Some(report) = &mut outcome.legacy {
@@ -102,9 +81,13 @@ impl LegacyEngine<'_> {
         let preflight_started = Instant::now();
         let before = self.connection.input_sends();
         let prepared = (|| -> Result<_, Refusal> {
-            let chosen = self.prepare(target.as_ref(), &action, need, deadline)?;
-            let page = self.attach(tab, deadline).map_err(refusal)?;
-            self.enable_action_downloads(deadline).map_err(refusal)?;
+            if let (Action::Press { .. }, Some(target)) = (&action, &target) {
+                self.focus_for_press(target, deadline)?;
+            }
+            let page = match resolved_page {
+                Some(page) => page,
+                None => self.attach(tab, deadline).map_err(refusal)?,
+            };
             let focus_background = if !self.launched_by_tabref
                 && let (Some(_), Some(target)) = (&chosen, &target)
             {
@@ -112,19 +95,24 @@ impl LegacyEngine<'_> {
             } else {
                 false
             };
-            let watched =
-                WatchedAction::start(self.connection, &page, deadline).map_err(refusal)?;
-            self.connection
-                .call(
-                    "Target.setDiscoverTargets",
-                    json!({ "discover": true }),
-                    None,
-                    deadline,
-                )
+            self.enable_action_downloads(deadline).map_err(refusal)?;
+            let watched = (!self.mirror_action)
+                .then(|| WatchedAction::start(self.connection, &page, deadline))
+                .transpose()
                 .map_err(refusal)?;
-            Ok((chosen, page, focus_background, watched))
+            if !self.mirror_action {
+                self.connection
+                    .call(
+                        "Target.setDiscoverTargets",
+                        json!({ "discover": true }),
+                        None,
+                        deadline,
+                    )
+                    .map_err(refusal)?;
+            }
+            Ok((page, focus_background, watched))
         })();
-        let (chosen, page, focus_background, watched) = match prepared {
+        let (page, focus_background, watched) = match prepared {
             Ok(prepared) => prepared,
             Err(mut failure) => {
                 if self.connection.input_sends() != before
@@ -142,7 +130,9 @@ impl LegacyEngine<'_> {
             }
         };
         let mut report = LegacyReport {
-            url_before: watched.mark.url.clone(),
+            url_before: watched
+                .as_ref()
+                .map_or_else(String::new, |watched| watched.mark.url.clone()),
             known: target
                 .as_ref()
                 .map_or_else(Vec::new, |target| target.known.clone()),
@@ -164,6 +154,17 @@ impl LegacyEngine<'_> {
             && target.as_ref().is_some_and(|target| {
                 password_or_unreadable(self.connection, &target.page, &target.token, deadline)
             });
+        if let Err(error) = self.begin_mirror_dispatch(tab, deadline) {
+            return standalone_error(
+                target
+                    .as_ref()
+                    .map_or_else(|| super::id::hash(tab), |target| target.id),
+                self.version,
+                preflight_started,
+                error,
+                self.connection.input_sends() != before,
+            );
+        }
         let input = if let (Some(chosen), Some(target)) = (&chosen, &target) {
             focus(self.connection, &target.page, chosen, deadline).and_then(|()| {
                 focus_watch = Some(
@@ -213,14 +214,18 @@ impl LegacyEngine<'_> {
                         )
                     });
                 }
-                let effects =
-                    watched
-                        .finish(self.connection, deadline)
-                        .and_then(|(settle, page)| {
-                            report.settle = settle;
-                            report.page = page;
-                            self.action_effects(&watched, &mut report, follow_late, deadline)
-                        });
+                let effects = match &watched {
+                    Some(watched) => {
+                        watched
+                            .finish(self.connection, deadline)
+                            .and_then(|(settle, page)| {
+                                report.settle = settle;
+                                report.page = page;
+                                self.action_effects(watched, &mut report, opts, deadline)
+                            })
+                    }
+                    None => Ok(false),
+                };
                 match effects {
                     Ok(moved) => {
                         navigated = moved;
@@ -281,7 +286,7 @@ impl LegacyEngine<'_> {
             _ => None,
         };
         if password && let Some(Readback::Field { value: Some(value) }) = &mut readback {
-            crate::mirror::password::mask(value);
+            *value = crate::secret_value::shown_value(true, value);
         }
         let delivery = match &report.error {
             Some(error) if focus_watch_failed => uncertain(error),
@@ -294,7 +299,7 @@ impl LegacyEngine<'_> {
             .as_ref()
             .map_or_else(Coverage::default, |page| Coverage {
                 unread_frames: u32::try_from(page.unread_frames).unwrap_or(u32::MAX),
-                unchecked_blocks: u32::try_from(page.unchecked_text_blocks).unwrap_or(u32::MAX),
+                unchecked_elements: u32::try_from(page.unchecked_text_blocks).unwrap_or(u32::MAX),
             });
         Ok(ActionOutcome {
             target: target
@@ -323,55 +328,6 @@ impl LegacyEngine<'_> {
             readback,
             legacy: Some(report),
         })
-    }
-
-    #[allow(clippy::result_large_err)]
-    pub(super) fn prepare(
-        &mut self,
-        target: Option<&Resolved>,
-        action: &Action,
-        need: ActionNeed,
-        deadline: Deadline,
-    ) -> Result<Option<FocusTarget>, Refusal> {
-        let Some(target) = target else {
-            return Ok(None);
-        };
-        match wait_actionable(self.connection, &target.page, &target.token, need, deadline) {
-            Ok(Some(blocked)) => return Err(refusal(blocked.error(&target.subject))),
-            Ok(None) => {}
-            Err(error) => return Err(refusal(error)),
-        }
-        if matches!(action, Action::Press { .. }) {
-            focus(
-                self.connection,
-                &target.page,
-                &FocusTarget {
-                    token: target.token.clone(),
-                    in_page: false,
-                },
-                deadline,
-            )
-            .map_err(refusal)?;
-        }
-        if matches!(action, Action::Focus) {
-            let chosen = focus_target(self.connection, &target.page, &target.token, deadline)
-                .map_err(refusal)?;
-            if chosen.token != target.token
-                && let Some(blocked) = wait_actionable(
-                    self.connection,
-                    &target.page,
-                    &chosen.token,
-                    ActionNeed::Press,
-                    deadline,
-                )
-                .map_err(refusal)?
-            {
-                return Err(refusal(blocked.error(&target.subject)));
-            }
-            Ok(Some(chosen))
-        } else {
-            Ok(None)
-        }
     }
 
     fn action_events(&self, tab: &TabId, cursor: u64) -> Vec<Event> {

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use tabref_core::contract::{Block, BlockKind, Change, Item, NodeId, PageModel};
 
-use super::super::super::{RefBook, ViewOptions, render_view};
+use super::super::super::{RefBook, Rendered, ViewOptions, render_view};
 use super::super::cursor::{append_order, document_order};
 use super::super::{Cursor, CutRegion, Shown, notes_line};
 use super::{FullReason, index};
@@ -18,7 +18,20 @@ pub(crate) fn render_view_reply(
     notes: &[String],
     refs: &mut RefBook,
 ) -> RenderedUpdate {
-    let rendered = render_view(model, None, options, refs);
+    finish_view(
+        model,
+        options,
+        notes,
+        render_view(model, None, options, refs),
+    )
+}
+
+pub(crate) fn finish_view(
+    model: &PageModel,
+    options: &ViewOptions,
+    notes: &[String],
+    rendered: Rendered,
+) -> RenderedUpdate {
     let mut text = rendered.text.lines();
     let mut lines = Vec::new();
     lines.extend(text.next().map(str::to_owned));
@@ -43,6 +56,7 @@ pub(crate) fn full_view(
     refs: &mut RefBook,
 ) -> RenderedUpdate {
     let mut view = render_view_reply(model, &ViewOptions::default(), &[], refs);
+    refs.remember_printed(model, &view.cursor.shown.ids);
     if let Some(reason) = reason {
         view.lines.insert(0, reason.line().to_owned());
     }

@@ -1,6 +1,10 @@
   function shownValue(node, value) {
-    return value && node instanceof HTMLInputElement && node.type === 'password'
-      ? hiddenValue : value.toWellFormed();
+    const facts = secretFacts(node);
+    if (secretInputTypes.includes(facts.inputType)) passwordFields.add(node);
+    const secret = passwordFields.has(node) ||
+      (facts.inputType !== null && facts.autocomplete?.toLowerCase().split(/[\t\n\f\r ]+/).includes(secretAutocomplete)) ||
+      (facts.textSecurity?.trim() && facts.textSecurity.trim().toLowerCase() !== 'none');
+    return value && secret ? hiddenValue : value.toWellFormed();
   }
 
   function attributeValue(node, namespace, name, value) {
@@ -17,6 +21,9 @@
       value.selectedIndexes = Array.from(node.selectedOptions, option => option.index);
     }
     if (typeof node.open === 'boolean') value.open = node.open;
+    if (node instanceof HTMLLabelElement && node.control && !node.contains(node.control)) {
+      value.forwardingLabel = true;
+    }
     if (node instanceof HTMLSlotElement) {
       value.assigned = node.assignedNodes({flatten: true}).filter(included).map(identify);
     }
@@ -79,6 +86,102 @@
   let trackFacts = false;
   let visibilityCursor = 0;
   let uncheckedVisibility = 0;
+  let visibilityRemaining = null;
+  let visibilityStyle = '';
+  let checkedEnvironment;
+  let checkedSeq;
+  let checkedAnimations = 0;
+  let hasInvalidation = false;
+  const mediaQueries = new Map();
+  const visibilityEvents = ['scroll', 'input', 'change', 'pointerover', 'pointerout', 'pointerdown', 'pointerup',
+    'focusin', 'focusout', 'animationstart', 'animationend', 'animationcancel',
+    'transitionrun', 'transitionend', 'transitioncancel', 'fullscreenchange', 'toggle',
+    'popstate', 'hashchange'];
+
+  function invalidated() {
+    hasInvalidation = true;
+    layoutChanged();
+  }
+
+  function sheetLoaded(event) {
+    if (event.target?.localName === 'link' || event.target?.localName === 'img') layoutChanged();
+  }
+
+  function watchPage(start) {
+    const method = start ? 'addEventListener' : 'removeEventListener';
+    globalThis[method]('resize', layoutChanged);
+    for (const type of visibilityEvents) globalThis[method](type, layoutChanged, true);
+    document[method]('load', sheetLoaded, true);
+    document.fonts?.[method]('loadingdone', layoutChanged);
+    document[method](invalidation, invalidated, true);
+    document.dispatchEvent(new Event(invalidation + (start ? ':ready' : ':stop')));
+    if (!start) {
+      for (const query of mediaQueries.values()) query.removeEventListener('change', layoutChanged);
+    }
+  }
+
+  function mediaMatches() {
+    const current = new Set();
+    const matches = [];
+    const read = text => {
+      current.add(text);
+      let query = mediaQueries.get(text);
+      if (!query) {
+        query = matchMedia(text);
+        query.addEventListener('change', layoutChanged);
+        mediaQueries.set(text, query);
+      }
+      matches.push(query.matches);
+    };
+    const readRules = rules => {
+      for (const rule of rules) {
+        if (rule instanceof CSSMediaRule) read(rule.conditionText);
+        if (rule.cssRules) readRules(rule.cssRules);
+      }
+    };
+    for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
+      if (sheet.media.length) read(sheet.media.mediaText);
+      try { readRules(sheet.cssRules); } catch (_) {}
+    }
+    for (const [text, query] of mediaQueries) {
+      if (current.has(text)) continue;
+      query.removeEventListener('change', layoutChanged);
+      mediaQueries.delete(text);
+    }
+    return matches;
+  }
+
+  function visibilityStyleState(layout) {
+    const sheets = [];
+    for (const id of roots) {
+      const root = node(id);
+      if (!root || (root !== document && !root.host.isConnected)) continue;
+      const owned = root.styleSheets ?? Array.from(root.querySelectorAll('style,link'), el => el.sheet).filter(Boolean);
+      for (const sheet of [...owned, ...root.adoptedStyleSheets]) {
+        let rules;
+        try { rules = Array.from(sheet.cssRules, rule => rule.cssText); } catch (_) {}
+        sheets.push([sheet.disabled, sheet.media.mediaText, rules]);
+      }
+    }
+    return JSON.stringify([layout, location.href, sheets]);
+  }
+
+  function signature() {
+    return JSON.stringify([layout, location.href, innerWidth, innerHeight, document.styleSheets.length,
+      document.adoptedStyleSheets.length, idOf(document.activeElement)]);
+  }
+
+  function lookCoverage() {
+    const records = observer.takeRecords();
+    if (records.length) collect(records);
+    if (!hasInvalidation ||
+        queue.length || overflow || fresh.size || checkedSeq !== seq ||
+        checkedAnimations || uncheckedVisibility || signature() !== checkedEnvironment) {
+      const [nextSeq, skipped] = flushCoverage();
+      return [nextSeq, skipped, true];
+    }
+    return [seq, 0, false];
+  }
 
   function visibilityFacts(element) {
     const style = getComputedStyle(element);
@@ -89,6 +192,11 @@
     const changed = [];
     uncheckedVisibility = 0;
     if (!trackFacts) return changed;
+    const style = visibilityStyleState(environment().layout);
+    if (style !== visibilityStyle) {
+      visibilityRemaining = null;
+      visibilityStyle = style;
+    }
     const lists = [];
     let total = 0;
     for (const id of roots) {
@@ -119,11 +227,13 @@
     check(start, Math.min(total, start + checked));
     check(0, Math.max(0, start + checked - total));
     visibilityCursor = start + checked;
-    uncheckedVisibility = total - checked;
+    visibilityRemaining = Math.max(0, (visibilityRemaining ?? total) - checked);
+    uncheckedVisibility = visibilityRemaining;
     return changed;
   }
 
   function facts(ids) {
+    if (!trackFacts) checkedEnvironment = undefined;
     trackFacts = true;
     return ids.flatMap(id => {
       const element = node(id);

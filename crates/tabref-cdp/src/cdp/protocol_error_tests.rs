@@ -4,6 +4,24 @@ use tabref_core::ErrorCode;
 use super::{is_node_gone, is_protocol_error, is_target_gone, protocol_error};
 
 #[test]
+fn evaluation_protocol_error_details_preserve_code_and_raw_message() {
+    let message = "Cannot find context with specified id";
+    let error = protocol_error(
+        "Runtime.evaluate",
+        &json!({ "code": -32000, "message": message, "data": "additional context" }),
+    );
+    assert_eq!(
+        error.details,
+        Some(json!({
+            "kind": "cdp_protocol_error",
+            "method": "Runtime.evaluate",
+            "cdp_code": -32000,
+            "cdp_message": message,
+        }))
+    );
+}
+
+#[test]
 fn a_lost_session_or_closed_target_is_target_gone_not_a_stale_node() {
     for (code, message) in [
         (-32001, "Session with given id not found."),

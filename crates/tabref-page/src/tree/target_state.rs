@@ -24,6 +24,16 @@ pub(crate) struct TargetState {
 }
 
 impl TargetState {
+    /// Tags the DOM capture with the loader of each document's frame, once
+    /// both the capture and the frames are in.
+    pub(crate) fn tag_loaders(&mut self) {
+        if let (Some(frames), Some(dom)) = (&self.frames, self.dom.as_mut())
+            && dom.facts.captured
+        {
+            dom.tag_loaders(&self.session.target_id, frames);
+        }
+    }
+
     pub(crate) fn new(
         session: PageSession,
         parent: Option<(usize, Option<String>)>,

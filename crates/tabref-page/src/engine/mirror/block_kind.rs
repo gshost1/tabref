@@ -55,7 +55,7 @@ pub(super) fn block_kind(node: &Node, facts: Option<&Facts>) -> Option<BlockKind
     }
     Some(match tag {
         "html" | "body" => return None,
-        "p" => BlockKind::Paragraph,
+        "p" | "legend" => BlockKind::Paragraph,
         "h1" => BlockKind::Heading(1),
         "h2" => BlockKind::Heading(2),
         "h3" => BlockKind::Heading(3),
@@ -85,7 +85,42 @@ pub(super) fn block_kind(node: &Node, facts: Option<&Facts>) -> Option<BlockKind
     })
 }
 
-pub(super) fn label(node: &Node, dom: &FrameDom) -> Option<String> {
+pub(super) fn block_label(
+    node: &Node,
+    input: &super::project::Input<'_>,
+    dialog: bool,
+) -> Option<String> {
+    label(node, input.dom).or_else(|| dialog.then(|| heading(node, input)).flatten())
+}
+
+fn heading(node: &Node, input: &super::project::Input<'_>) -> Option<String> {
+    use crate::outline::text_runs::{cut_chars, squash};
+
+    let mut pending = flat_children(node);
+    pending.reverse();
+    while let Some(child) = pending.pop().and_then(|id| input.dom.nodes.get(&id)) {
+        if skips_label_text(child, input) {
+            continue;
+        }
+        if matches!(
+            block_kind(child, input.facts.get(&child.id)),
+            Some(BlockKind::Heading(_))
+        ) && input
+            .facts
+            .get(&child.id)
+            .is_some_and(|facts| facts.visibility == "visible" && facts.display != "none")
+        {
+            let text = squash(&label_text(vec![child.id], input));
+            if !text.is_empty() {
+                return Some(cut_chars(&text, 80));
+            }
+        }
+        pending.extend(flat_children(child).into_iter().rev());
+    }
+    None
+}
+
+fn label(node: &Node, dom: &FrameDom) -> Option<String> {
     use crate::outline::text_runs::{cut_chars, squash};
 
     let name = node
@@ -115,4 +150,54 @@ pub(super) fn label(node: &Node, dom: &FrameDom) -> Option<String> {
             Some(squash(&text)).filter(|label| !label.is_empty())
         })?;
     Some(cut_chars(&name, 80))
+}
+
+fn skips_label_text(node: &Node, input: &super::project::Input<'_>) -> bool {
+    matches!(
+        node.tag.as_deref(),
+        Some("script" | "style" | "template" | "textarea" | "select" | "option")
+    ) || node
+        .attrs
+        .get("aria-hidden")
+        .is_some_and(|value| value == "true")
+        || input.facts.get(&node.id).map_or_else(
+            || node.attrs.contains_key("hidden"),
+            |facts| {
+                facts.display == "none"
+                    || facts.content_visibility == "hidden"
+                    || facts.visibility != "visible"
+            },
+        )
+}
+
+fn label_text(mut stack: Vec<DomId>, input: &super::project::Input<'_>) -> String {
+    let mut text = String::new();
+    stack.reverse();
+    while let Some(node) = stack.pop().and_then(|id| input.dom.nodes.get(&id)) {
+        if skips_label_text(node, input) {
+            continue;
+        }
+        if node.tag.as_deref() == Some("br") {
+            text.push(' ');
+        }
+        text.push_str(node.text.as_deref().unwrap_or_default());
+        stack.extend(flat_children(node).into_iter().rev());
+    }
+    text
+}
+
+pub(super) fn control_name(
+    node: &Node,
+    input: &super::project::Input<'_>,
+    ax: &super::ax::AxControl,
+) -> String {
+    if node.tag.as_deref() != Some("label") || ax.role != "group" || ax.name.is_some() {
+        return ax.name.clone().unwrap_or_default();
+    }
+    let name = crate::outline::text_runs::squash(&label_text(flat_children(node), input));
+    if name.chars().count() > 200 {
+        String::new()
+    } else {
+        name
+    }
 }
