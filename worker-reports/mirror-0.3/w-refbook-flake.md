@@ -36,3 +36,11 @@
 - Fixes are therefore two-layered: repair the production counter invariant whenever a changed book is saved, and make the test state paths unique with an atomic sequence.
 - Required gates: `cargo fmt --all -- --check` exit 0; `bash scripts/check-rust-file-size.sh` exit 0; `cargo clippy --locked --workspace --all-targets -- -D warnings` exit 0; `cargo test --locked --workspace` exit 0.
 - Live gates for the touched 0.3 view/ref path: `TABREF_LIVE=1 TABREF_CHROME_ARGS="--no-sandbox" cargo test --locked -p tabref --test live_v03_commands --test live_view` exit 0. Results: `live_v03_commands` 27 passed/0 failed in 33.56s; `live_view` 1 passed/0 failed in 1.30s.
+
+## Round 2 checkpoint 1: invariant analysis
+
+- Review target: `fix/refbook-index-flake` at `09457141`, base `feat/mirror-0.3`.
+- The round-1 fix is insufficient as reported: `TabRefs::save` raises `refs-next` only to the saving tab's own `next`, so a lost counter can still be below numbers held by other tabs when `RefIndex::load` sanitizes the raw index.
+- Fresh allocation is a second part of the same invariant: allocation currently trusts `refs-next` before any book/index evidence is consulted, so deleting that counter can make a new tab reissue `e1`/`e2` before the save path has any chance to repair state.
+- Design direction: treat the raw index plus all per-tab books as recovery evidence and restore the shared high-water mark while holding the numbering lock. Use that scan only when persisted counter state is absent/unreadable or contradicted by evidence already being loaded; the normal command path should keep the existing one-tab-book read/write behavior.
+- Extra IO expected: on a detected recovery path only, one read of the raw index plus one read per existing per-tab book, followed by one counter write; no added reads or writes on the normal path.
