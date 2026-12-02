@@ -54,3 +54,11 @@
 - Extra IO: normal commands have no extra book/index file reads or writes (the pre-existing exact BOOK_IO assertions still pass). Recovery costs one directory listing, at most one raw-index read, one read per per-tab book present, and one counter write; when recovery is discovered during an index load, the already-read raw index is not read again.
 - Implementation shape: the existing `counter::book` implementation moved mechanically to `ref_book_counter.rs` through a `#[path]` submodule because the recovery logic otherwise exceeded the 400-line file cap. The module path and owned-file scope remain unchanged.
 - Verification so far: all 16 `ref_book` unit tests pass; `cargo fmt --all -- --check` passes; `bash scripts/check-rust-file-size.sh` passes; `cargo clippy --locked --workspace --all-targets -- -D warnings` passes.
+
+## Round 2 checkpoint 3: missing-index recovery edge
+
+- Merged `origin/feat/mirror-0.3` locally; the base had advanced only in bench/skill files with no overlap in owned files.
+- Full `cargo test --locked --workspace` passed on that merged tree before the final edge-case tightening.
+- Tightened the save path: when the counter is absent, malformed, or below the saving book's own `next`, the save now rebuilds it from all books plus any raw index before writing the book. This covers states where the index is absent or malformed and therefore cannot supply cross-tab evidence itself.
+- Added `saving_without_an_index_restores_the_counter_from_all_books`, which removes both `refs-next` and `refs-v03-index`, performs a rename-only save, verifies the counter recovers to 3, and verifies a later allocation in a third tab receives `e3` rather than reusing `e1`/`e2`.
+- All 17 ref-book tests pass after the tightening, including the unchanged exact BOOK_IO budget test.

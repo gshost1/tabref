@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tabref_core::contract::NodeId;
 use tabref_core::{AppError, RefStore, write_atomic};
 
-use super::{lock_numbering, next_number, write_next_number};
+use super::{lock_numbering, next_number, stored_next_number, write_next_number};
 
 pub(crate) const MAX_BOOK_BYTES: u64 = 64 * 1024 * 1024;
 const INDEX: &str = "refs-v03-index";
@@ -279,8 +279,8 @@ impl TabRefs {
             .filter_map(|n| self.entries.get(n).map(|entry| (n, entry)))
             .collect();
         let _lock = lock_numbering(store).ok();
-        if next_number(store) < self.next {
-            write_next_number(store, self.next)?;
+        if stored_next_number(store).is_none_or(|next| next < self.next) {
+            recover_next_number(store, self.next)?;
         }
         let (mut index, repair_index) = RefIndex::load(store, true);
         let book = BookFile {

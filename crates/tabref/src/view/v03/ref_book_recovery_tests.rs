@@ -93,6 +93,22 @@ fn saving_one_tab_does_not_drop_another_tabs_index_entries_after_counter_loss() 
 }
 
 #[test]
+fn saving_without_an_index_restores_the_counter_from_all_books() {
+    let state = State::new();
+    let store = state.store();
+    let mut shown = control(42);
+    print(&mut RefBook::open(store.clone(), "a"), &[shown.clone()]);
+    print(&mut RefBook::open(store.clone(), "b"), &[control(43)]);
+    fs::remove_file(state.0.join("refs-next")).unwrap();
+    fs::remove_file(state.0.join("refs-v03-index")).unwrap();
+    shown.name = "Updated name".to_owned();
+    print(&mut RefBook::open(store.clone(), "a"), &[shown]);
+    assert_eq!(next_number(&store), 3);
+    print(&mut RefBook::open(store.clone(), "c"), &[control(44)]);
+    assert_eq!(RefBook::open(store, "c").resolve("c", "e3"), Ok(NodeId(44)));
+}
+
+#[test]
 fn fresh_allocation_after_counter_loss_never_reuses_book_refs() {
     for remove_index in [false, true] {
         let state = State::new();
