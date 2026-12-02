@@ -109,11 +109,23 @@ fi
 whl=$W/browser_harness-0.1.13-py3-none-any.whl
 echo "2491459e4bfc0ee8aea22dc6c4680fc0f791b7ba553446323c50d2883449d769  $whl" | sha256sum -c -
 "$T/bh-venv/bin/python" -I - "$W" <<'PY'
-import hashlib, json, pathlib, sys, urllib.request
+import hashlib, json, pathlib, sys, time, urllib.request
+
+
+def fetch(url):
+    for attempt in range(6):
+        try:
+            return json.load(urllib.request.urlopen(url, timeout=20))
+        except OSError:
+            if attempt == 5:
+                raise
+            time.sleep(3)
+
+
 bad = []
 for whl in sorted(pathlib.Path(sys.argv[1]).glob("*.whl")):
     name, version = whl.name.split("-")[:2]
-    meta = json.load(urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json", timeout=20))
+    meta = fetch(f"https://pypi.org/pypi/{name}/{version}/json")
     want = {u["filename"]: u["digests"]["sha256"] for u in meta["urls"]}
     got = hashlib.sha256(whl.read_bytes()).hexdigest()
     print(f"{whl.name}: {'OK' if want.get(whl.name) == got else 'MISMATCH'}")
