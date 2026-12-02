@@ -19,7 +19,7 @@ A step can also be `open URL`, `see`, or `js "EXPR"`.
     click "Submit"
     EOF
 
-A batch stops at the failed step. It prints the reply of each step that ran, then the failed step's error, then `<N> steps after it did not run` when steps were left.
+A batch stops at the failed step. It prints the reply of each step that ran, then the failed step's error, then `1 step after it did not run` for one step left or `<N> steps after it did not run` for more.
 A cut footer or marker names the continuation: use `tabref see --rows A-B` for rows, `tabref see --all` for the larger budget, or `tabref see --full` for whole lines.
 Read the action receipt and the changes below it before looking again. Receipts and change lines leave `options:` out; views show them when read.
 Refs stay with the same control within a session while the engine holds it; a new session starts at `e1`. Related form controls can share one line; read it all before choosing a ref. An untitled page prints `page (untitled) <url>`.

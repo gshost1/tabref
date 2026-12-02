@@ -154,13 +154,20 @@ impl clap::CommandFactory for Cli {
 }
 
 fn command_with_format_help(command: clap::Command, default: OutputFormat) -> clap::Command {
-    let command = command.mut_arg("format", |arg| match default {
-        OutputFormat::V02 => arg.hide(true),
-        OutputFormat::V03 => arg
-            .value_name("0.2|0.3")
-            .hide_possible_values(true)
-            .hide_default_value(true),
-    });
+    let command = command
+        .mut_arg("json", |arg| match default {
+            OutputFormat::V02 => arg,
+            OutputFormat::V03 => arg.help(
+                "Print JSON as version, ok, command, text, then data or error; action replies add digest",
+            ),
+        })
+        .mut_arg("format", |arg| match default {
+            OutputFormat::V02 => arg.hide(true),
+            OutputFormat::V03 => arg
+                .value_name("0.2|0.3")
+                .hide_possible_values(true)
+                .hide_default_value(true),
+        });
     five::command(qualifiers::command(command))
 }
 

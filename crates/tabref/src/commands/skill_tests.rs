@@ -113,8 +113,12 @@ fn check_command_for(format: OutputFormat, words: &[String]) -> Result<(), Strin
             .map_err(|error| error.message);
     }
     let verb = if verb == "goto" { "open" } else { verb };
-    let args = std::iter::once("tabref")
-        .chain(std::iter::once(verb))
+    let format_arg = match format {
+        OutputFormat::V02 => "--format=0.2",
+        OutputFormat::V03 => "--format=0.3",
+    };
+    let args = ["tabref", format_arg, verb]
+        .into_iter()
         .chain(rest.iter().map(String::as_str));
     Cli::try_parse_from(args).map_err(|error| error.to_string())?;
     match rest {
@@ -203,6 +207,13 @@ fn every_command_example_in_the_guides_parses() {
             }
         }
     }
+}
+
+#[test]
+fn each_guide_example_is_parsed_with_its_own_format() {
+    assert!(check_span_for(OutputFormat::V02, "tabref snap --from 1 --to 40").is_ok());
+    assert!(check_span_for(OutputFormat::V03, "tabref snap --from 1 --to 40").is_err());
+    assert!(check_span_for(OutputFormat::V03, "tabref see --rows 1-40").is_ok());
 }
 
 #[test]

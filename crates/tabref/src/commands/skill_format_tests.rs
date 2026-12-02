@@ -23,6 +23,11 @@ fn do_examples(guide: &str) -> Vec<String> {
             .and_then(|step| step.strip_suffix('\''))
             .map(str::to_owned)
     }));
+    examples.extend(guide.split('`').skip(1).step_by(2).filter_map(|span| {
+        span.strip_prefix("tabref ")
+            .filter(|command| !command.starts_with("do "))
+            .map(str::to_owned)
+    }));
     examples
 }
 
@@ -126,6 +131,7 @@ fn the_03_guide_covers_the_five_commands_and_operational_recovery() {
         "scroll down|T",
         "upload T FILE",
         "wait --text X",
+        "1 step after it did not run",
         "steps after it did not run",
         "tabref see --rows A-B",
         "tabref see --all",
@@ -227,6 +233,20 @@ fn the_03_target_examples_parse_as_the_kind_the_guide_names() {
             _ => panic!("{source} parsed as {spec:?}"),
         }
     }
+}
+
+#[test]
+fn neither_03_guide_uses_css_selectors_anywhere() {
+    for topic in [None, Some("more")] {
+        let guide = run_for(OutputFormat::V03, topic).text;
+        assert!(!guide.contains("css="), "{topic:?}: css= is legacy-only");
+    }
+}
+
+#[test]
+fn direct_command_examples_are_part_of_target_extraction() {
+    let examples = do_examples("`tabref upload \"File\" report.csv`");
+    assert!(examples.contains(&"upload \"File\" report.csv".to_owned()));
 }
 
 #[test]

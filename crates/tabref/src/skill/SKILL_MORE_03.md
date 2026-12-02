@@ -18,7 +18,7 @@ For main text rather than the view, use `tabref see --text`; add rows with `tabr
 
 Screenshots: `tabref see --png` saves a PNG of the page and prints its path, `tabref see --png e5` saves element e5, and `tabref see --png=page.png` chooses the file.
 
-Waits are steps: `tabref do 'wait --text "Saved"'`, `tabref do 'wait --gone "Working"'`, `tabref do 'wait --url /orders'`, `tabref do 'wait --idle'`, or `tabref do 'wait --ref e5 --state enabled'`. States are enabled, visible, hidden, gone or value=X. Every command takes `--timeout MS` and `--json` (the `{version, ok, command, data|error}` envelope). Each command's options: `--help` after it.
+Waits are steps: `tabref do 'wait --text "Saved"'`, `tabref do 'wait --gone "Working"'`, `tabref do 'wait --url /orders'`, `tabref do 'wait --idle'`, or `tabref do 'wait --ref e5 --state enabled'`. States are enabled, visible, hidden, gone or value=X. Every command takes `--timeout MS` and `--json` (keys `version`, `ok`, `command`, `text`, then `data` or `error`; action replies add `digest`). Each command's options: `--help` after it.
 
 Tabs: `tabref tabs` lists them, `tabref tabs N` switches, `tabref open --new-tab URL` opens one, `tabref tabs --close N` closes one (prints the count left), and `tabref tabs --close N --list` lists what is left.
 

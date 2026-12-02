@@ -33,6 +33,28 @@ fn format_help_is_visible_only_for_the_03_default() {
 }
 
 #[test]
+fn json_help_describes_the_03_envelope_only_for_the_03_default() {
+    let help = |default| {
+        command_with_format_help(ParsedCli::command(), default)
+            .try_get_matches_from(["tabref", "--help"])
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(
+        help(OutputFormat::V02)
+            .contains("Print the JSON envelope {version, ok, command, data|error}")
+    );
+    let shown = help(OutputFormat::V03)
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(shown.contains("Print JSON as version, ok, command, text, then data or error"));
+    assert!(shown.contains("action replies add digest"));
+    assert!(!shown.contains("{version, ok, command, data|error}"));
+}
+
+#[test]
 fn the_02_help_matches_the_independent_base_golden() {
     let error = command_with_format_help(ParsedCli::command(), OutputFormat::V02)
         .try_get_matches_from(["tabref", "--help"])
