@@ -49,3 +49,22 @@ The new rows are `changes::c28_removing_hidden_from_a_listbox_shows_its_options`
 
 ## Coordinator live checks
 - Pending.
+
+## Round 2
+
+### Status
+- Starting head: `3a6e66de` on `fix/mirror-unhidden-subtree`; base is `origin/feat/mirror-0.3` at `a699d6c`.
+- No live Chrome will be run on this VM. Round 2 uses static traces and offline tests only.
+- Initial focus: Max MUST-FIX items in `container.rs`, then the coordinator's live findings for action-output delta classification and rows-below truncation.
+
+### Round 2 plan
+1. Carry rendered state down container scanning so `display:none`, `content-visibility:hidden`, and missing layout suppress descendants structurally, while `visibility:hidden` remains overridable like legacy layout.
+2. Add regression coverage for structure and text inside unrendered subtrees.
+3. Port legacy `<summary>` heading detection to semantic role headings, including first-token case normalization, with a non-vacuous sibling test.
+4. Trace the action delta path that classifies the opened combobox listbox as a hidden-part change and compare it with legacy's full-view decision.
+5. Trace mirror rows-below accounting after the 18 visible options and match legacy's no-extra-row behavior.
+6. Strengthen c28/c29 delta assertions to exact added records.
+7. Invert-check new offline tests on `3a6e66de`, run non-live gates, and provide laptop-only live checks.
+
+### Round 2 progress
+- Repository state verified clean at the requested head; investigation starting.
