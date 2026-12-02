@@ -149,3 +149,9 @@ A low counter together with a stale but structurally clean index remains a known
     test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 503 filtered out; finished in 0.20s
     ```
 - No live Chrome was installed or run on this VM. Coordinator-run live checks remain those listed in the round-1 report.
+
+## Round 3
+
+- Started round 3 from reviewed head `bf209117`; workspace was clean and `TMPDIR=/home/boxd/tmp` is in use. No live Chrome will be installed or run on this VM.
+- Coordinator correction confirmed by static inspection: treating any stored value above `MAX_REF_NUMBER + 1` as exhausted re-opens the garbage-counter allocation hole. The round-3 policy is that only `1..=MAX_REF_NUMBER + 1` is valid stored counter state; above-cap input is corrupt and must be rebuilt from books, while `MAX_REF_NUMBER + 1` remains the valid terminal watermark.
+- Next step: add the required corrupt-counter allocation/preview regressions and the legacy-array repair regression, invert-check them against `bf209117`, then implement the recovery and persistence fixes.
