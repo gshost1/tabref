@@ -1,8 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+use clap::Parser;
 use tabref_page::Word;
 
-use super::run_for;
+use super::run as run_for;
+use crate::cli::Cli;
 use crate::cli::{DEFAULT_FORMAT, OutputFormat};
 use crate::commands::batch_step::BatchStep;
 use crate::commands::do_step::split_value;
@@ -97,9 +99,29 @@ fn the_02_skill_outputs_match_independent_base_goldens() {
 }
 
 #[test]
-fn skill_selection_is_wired_to_the_default_format() {
-    for topic in [None, Some("more")] {
-        assert_eq!(super::run(topic), run_for(DEFAULT_FORMAT, topic));
+fn skill_follows_the_format_flag_and_else_the_default() {
+    let skill = |args: &[&str]| {
+        let cli =
+            Cli::try_parse_from(std::iter::once("tabref").chain(args.iter().copied())).unwrap();
+        crate::commands::run(&cli).unwrap().text
+    };
+    for (args, format, topic) in [
+        (&["skill"][..], DEFAULT_FORMAT, None),
+        (&["skill", "more"], DEFAULT_FORMAT, Some("more")),
+        (&["--format", "0.3", "skill"], OutputFormat::V03, None),
+        (
+            &["skill", "more", "--format=0.3"],
+            OutputFormat::V03,
+            Some("more"),
+        ),
+        (&["--format", "0.2", "skill"], OutputFormat::V02, None),
+        (
+            &["skill", "more", "--format=0.2"],
+            OutputFormat::V02,
+            Some("more"),
+        ),
+    ] {
+        assert_eq!(skill(args), run_for(format, topic).text, "{args:?}");
     }
 }
 

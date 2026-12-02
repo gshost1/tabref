@@ -77,7 +77,7 @@ use crate::view::view_request::ViewRequest;
 /// [`Session`], built here and nowhere else.
 pub(crate) fn run(cli: &Cli) -> Result<Outcome, AppError> {
     if let Command::Skill { topic } = &cli.command {
-        return Ok(skill::run(topic.as_deref()));
+        return Ok(skill::run(cli.format, topic.as_deref()));
     }
     let mut session = Session::open(&session_options(cli))?;
     let reads = only_reads(&cli.command);
@@ -333,7 +333,7 @@ fn dispatch_v02(session: &mut Session, command: &Command) -> Result<Outcome, App
             "'close --browser' is handled by the client, not inside a session",
         )),
         Command::Close { tab, list, .. } => close::run(session, tab.as_deref(), *list),
-        Command::Skill { topic } => Ok(skill::run(topic.as_deref())),
+        Command::Skill { topic } => Ok(skill::run(session.format(), topic.as_deref())),
         Command::Daemon { action } => crate::daemon::control::run_in_session(session, action),
         Command::Connect { .. } => Err(AppError::invalid_args(
             "'connect' is handled by the client, not inside a session",

@@ -12,6 +12,8 @@
 # All npm steps: --ignore-scripts --no-audit --no-fund.
 # Usage: bench/tools/install.sh [--python <python3.12>]   (default: uv's pinned CPython 3.12.16)
 set -euo pipefail
+# Every download retries over IPv4: boxd VMs have no IPv6 route and sometimes miss a DNS lookup mid-install.
+curl() { command curl -4 --retry 5 --retry-delay 3 --retry-all-errors "$@"; }
 NODE_V=v26.13.0 UV_V=0.13.7 PY_V=3.12.16
 PY=""
 [[ ${1:-} == --python ]] && PY=$2
@@ -107,11 +109,23 @@ fi
 whl=$W/browser_harness-0.1.13-py3-none-any.whl
 echo "2491459e4bfc0ee8aea22dc6c4680fc0f791b7ba553446323c50d2883449d769  $whl" | sha256sum -c -
 "$T/bh-venv/bin/python" -I - "$W" <<'PY'
-import hashlib, json, pathlib, sys, urllib.request
+import hashlib, json, pathlib, sys, time, urllib.request
+
+
+def fetch(url):
+    for attempt in range(6):
+        try:
+            return json.load(urllib.request.urlopen(url, timeout=20))
+        except OSError:
+            if attempt == 5:
+                raise
+            time.sleep(3)
+
+
 bad = []
 for whl in sorted(pathlib.Path(sys.argv[1]).glob("*.whl")):
     name, version = whl.name.split("-")[:2]
-    meta = json.load(urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json", timeout=20))
+    meta = fetch(f"https://pypi.org/pypi/{name}/{version}/json")
     want = {u["filename"]: u["digests"]["sha256"] for u in meta["urls"]}
     got = hashlib.sha256(whl.read_bytes()).hexdigest()
     print(f"{whl.name}: {'OK' if want.get(whl.name) == got else 'MISMATCH'}")
