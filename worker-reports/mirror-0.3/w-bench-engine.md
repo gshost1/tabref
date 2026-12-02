@@ -32,3 +32,30 @@ Base: `origin/feat/mirror-0.3` at `9440f6b9735513c328cbc39b867b7385a48f1c8d`
 - Initialized branch at the required base and inspected `run_web.py`, `core.py`, `arms.py`, the tabref wrapper, `report.py`, `boxd.sh`, and the Rust clap definition.
 - Confirmed `--format` is a global clap argument with values `0.2` and `0.3`; injecting it before the subcommand is valid.
 - Confirmed the engine parser treats only `TABREF_ENGINE=mirror` as mirror; unset and `legacy` are legacy.
+
+## Checkpoint: implementation pass 1
+
+Implemented:
+
+- `run_web.py` accepts `--tabref-engine legacy|mirror` (unset by default) and `--tabref-format 0.2|0.3` (default `0.2`).
+- Tabref rows carry `tabref_engine` and `tabref_format`; an unset engine is recorded as `legacy`, the binary's effective default.
+- `TABREF_ENGINE` and `HO_TABREF_FORMAT` are applied only for `arm == "tabref"` and only after Chrome launch/warm-up, immediately before the model process environment is finalized. Other arms receive neither variable.
+- The tabref PATH wrapper injects the global flag as `--format 0.3` before the subcommand. This is the position covered by the Rust CLI parser test (`--format=0.3` before `skill`) and clap's separate-value form is `--format 0.3`.
+- The wrapper's command scan now skips values of `--format` and `--dialog`, so an explicit global flag cannot hide a later `connect` command from the existing refusal.
+- `report.py` splits normalized tabref rows as `tabref <engine>/<format>`; rows from before the new fields are grouped as `tabref legacy/0.2`.
+- `boxd.sh` needed no pass-through change: `models` forwards `$args` to `run_web.py`, and the existing `TABREF_BIN` copy/export path is unchanged.
+
+Verification so far:
+
+- `python3 -m pytest bench/tests -q` -> `78 passed, 2 skipped in 13.54s`
+- `python3 -m py_compile bench/harness/run_web.py bench/report.py` -> passed
+- `bash -n bench/harness/bin/tabref/tabref bench/vm/boxd.sh` -> passed
+- `python3 -I bench/harness/run_web.py --help` shows both new options; invalid `--tabref-format 0.4` exits 2.
+
+The unit tests use a fake tabref binary and the real logging wrapper to verify these invocation shapes through the PATH wrapper: `skill`, `open`, `do` with a stdin batch, and `--help`. They also verify no flag is injected for unset/`0.2`, stdin is byte-preserved, and `connect` remains refused even when the caller passes `--format` themselves.
+
+Still open:
+
+- Final review of grouping/report compatibility and diff.
+- Final gate run, report update, commit and push.
+- No Chrome is installed here, so no `--smoke --taskset dev`; no model pass will be run.

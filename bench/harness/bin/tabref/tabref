@@ -16,11 +16,13 @@ skip=0 cmd=""
 for a in "$@"; do
   if (( skip )); then skip=0; continue; fi
   case $a in
-    --cdp|--tab|--timeout) skip=1 ;;
+    --cdp|--tab|--timeout|--format|--dialog) skip=1 ;;
     --) break ;;
     -*) ;;
     *) cmd=$a; break ;;
   esac
 done
 [[ $cmd == connect ]] && { echo "bench: tabref connect is disabled; the run's Chrome is already connected" >&2; exit 64; }
-exec "${HO_WRAP:-$H/heldout/linux/wrap.sh}" "$bin" "$@"
+format_args=()
+[[ ${HO_TABREF_FORMAT:-} == 0.3 ]] && format_args=(--format 0.3)
+exec "${HO_WRAP:-$H/heldout/linux/wrap.sh}" "$bin" "${format_args[@]}" "$@"

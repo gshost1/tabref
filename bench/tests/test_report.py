@@ -111,9 +111,9 @@ class BenchReportTests(unittest.TestCase):
                                                                  arms=None)))
         ranking = [line for line in text.splitlines() if line.startswith("| 1 |") or line.startswith("| 2 |")]
         self.assertTrue(ranking[0].startswith("| 1 | bh | linux | 5/5"), ranking)
-        self.assertTrue(ranking[1].startswith("| 2 | tabref | laptop | 1/5"), ranking)
+        self.assertTrue(ranking[1].startswith("| 2 | tabref legacy/0.2 | laptop | 1/5"), ranking)
         self.assertIn("rewards fast failures", text)
-        self.assertIn("Where tabref loses", text)
+        self.assertIn("Where tabref legacy/0.2 loses", text)
 
 
 class RunSafetyTests(unittest.TestCase):
