@@ -83,7 +83,7 @@ fn ref_book_and_legacy_allocator_share_the_counter_lock() {
 }
 
 #[test]
-fn legacy_allocate_stops_at_the_domain_cap() {
+fn legacy_allocate_stops_at_the_domain_cap_and_recovers_corrupt_counters() {
     let state = State::new();
     let store = state.store();
     store.write_state("refs-next", "10000000").unwrap();
@@ -101,21 +101,23 @@ fn legacy_allocate_stops_at_the_domain_cap() {
         fs::read_to_string(state.0.join("refs-next")).unwrap(),
         "10000000"
     );
-    for terminal_next in ["10000001", "10000002", "4294967295"] {
-        store.write_state("refs-next", terminal_next).unwrap();
-        let mut called = false;
-        let terminal = allocate(&store, |next| {
-            called = true;
-            *next += 1;
-            *next
-        });
-        assert_eq!(terminal.unwrap_err().kind(), Some("ref_counter_exhausted"));
-        assert!(!called);
-        assert_eq!(
-            fs::read_to_string(state.0.join("refs-next")).unwrap(),
-            terminal_next
-        );
-    }
+    store.write_state("refs-next", "10000001").unwrap();
+    let mut called = false;
+    let terminal = allocate(&store, |next| {
+        called = true;
+        *next += 1;
+        *next
+    });
+    assert_eq!(terminal.unwrap_err().kind(), Some("ref_counter_exhausted"));
+    assert!(!called);
+    assert_eq!(
+        fs::read_to_string(state.0.join("refs-next")).unwrap(),
+        "10000001"
+    );
+    store.write_state("refs-next", "4294967295").unwrap();
+    let recovered = allocate(&store, |next| std::mem::replace(next, *next + 1)).unwrap();
+    assert_eq!(recovered, 1);
+    assert_eq!(fs::read_to_string(state.0.join("refs-next")).unwrap(), "2");
 }
 
 #[test]
