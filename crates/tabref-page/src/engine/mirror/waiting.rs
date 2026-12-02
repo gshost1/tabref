@@ -17,7 +17,7 @@ use super::{
     MirrorEngine,
 };
 
-pub struct MirrorWaitState {
+pub(crate) struct MirrorWaitState {
     now: String,
     element: Option<NodeId>,
     secret: bool,
@@ -36,16 +36,23 @@ impl Default for MirrorWaitState {
 }
 
 impl MirrorEngine {
+    pub fn wait_state() -> Box<dyn std::any::Any> {
+        Box::new(MirrorWaitState::default())
+    }
+
     pub fn wait_slice(
         &mut self,
         tab: &TabId,
         condition: &WaitFor,
         deadline: Deadline,
-        wait_state: &mut MirrorWaitState,
+        wait_state: &mut dyn std::any::Any,
     ) -> Result<WaitOutcome, AppError> {
         if deadline.is_expired() {
             return Err(deadline.timeout_error());
         }
+        let Some(wait_state) = wait_state.downcast_mut::<MirrorWaitState>() else {
+            return Err(AppError::internal("Mirror wait state type mismatch"));
+        };
         let before = self.before_verify(tab);
         let result = self.wait_model_with(tab, condition, deadline, wait_state);
         let verified = self.verify_settle(tab, before.as_ref(), deadline);

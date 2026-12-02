@@ -29,4 +29,3 @@ pub use connection::MirrorConnection;
 pub use history::ModelHistory;
 pub use live::MirrorEngine;
 pub use model::MirrorModelStore;
-pub use waiting::MirrorWaitState;

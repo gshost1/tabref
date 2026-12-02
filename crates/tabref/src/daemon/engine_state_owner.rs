@@ -12,7 +12,7 @@ use tabref_core::{
     AppError, Deadline,
     contract::{Engine, EngineConfig, Look, NodeId, TabId, WaitFor, WaitOutcome},
 };
-use tabref_page::engine::{MirrorEngine, MirrorWaitState};
+use tabref_page::engine::MirrorEngine;
 
 use crate::session::Session;
 
@@ -146,9 +146,9 @@ impl MirrorWaitEngine<'_> {
         condition: &WaitFor,
         deadline: Deadline,
     ) -> Result<WaitOutcome, AppError> {
-        let mut state = MirrorWaitState::default();
+        let mut state = MirrorEngine::wait_state();
         sliced_wait(deadline, |slice| {
-            self.with_mirror(|engine| engine.wait_slice(tab, condition, slice, &mut state))?
+            self.with_mirror(|engine| engine.wait_slice(tab, condition, slice, state.as_mut()))?
         })
     }
 }
