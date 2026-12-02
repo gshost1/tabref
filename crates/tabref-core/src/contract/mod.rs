@@ -57,7 +57,7 @@ pub use state_wait::StateWait;
 pub use wait::{WaitFor, WaitOutcome};
 pub use word::Word;
 
-pub const CONTRACT_VERSION: u32 = 3;
+pub const CONTRACT_VERSION: u32 = 4;
 
 #[cfg(test)]
 mod apply_rejection_tests;
