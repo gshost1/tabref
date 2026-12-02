@@ -62,3 +62,12 @@
 - Tightened the save path: when the counter is absent, malformed, or below the saving book's own `next`, the save now rebuilds it from all books plus any raw index before writing the book. This covers states where the index is absent or malformed and therefore cannot supply cross-tab evidence itself.
 - Added `saving_without_an_index_restores_the_counter_from_all_books`, which removes both `refs-next` and `refs-v03-index`, performs a rename-only save, verifies the counter recovers to 3, and verifies a later allocation in a third tab receives `e3` rather than reusing `e1`/`e2`.
 - All 17 ref-book tests pass after the tightening, including the unchanged exact BOOK_IO budget test.
+
+## Round 2 final verification
+
+- `cargo fmt --all -- --check`: passed (`FMT_AND_SHAPE_OK`).
+- `bash scripts/check-rust-file-size.sh`: passed (`FMT_AND_SHAPE_OK`); largest touched implementation file is `ref_book_counter.rs` at 389 lines.
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`: passed, tail `Finished dev profile [unoptimized + debuginfo] target(s) in 6.98s`; `CLIPPY_EXIT=0`.
+- `cargo test --locked --workspace`: passed; main binary ran 520 tests and all workspace suites reported ok. `WORKSPACE_TEST_EXIT=0`.
+- `live_v03_commands` and `live_view` were intentionally not run on this worker VM because round-2 instructions forbid live Chrome here; the coordinator owns those suites.
+- Design IO result: the unchanged exact budget test passes at `(2, 2)` for a first print and `(1, 0)` for an unchanged print. Additional file reads happen only on detected recovery: a directory listing, at most one raw-index read, one read per existing per-tab book, and a counter write.
