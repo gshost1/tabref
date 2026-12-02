@@ -1,7 +1,7 @@
 # tabref: drive Chrome from the shell
 
 - `tabref open URL` opens a page and prints its view. If no browser is connected, add `--launch`.
-- `tabref see` prints the current view; `tabref see T` shows a part of it. Use `tabref see --find TEXT` to find text.
+- `tabref see` prints the current view; `tabref see T` shows a part of it. Use `tabref see --find TEXT` to find text, hidden text too.
 - The `do` command runs one action, as in `tabref do 'click "Save"'`. Pass multiple steps on stdin, one per line.
 - `tabref js "EXPR"` evaluates JavaScript in the page and prints the value.
 - `tabref tabs` lists tabs; `tabref tabs N` switches, and `tabref tabs --close N` closes one.
