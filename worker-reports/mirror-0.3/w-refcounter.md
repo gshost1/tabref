@@ -54,8 +54,32 @@ Scratch worktree: detached `origin/feat/mirror-0.3` (`bfa1163510d7660e6c1d598415
 
 ## Gate results
 
-Pending.
+- `cargo fmt --all -- --check`: passed (`fmt ok`).
+- `bash scripts/check-rust-file-size.sh`: passed, exit 0.
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`: passed. Tail:
+  ```text
+      Checking tabref-page v0.2.1 (/home/boxd/work/repo/crates/tabref-page)
+      Checking tabref v0.2.1 (/home/boxd/work/repo/crates/tabref)
+      Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.06s
+  ```
+- `cargo test --locked --workspace`: passed, exit 0. Final tail:
+  ```text
+     Doc-tests tabref_page
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+  ```
+- Focused suite: `cargo test --locked -p tabref --bin tabref ref_book -- --nocapture` passed 29/29.
+- Required loop (`for i in $(seq 50); do cargo test --locked -p tabref --bin tabref ref_book -q || break; done`): 50/50 iterations passed. Final tail:
+  ```text
+  iteration 50
+
+running 29 tests
+.............................
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 503 filtered out; finished in 0.19s
+  ```
 
 ## Deviations from the design
 
-- To satisfy the hard 400-line-per-file gate without suppressing rustfmt, the generic ref state-file IO helpers (`read_book_state`, `write_book_state`, their `BOOK_IO` test instrumentation) and the small `tab_key` filename encoder are physically in `counter.rs` and re-exported through `counter::book`. The `counter::book` API and all design behavior are unchanged. `counter.rs` is 113 lines and `ref_book_counter.rs` is exactly 400 lines.
+- To satisfy the hard 400-line-per-file gate without suppressing rustfmt, the generic ref state-file IO helpers (`read_book_state`, `write_book_state`, their `BOOK_IO` test instrumentation) and the small `tab_key` filename encoder are physically in `counter.rs` and re-exported through `counter::book`. The `counter::book` API and all design behavior are unchanged. `counter.rs` is 123 lines and `ref_book_counter.rs` is 392 lines; the tiny `parse_number` decoder is grouped with `tab_key` in the same re-exported codec/IO block.

@@ -63,6 +63,16 @@ pub(crate) fn tab_key(tab: &str) -> String {
     key
 }
 
+pub(crate) fn parse_number(reference: &str) -> Option<u32> {
+    reference
+        .strip_prefix('e')
+        .filter(|digits| {
+            !digits.starts_with('0') && digits.bytes().all(|byte| byte.is_ascii_digit())
+        })?
+        .parse()
+        .ok()
+}
+
 #[cfg(test)]
 std::thread_local! {
     pub(crate) static BOOK_IO: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
@@ -106,6 +116,7 @@ pub(crate) fn write_book_state(
     test,
     allow(
         dead_code,
+        unused_imports,
         reason = "The standalone counter test does not use the ref book"
     )
 )]

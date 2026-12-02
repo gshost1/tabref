@@ -11,7 +11,7 @@ pub(crate) use super::BOOK_IO;
 use super::{
     MAX_REF_NUMBER, lock_numbering, read_book_bytes, stored_next_number, write_next_number,
 };
-pub(crate) use super::{read_book_state, tab_key, write_book_state};
+pub(crate) use super::{parse_number, read_book_state, tab_key, write_book_state};
 
 pub(crate) const MAX_BOOK_BYTES: u64 = 64 * 1024 * 1024;
 const INDEX: &str = "refs-v03-index";
@@ -255,9 +255,11 @@ impl TabRefs {
 
     fn from_rows(rows: BookRows) -> Self {
         let valid_next = (1..=MAX_REF_NUMBER + 1).contains(&rows.next);
-        let upper = valid_next
-            .then_some(rows.next)
-            .unwrap_or(MAX_REF_NUMBER + 1);
+        let upper = if valid_next {
+            rows.next
+        } else {
+            MAX_REF_NUMBER + 1
+        };
         let mut refs = Self {
             next: rows.next,
             ..Self::default()
@@ -387,14 +389,4 @@ fn load_tab_rows(store: &RefStore, key: &str) -> Result<Option<BookRows>, AppErr
         serde_json::from_slice(&bytes)?
     };
     Ok(Some(rows))
-}
-
-pub(crate) fn parse_number(reference: &str) -> Option<u32> {
-    reference
-        .strip_prefix('e')
-        .filter(|digits| {
-            !digits.starts_with('0') && digits.bytes().all(|byte| byte.is_ascii_digit())
-        })?
-        .parse()
-        .ok()
 }
