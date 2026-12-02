@@ -83,6 +83,40 @@ fn ref_book_and_legacy_allocator_share_the_counter_lock() {
 }
 
 #[test]
+fn legacy_allocate_stops_at_the_domain_cap() {
+    let state = State::new();
+    let store = state.store();
+    store.write_state("refs-next", "10000000").unwrap();
+    let crossing = allocate(&store, |next| {
+        let first = *next;
+        *next += 1;
+        let second = *next;
+        *next += 1;
+        (first, second)
+    });
+    let error = crossing.unwrap_err();
+    assert_eq!(error.kind(), Some("ref_counter_exhausted"));
+    assert!(error.message.contains("exhausted"));
+    assert_eq!(
+        fs::read_to_string(state.0.join("refs-next")).unwrap(),
+        "10000000"
+    );
+    store.write_state("refs-next", "10000001").unwrap();
+    let mut called = false;
+    let terminal = allocate(&store, |next| {
+        called = true;
+        *next += 1;
+        *next
+    });
+    assert_eq!(terminal.unwrap_err().kind(), Some("ref_counter_exhausted"));
+    assert!(!called);
+    assert_eq!(
+        fs::read_to_string(state.0.join("refs-next")).unwrap(),
+        "10000001"
+    );
+}
+
+#[test]
 fn ref_book_can_allocate_when_the_lock_cannot_be_opened() {
     let state = State::new();
     fs::create_dir_all(state.0.join("refs-next.lock")).unwrap();

@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use tabref_core::RefStore;
 use tabref_core::contract::NodeId;
 
-use super::super::counter::book::{MAX_BOOK_BYTES, read_book_state, tab_key};
+use super::super::counter::book::{BOOK_IO, MAX_BOOK_BYTES, read_book_state, tab_key};
 use super::super::counter::{allocate, next_number};
 use super::super::{RefBook, RefError};
 use super::{State, control, print};
@@ -64,6 +64,66 @@ fn zero_counter_rebuilds_from_books_and_never_reuses_refs() {
         Ok(NodeId(43))
     );
     assert_eq!(next_number(&store), 3);
+}
+
+#[test]
+fn terminal_counter_is_a_fast_path_and_v03_allocation_fails_cleanly() {
+    let state = State::new();
+    let store = state.store();
+    store.write_state("refs-next", "10000001").unwrap();
+    store
+        .write_state("refs-v03-index", r#"{"a":[10000000]}"#)
+        .unwrap();
+    store
+        .write_state(
+            &tab_key("a"),
+            r#"{"next":10000001,"entries":[[10000000,[42,null]]]}"#,
+        )
+        .unwrap();
+    let book_path = state.0.join(tab_key("a"));
+    let before = fs::read(&book_path).unwrap();
+    BOOK_IO.set((0, 0));
+    let mut book = RefBook::open(store.clone(), "a");
+    let mut numbering = book.numbering();
+    assert_eq!(numbering.number(NodeId(43)), None);
+    numbering.finish();
+    assert!(book.take_error().is_none());
+    assert_eq!(BOOK_IO.get(), (2, 0));
+    assert_eq!(next_number(&store), 10_000_001);
+    assert_eq!(fs::read(&book_path).unwrap(), before);
+    assert_eq!(
+        fs::read_to_string(state.0.join("refs-next")).unwrap(),
+        "10000001"
+    );
+}
+
+#[test]
+fn low_book_next_does_not_erase_entries_or_lower_the_recovery_floor() {
+    for legacy_array in [false, true] {
+        let state = State::new();
+        let store = state.store();
+        store.write_state("refs-next", "2").unwrap();
+        let entries = r#"[[1,[41,null]],[2,[42,null]],[3,[43,null]]]"#;
+        let rows = if legacy_array {
+            entries.to_owned()
+        } else {
+            format!(r#"{{"next":2,"entries":{entries}}}"#)
+        };
+        store.write_state(&tab_key("a"), &rows).unwrap();
+        let mut a = RefBook::open(store.clone(), "a");
+        assert_eq!(a.resolve("a", "e2"), Ok(NodeId(42)));
+        assert_eq!(a.resolve("a", "e3"), Ok(NodeId(43)));
+        print(&mut a, &[control(42)]);
+        let persisted: serde_json::Value = read_book_state(&store, &tab_key("a")).unwrap().unwrap();
+        assert_eq!(persisted["entries"].as_array().unwrap().len(), 3);
+        if !legacy_array {
+            assert_eq!(persisted["next"], serde_json::json!(4));
+        }
+        let mut c = RefBook::open(store.clone(), "c");
+        print(&mut c, &[control(50)]);
+        assert_eq!(c.number("c", NodeId(50)), Some(4));
+        assert_eq!(next_number(&store), 5);
+    }
 }
 
 #[test]
