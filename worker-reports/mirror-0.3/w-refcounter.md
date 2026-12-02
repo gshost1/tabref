@@ -116,7 +116,7 @@ After `feat/mirror-0.3` advanced to `a699d6c`, the base was merged locally with 
 - Next step: implement terminal-watermark validation, legacy exhaustion errors, and fixed-domain entry filtering/repair.
 - Implemented the round-2 fixes:
   - legacy `counter::allocate` returns a `ref_counter_exhausted` error before invoking `reserve` at an exhausted watermark, and returns the same error without writing `refs-next` when a multi-control reservation crosses `MAX_REF_NUMBER`;
-  - positive stored watermarks are monotonic: `MAX_REF_NUMBER + 1` is the valid terminal watermark, and pre-existing values above it are treated as exhausted rather than corrupt, so they are never reset downward and refs are not reused;
+  - positive stored watermarks are monotonic: `MAX_REF_NUMBER + 1` is the valid terminal watermark. Round 2 initially treated pre-existing values above it as exhausted rather than corrupt; that above-cap rule was superseded by the round-3 corrupt-input policy below;
   - terminal watermarks use the validated-index fast path, while v0.3 allocation still returns `None` at exhaustion;
   - book entries are filtered only by the fixed domain `1..=MAX_REF_NUMBER`; a valid low `next` is repaired to at least the entry floor and invalid `next` metadata is repaired to that floor, with the book marked dirty;
   - legacy leading-array books now use the fixed domain bound rather than the session counter.
@@ -125,7 +125,9 @@ After `feat/mirror-0.3` advanced to `a699d6c`, the base was merged locally with 
 ### Known limit
 
 A low counter together with a stale but structurally clean index remains a known two-fault limit: the validated-index fast path cannot prove that the index still matches every book without scanning all books on each allocation, so a live ref can still be reissued in that combined corruption scenario. This is outside round-2 scope by coordinator decision; no code change was made for it.
-- Refined the watermark implementation so `stored_next_number` itself validates only the invariant range `1..=MAX_REF_NUMBER + 1`; a separate positive-watermark path carries older above-cap values forward solely as exhausted monotonic watermarks. Added a no-op-save regression proving that low-`next` repair marks the book dirty even when entries, order, and tokens are unchanged. Focused result: `cargo test --locked -p tabref --bin tabref ref_book -q` passed 34/34.
+
+Round-3 current policy: only `1..=MAX_REF_NUMBER + 1` is valid stored counter state. `MAX_REF_NUMBER + 1` is the terminal watermark; anything above it is corrupt input, never an exhaustion watermark, and allocation validation rebuilds from books instead of preserving it. Read-only counter access treats it as absent. This correction does not close the two-fault stale-index limit above.
+- Refined the watermark implementation so `stored_next_number` itself validates only the invariant range `1..=MAX_REF_NUMBER + 1`; round 2 temporarily used a separate positive-watermark path carrying older above-cap values forward solely as exhausted monotonic watermarks. That separate path was removed in round 3. Added a no-op-save regression proving that low-`next` repair marks the book dirty even when entries, order, and tokens are unchanged. Focused result: `cargo test --locked -p tabref --bin tabref ref_book -q` passed 34/34.
 - Final no-live gate results on the round-2 implementation:
   - `cargo fmt --all -- --check`: exit 0, empty output.
   - `bash scripts/check-rust-file-size.sh`: exit 0, empty output.
