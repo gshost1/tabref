@@ -191,3 +191,27 @@ Round-3 current policy: only `1..=MAX_REF_NUMBER + 1` is valid stored counter st
 - Implemented the round-3 invariant: `refs-next` is valid only in `1..=MAX_REF_NUMBER + 1`; above-cap values are no longer carried forward as exhaustion watermarks, validation rebuilds from books, and read-only `next_number` treats invalid stored input as absent. `MAX_REF_NUMBER + 1` remains the valid terminal watermark and still uses the validated fast path/fails allocation cleanly. Legacy leading-array books now enter repair with missing/invalid `next` metadata rather than a synthetic terminal value, so healing persists `entry_floor()` (`4` in the regression) rather than `10000001`.
 - Focused implementation result: all five relevant tests passed, including the three required corrupt-counter tests, the legacy-array repair test, and `terminal_counter_is_a_fast_path_and_v03_allocation_fails_cleanly`. `cargo test --locked -p tabref --bin tabref ref_book -q` passed 34/34. Early gates: fmt exit 0, source-shape exit 0, clippy exit 0, workspace tests exit 0.
 - NIT 2 decision: no small exact coalescing change is safe. Carrying the rebuilt index across allocation/save without rereading would lose correct concurrent index updates because the counter lock is dropped between those phases; using the explicitly corruptible `refs-next` value as a generation token would weaken the corruption model, and holding the counter lock across rendering would broaden the critical section and interact with reentrant numbering. The recovery path therefore keeps allocation-time healing plus save-time revalidation. Its actual book-IO budget is `N_books + 3` reads and `3` writes for recovery + allocate + save (`5,3` for two pre-existing books), rather than the design's ideal `(2 + N_books, 2)`.
+- Final no-live gate results on the round-3 implementation:
+  - `cargo fmt --all -- --check`: exit 0, empty output.
+  - `bash scripts/check-rust-file-size.sh`: exit 0, empty output.
+  - `cargo clippy --locked --workspace --all-targets -- -D warnings`: exit 0. Tail:
+    ```text
+        Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.08s
+    ```
+  - `env -u TABREF_LIVE cargo test --locked --workspace`: exit 0. Tail:
+    ```text
+       Doc-tests tabref_page
+
+    running 0 tests
+
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    ```
+  - `for i in $(seq 1 50); do cargo test --locked -p tabref --bin tabref ref_book -q || exit 1; done`: 50/50 iterations passed. Final tail:
+    ```text
+    iteration 50
+
+    running 34 tests
+    ..................................
+    test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 503 filtered out; finished in 0.18s
+    ```
+- No live Chrome was installed or run on this VM. The coordinator still needs to run the CI live suites listed in `.github/workflows/ci.yml` on the laptop.
