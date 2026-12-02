@@ -37,6 +37,7 @@ pub(crate) struct ServerState {
 
 impl ServerState {
     pub(crate) fn new(build: String, cdp: Option<String>) -> Self {
+        super::engine_state::EngineState::start(tabref_core::contract::EngineConfig::default());
         Self {
             build,
             cdp,
@@ -79,6 +80,7 @@ impl ServerState {
                 flag.store(true, Ordering::SeqCst);
             }
         }
+        super::engine_state::EngineState::shutdown();
         if let Ok(mut pool) = self.pool.lock() {
             pool.clear();
         }
@@ -169,6 +171,7 @@ impl ServerState {
     /// Folds the download events the idle connections got since their last
     /// command, so a download that lands between commands is named.
     pub(crate) fn tend_downloads(&self) {
+        super::engine_state::EngineState::tick();
         if let Ok(mut pool) = self.pool.lock() {
             for session in pool.iter_mut() {
                 download_tend::tend(session);
@@ -178,6 +181,7 @@ impl ServerState {
 
     /// Cancels the downloads still running, before the daemon exits.
     pub(crate) fn retire_downloads(&self) {
+        super::engine_state::EngineState::shutdown();
         if let Ok(mut pool) = self.pool.lock() {
             for session in pool.iter_mut() {
                 download_tend::retire(session);

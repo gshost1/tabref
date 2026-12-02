@@ -1,6 +1,8 @@
 //! Addresses as results print them (a same-origin address as its path,
 //! query and fragment, anything else in full) and as steps give them.
 
+use crate::output::url_secrets::redact_url;
+
 /// `after` as seen from `before`: `/admin/products?saved=1` when both share
 /// an origin, `after` itself otherwise.
 pub(crate) fn short_url(before: &str, after: &str) -> String {
@@ -47,6 +49,11 @@ pub(crate) fn resolve_url(base: &str, target: &str) -> String {
         return format!("{directory}{relative}");
     }
     target.to_owned()
+}
+
+/// [`short_url`] as output prints it, its secret query values redacted.
+pub(crate) fn shown_url(before: &str, after: &str) -> String {
+    redact_url(&short_url(before, after)).into_owned()
 }
 
 fn origin(url: &str) -> Option<&str> {

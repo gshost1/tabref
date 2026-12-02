@@ -42,6 +42,7 @@ pub(crate) fn run(
                         },
                         ActOptions {
                             follow_late_navigation: false,
+                            report_navigation_event: false,
                         },
                         deadline,
                     )

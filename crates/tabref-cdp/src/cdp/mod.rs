@@ -10,6 +10,7 @@ pub(crate) mod dialog_choice;
 pub(crate) mod event_buffer;
 pub(crate) mod frame_envelope;
 pub(crate) mod incoming;
+mod observation;
 pub(crate) mod protocol_error;
 pub(crate) mod reply_stash;
 pub(crate) mod session_ledger;

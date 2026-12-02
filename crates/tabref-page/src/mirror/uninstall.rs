@@ -41,7 +41,7 @@ impl Mirror {
             .filter_map(|(event, _)| event.params["sessionId"].as_str())
             .chain(std::iter::once(root.as_str()));
         for session in sessions {
-            if let Some(identifier) = self.injection.scripts.remove(session) {
+            for identifier in self.injection.scripts.remove(session).into_iter().flatten() {
                 record(conn.call(
                     "Page.removeScriptToEvaluateOnNewDocument",
                     json!({"identifier":identifier}),
@@ -101,7 +101,7 @@ impl Mirror {
     }
 }
 
-fn missing_context(error: &AppError) -> bool {
+pub(crate) fn missing_context(error: &AppError) -> bool {
     is_protocol_error(error)
         && error.platform_detail.as_deref().is_some_and(|detail| {
             detail.starts_with("Cannot find context")

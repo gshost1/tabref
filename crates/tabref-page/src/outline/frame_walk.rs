@@ -7,8 +7,8 @@ use super::url_resolve::origin_of;
 use super::walk_context::WalkContext;
 
 const MAX_FRAME_DEPTH: usize = 4;
-const LARGE_FRAME_SHARE: f64 = 0.25;
-const FORM_ROLES: &[&str] = &[
+pub(crate) const LARGE_FRAME_SHARE: f64 = 0.25;
+pub(crate) const FORM_ROLES: &[&str] = &[
     "textfield",
     "combobox",
     "checkbox",
