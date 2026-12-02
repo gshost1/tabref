@@ -68,3 +68,7 @@ The new rows are `changes::c28_removing_hidden_from_a_listbox_shows_its_options`
 
 ### Round 2 progress
 - Repository state verified clean at the requested head; investigation starting.
+- Implemented carried rendered state in `container.rs`: `display:none`, `content-visibility:hidden`, and missing mirror layout facts suppress the whole descendant scan; `visibility` remains per-element so descendants can override it. Long-text container detection now uses the same visibility walk.
+- Implemented `<summary>` semantic heading detection in `container.rs`: first role token, ASCII case-normalized, with tag headings retained.
+- Added offline projection regressions for hidden structure, hidden long text, `content-visibility:hidden`, missing layout facts, visibility override, and summary role headings. `cargo test --locked -p tabref-page engine::mirror::project::tests --lib`: 8 passed.
+- Strengthening c28/c29 assertions to verify the exact added listbox subtree rather than only non-empty records.

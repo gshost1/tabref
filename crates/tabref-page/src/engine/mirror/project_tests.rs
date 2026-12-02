@@ -156,3 +156,183 @@ fn removing_a_display_none_class_reprojects_listbox_options() {
         false,
     );
 }
+
+fn project_shapes(
+    nodes: serde_json::Value,
+    fact_specs: &[(u64, &str, &str, &str)],
+    ax_specs: &[(u64, &str, &str)],
+) -> Vec<(String, String)> {
+    let dom: FrameDom = serde_json::from_value(json!({
+        "doc":"d", "url":"https://example.test/", "seq":1, "roots":[1], "nodes_left":0,
+        "nodes":nodes
+    }))
+    .map(FrameDom::new)
+    .unwrap();
+    let facts: HashMap<DomId, Facts> = fact_specs
+        .iter()
+        .map(|&(id, display, visibility, content_visibility)| {
+            (
+                id,
+                Facts {
+                    id,
+                    display: display.into(),
+                    visibility: visibility.into(),
+                    content_visibility: content_visibility.into(),
+                    rect: Rect {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 10.0,
+                        height: 10.0,
+                    },
+                    inert: false,
+                    hidden: false,
+                },
+            )
+        })
+        .collect();
+    let mut ax = AxCache::default();
+    for &(id, role, name) in ax_specs {
+        ax.controls.insert(id, ax_control(role, name));
+    }
+    let tab = "tab".to_owned();
+    let frame = tab.clone();
+    let mut ids = MirrorModelStore::default();
+    ids.set_document(&tab, "d");
+    let items = Projection::default()
+        .project(
+            &Input {
+                tab: &tab,
+                frame: &frame,
+                dom: &dom,
+                facts: &facts,
+                ax: &ax,
+            },
+            &mut ids,
+        )
+        .unwrap()
+        .items;
+    control_shapes(&items)
+}
+
+fn hidden_link_nodes(with_list: bool) -> serde_json::Value {
+    if with_list {
+        json!([
+            {"id":1,"k":"el","tag":"body","kids":[2]},
+            {"id":2,"k":"el","tag":"a","attrs":{"href":"/x"},"kids":[3]},
+            {"id":3,"k":"el","tag":"div","kids":[4]},
+            {"id":4,"k":"el","tag":"ul","kids":[5]},
+            {"id":5,"k":"el","tag":"li","kids":[6]},
+            {"id":6,"k":"text","text":"Hidden item"}
+        ])
+    } else {
+        json!([
+            {"id":1,"k":"el","tag":"body","kids":[2]},
+            {"id":2,"k":"el","tag":"a","attrs":{"href":"/x"},"kids":[3]},
+            {"id":3,"k":"el","tag":"div","kids":[4]},
+            {"id":4,"k":"text","text":"hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden hidden"}
+        ])
+    }
+}
+
+fn hidden_link_facts(
+    content_visibility: &'static str,
+) -> Vec<(u64, &'static str, &'static str, &'static str)> {
+    vec![
+        (1, "block", "visible", "visible"),
+        (2, "inline", "visible", "visible"),
+        (3, "none", "visible", content_visibility),
+        (4, "block", "visible", "visible"),
+        (5, "list-item", "visible", "visible"),
+    ]
+}
+
+#[test]
+fn structure_under_display_none_does_not_open_a_container() {
+    assert_eq!(
+        project_shapes(
+            hidden_link_nodes(true),
+            &hidden_link_facts("visible"),
+            &[(2, "link", "Open")]
+        ),
+        [("link".to_owned(), "Open".to_owned())]
+    );
+}
+
+#[test]
+fn text_under_display_none_does_not_open_a_container() {
+    assert_eq!(
+        project_shapes(
+            hidden_link_nodes(false),
+            &hidden_link_facts("visible"),
+            &[(2, "link", "Open")]
+        ),
+        [("link".to_owned(), "Open".to_owned())]
+    );
+}
+
+#[test]
+fn content_visibility_hidden_and_missing_layout_do_not_open_containers() {
+    for facts in [
+        hidden_link_facts("hidden"),
+        hidden_link_facts("visible")
+            .into_iter()
+            .filter(|(id, ..)| *id != 3)
+            .collect(),
+    ] {
+        assert_eq!(
+            project_shapes(hidden_link_nodes(true), &facts, &[(2, "link", "Open")]),
+            [("link".to_owned(), "Open".to_owned())],
+            "{facts:?}"
+        );
+    }
+}
+
+#[test]
+fn visibility_hidden_is_not_an_absolute_subtree_block() {
+    let facts = [
+        (1, "block", "visible", "visible"),
+        (2, "inline", "visible", "visible"),
+        (3, "block", "hidden", "visible"),
+        (4, "block", "visible", "visible"),
+        (5, "list-item", "visible", "visible"),
+    ];
+    assert_eq!(
+        project_shapes(hidden_link_nodes(true), &facts, &[(2, "link", "Open")]),
+        [("link".to_owned(), String::new())]
+    );
+}
+
+fn summary_shapes(role: &str) -> Vec<(String, String)> {
+    let nodes = json!([
+        {"id":1,"k":"el","tag":"body","kids":[2]},
+        {"id":2,"k":"el","tag":"details","kids":[3]},
+        {"id":3,"k":"el","tag":"summary","kids":[4,6]},
+        {"id":4,"k":"el","tag":"div","attrs":{"role":role},"kids":[5]},
+        {"id":5,"k":"text","text":"Title"},
+        {"id":6,"k":"el","tag":"span","kids":[7]},
+        {"id":7,"k":"text","text":"Extra"}
+    ]);
+    let facts = [
+        (1, "block", "visible", "visible"),
+        (2, "block", "visible", "visible"),
+        (3, "list-item", "visible", "visible"),
+        (4, "block", "visible", "visible"),
+        (6, "inline", "visible", "visible"),
+    ];
+    project_shapes(nodes, &facts, &[(3, "button", "Details")])
+}
+
+#[test]
+fn summary_semantic_heading_with_a_sibling_is_a_container() {
+    let shapes = summary_shapes("HeAdInG presentation");
+    assert_eq!(shapes.first().map(|(_, name)| name.as_str()), Some(""));
+}
+
+#[test]
+fn summary_heading_role_uses_only_the_first_role_token() {
+    let shapes = summary_shapes("presentation heading");
+    assert_eq!(
+        shapes.first(),
+        Some(&("button".to_owned(), "Details".to_owned()))
+    );
+}

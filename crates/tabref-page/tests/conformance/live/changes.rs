@@ -297,6 +297,33 @@ fn c09_old_history_is_gone_and_prior_document_is_navigated() {
     });
 }
 
+fn assert_added_listbox(set: &ChangeSet, first: &str, second: &str) {
+    let added: Vec<_> = set
+        .records
+        .iter()
+        .filter_map(|record| match record {
+            Change::Added { item, .. } => Some(item),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(added.len(), 1, "{set:?}");
+    let Item::Block(block) = added[0] else {
+        panic!("expected the listbox subtree to be one added block: {set:?}")
+    };
+    let controls: Vec<_> = items(block)
+        .into_iter()
+        .filter_map(|item| match item {
+            Item::Control(control) => Some((control.role.as_str(), control.name.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        controls,
+        [("listbox", ""), ("option", first), ("option", second),],
+        "{set:?}"
+    );
+}
+
 #[test]
 fn c28_removing_hidden_from_a_listbox_shows_its_options() {
     run(&[("/", VISIBILITY)], config(), |page| {
@@ -314,7 +341,7 @@ fn c28_removing_hidden_from_a_listbox_shows_its_options() {
         let after = page.look();
         assert_listbox(&after, "Announcements", "Engineering");
         if let Some(set) = replay(page, &before, &after) {
-            assert!(!set.records.is_empty(), "{set:?}");
+            assert_added_listbox(&set, "Announcements", "Engineering");
         }
     });
 }
@@ -334,7 +361,7 @@ fn c29_removing_a_display_none_class_shows_listbox_options() {
         let after = page.look();
         assert_listbox(&after, "Design", "Research");
         if let Some(set) = replay(page, &before, &after) {
-            assert!(!set.records.is_empty(), "{set:?}");
+            assert_added_listbox(&set, "Design", "Research");
         }
     });
 }

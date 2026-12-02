@@ -1,8 +1,6 @@
-use tabref_core::contract::BlockKind;
-
 use crate::mirror::{Node, NodeId as DomId, NodeKind};
 
-use super::block_kind::{block_kind, flat_children};
+use super::block_kind::flat_children;
 use super::project::Input;
 
 const CONTAINER_TAGS: &[&str] = &[
@@ -21,11 +19,15 @@ pub(super) fn is_container(node: &Node, input: &Input<'_>) -> bool {
         return false;
     }
     let summary = tag == "summary";
-    let mut pending = flat_children(node);
+    let root = scan(node, input, ScanState::shown()).state;
+    let mut pending: Vec<_> = flat_children(node)
+        .into_iter()
+        .map(|id| (id, root))
+        .collect();
     let mut seen = 0usize;
     let mut heading = false;
     let mut other = false;
-    while let Some(current) = pending.pop() {
+    while let Some((current, parent)) = pending.pop() {
         seen += 1;
         if seen > 4_000 {
             return !summary;
@@ -33,23 +35,16 @@ pub(super) fn is_container(node: &Node, input: &Input<'_>) -> bool {
         let Some(inner) = input.dom.nodes.get(&current) else {
             continue;
         };
+        let scan = scan(inner, input, parent);
         let nested_ref = input.ax.controls.contains_key(&inner.id);
         let nested_link = inner.tag.as_deref() == Some("a") && inner.attrs.contains_key("href");
-        let visible = shown(inner, input);
         let structural = if summary {
-            if visible {
-                let kind = block_kind(inner, input.facts.get(&inner.id));
-                if matches!(kind, Some(BlockKind::Heading(_))) {
+            if scan.shown {
+                if semantic_heading(inner) {
                     heading = true;
                     continue;
                 }
-                other |= matches!(inner.k, NodeKind::Text)
-                    && inner
-                        .text
-                        .as_deref()
-                        .is_some_and(|text| !text.trim().is_empty())
-                    || nested_ref
-                    || nested_link;
+                other |= matches!(inner.k, NodeKind::Text) || nested_ref || nested_link;
             }
             heading && other
         } else {
@@ -57,10 +52,10 @@ pub(super) fn is_container(node: &Node, input: &Input<'_>) -> bool {
                 || nested_ref
                 || nested_link
         };
-        if visible && structural {
+        if scan.shown && structural {
             return true;
         }
-        pending.extend(flat_children(inner));
+        pending.extend(flat_children(inner).into_iter().map(|id| (id, scan.state)));
     }
     if summary {
         return heading && other;
@@ -68,73 +63,153 @@ pub(super) fn is_container(node: &Node, input: &Input<'_>) -> bool {
     subtree_text(node, input).chars().count() > LONG_NAME
 }
 
-fn shown(node: &Node, input: &Input<'_>) -> bool {
-    if node.k == NodeKind::Text {
-        return node
-            .text
-            .as_deref()
-            .is_some_and(|text| !text.trim().is_empty());
-    }
-    if node
+fn semantic_heading(node: &Node) -> bool {
+    let role = node
         .attrs
-        .get("aria-hidden")
-        .is_some_and(|value| value == "true")
-    {
-        return false;
+        .get("role")
+        .and_then(|role| role.split_whitespace().next())
+        .map(str::to_ascii_lowercase);
+    if role.as_deref() == Some("heading") {
+        return true;
     }
-    input.facts.get(&node.id).map_or_else(
-        || !node.attrs.contains_key("hidden"),
-        |facts| {
-            facts.display != "none"
-                && facts.visibility == "visible"
-                && facts.content_visibility != "hidden"
-        },
+    matches!(
+        node.tag.as_deref(),
+        Some("h1" | "h2" | "h3" | "h4" | "h5" | "h6")
     )
+}
+
+#[derive(Clone, Copy)]
+struct ScanState {
+    rendered: bool,
+    visibility: Visibility,
+}
+
+impl ScanState {
+    fn shown() -> Self {
+        Self {
+            rendered: true,
+            visibility: Visibility::Visible,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Visibility {
+    Visible,
+    Hidden,
+}
+
+#[derive(Clone, Copy)]
+struct Scan {
+    shown: bool,
+    layout: bool,
+    state: ScanState,
+}
+
+fn scan(node: &Node, input: &Input<'_>, parent: ScanState) -> Scan {
+    if node.k == NodeKind::Text {
+        return Scan {
+            shown: parent.rendered
+                && parent.visibility == Visibility::Visible
+                && node
+                    .text
+                    .as_deref()
+                    .is_some_and(|text| !text.trim().is_empty()),
+            layout: false,
+            state: parent,
+        };
+    }
+    if node.tag.is_none() {
+        return Scan {
+            shown: false,
+            layout: false,
+            state: parent,
+        };
+    }
+    let Some(facts) = input.facts.get(&node.id) else {
+        return Scan {
+            shown: false,
+            layout: false,
+            state: ScanState {
+                rendered: false,
+                visibility: parent.visibility,
+            },
+        };
+    };
+    let rendered =
+        parent.rendered && facts.display != "none" && facts.content_visibility != "hidden";
+    let visibility = if facts.visibility == "visible" {
+        Visibility::Visible
+    } else {
+        Visibility::Hidden
+    };
+    let layout = rendered && facts.display != "contents";
+    let shown = rendered
+        && layout
+        && visibility == Visibility::Visible
+        && !node
+            .attrs
+            .get("aria-hidden")
+            .is_some_and(|value| value == "true");
+    Scan {
+        shown,
+        layout,
+        state: ScanState {
+            rendered,
+            visibility,
+        },
+    }
 }
 
 fn subtree_text(node: &Node, input: &Input<'_>) -> String {
     let mut out = String::new();
-    let mut pending = vec![Step::Node(node.id)];
+    let root = scan(node, input, ScanState::shown()).state;
+    let mut pending = vec![Step::Node(node.id, root)];
     let mut seen = 0usize;
     while let Some(step) = pending.pop() {
         seen += 1;
         if seen > 40_000 {
             break;
         }
-        let Step::Node(current) = step else {
+        let Step::Node(current, parent) = step else {
             out.push(' ');
             continue;
         };
         let Some(node) = input.dom.nodes.get(&current) else {
             continue;
         };
+        let scan = scan(node, input, parent);
         if node.k == NodeKind::Text {
-            out.push_str(node.text.as_deref().unwrap_or_default());
+            if scan.shown || parent.rendered && parent.visibility == Visibility::Visible {
+                out.push_str(node.text.as_deref().unwrap_or_default());
+            }
             continue;
         }
         if matches!(node.tag.as_deref(), Some("script" | "style" | "template")) {
             continue;
         }
-        let boxed = boxed(node, input);
-        if boxed {
+        if boxed(node, scan) {
             pending.push(Step::Space);
         }
-        pending.extend(flat_children(node).into_iter().rev().map(Step::Node));
-        if boxed {
+        pending.extend(
+            flat_children(node)
+                .into_iter()
+                .rev()
+                .map(|id| Step::Node(id, scan.state)),
+        );
+        if boxed(node, scan) {
             pending.push(Step::Space);
         }
     }
     crate::outline::text_runs::squash(&out)
 }
 
-fn boxed(node: &Node, input: &Input<'_>) -> bool {
+fn boxed(node: &Node, scan: Scan) -> bool {
     BOX_TAGS.contains(&node.tag.as_deref().unwrap_or_default())
-        || input.facts.get(&node.id).is_some_and(|facts| {
-            facts.display != "inline" && facts.display != "contents" && facts.display != "none"
-        })
+        || scan.layout && scan.state.rendered && scan.shown
 }
 
 enum Step {
-    Node(DomId),
+    Node(DomId, ScanState),
     Space,
 }
