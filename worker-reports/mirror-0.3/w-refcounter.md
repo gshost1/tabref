@@ -93,3 +93,24 @@ After `feat/mirror-0.3` advanced to `a699d6c`, the base was merged locally with 
 - Started round 2 from reviewed head `7558636c`; workspace was clean and `TMPDIR=/home/boxd/tmp` is in use.
 - Confirmed the three review findings by static inspection: legacy allocation has no exhaustion gate, `stored_next_number` rejects the terminal watermark `MAX_REF_NUMBER + 1`, and `TabRefs::from_rows` uses the book's mutable `next` as the entry-validity upper bound.
 - Next step: add focused regression tests, invert-check them against `7558636c`, then implement the fixes.
+- Added the three round-2 regression tests in `ref_book_tests.rs` and `ref_book_recovery_tests.rs`, then invert-checked them in a scratch worktree detached at `7558636c` with only those test files copied over. All three failed as required:
+  - `legacy_allocate_stops_at_the_domain_cap`: exit 101. Verbatim failure:
+    ```text
+    thread 'view::v03::ref_book_tests::legacy_allocate_stops_at_the_domain_cap' panicked at crates/tabref/src/view/v03/ref_book_tests.rs:97:26:
+    called `Result::unwrap_err()` on an `Ok` value: (10000000, 10000001)
+    ```
+  - `terminal_counter_is_a_fast_path_and_v03_allocation_fails_cleanly`: exit 101. Verbatim failure:
+    ```text
+    thread 'view::v03::ref_book_tests::recovery::terminal_counter_is_a_fast_path_and_v03_allocation_fails_cleanly' panicked at crates/tabref/src/view/v03/ref_book_recovery_tests.rs:91:5:
+    assertion `left == right` failed
+      left: (3, 1)
+     right: (2, 0)
+    ```
+  - `low_book_next_does_not_erase_entries_or_lower_the_recovery_floor`: exit 101. Verbatim failure:
+    ```text
+    thread 'view::v03::ref_book_tests::recovery::low_book_next_does_not_erase_entries_or_lower_the_recovery_floor' panicked at crates/tabref/src/view/v03/ref_book_recovery_tests.rs:114:9:
+    assertion `left == right` failed
+      left: Err(StaleRef)
+     right: Ok(NodeId(42))
+    ```
+- Next step: implement terminal-watermark validation, legacy exhaustion errors, and fixed-domain entry filtering/repair.
