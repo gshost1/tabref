@@ -284,8 +284,9 @@ impl Engine for MirrorEngine {
         if deadline.is_expired() {
             return Err(deadline.timeout_error());
         }
+        let mut wait_state = Self::wait_state();
         let before = self.before_verify(tab);
-        let result = self.wait_model(tab, &condition, deadline);
+        let result = self.wait_slice(tab, &condition, (deadline, deadline), wait_state.as_mut());
         let verified = self.verify_settle(tab, before.as_ref(), deadline);
         result.and_then(|outcome| verified.map(|()| outcome))
     }
