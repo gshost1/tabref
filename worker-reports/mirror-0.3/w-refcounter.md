@@ -155,3 +155,29 @@ A low counter together with a stale but structurally clean index remains a known
 - Started round 3 from reviewed head `bf209117`; workspace was clean and `TMPDIR=/home/boxd/tmp` is in use. No live Chrome will be installed or run on this VM.
 - Coordinator correction confirmed by static inspection: treating any stored value above `MAX_REF_NUMBER + 1` as exhausted re-opens the garbage-counter allocation hole. The round-3 policy is that only `1..=MAX_REF_NUMBER + 1` is valid stored counter state; above-cap input is corrupt and must be rebuilt from books, while `MAX_REF_NUMBER + 1` remains the valid terminal watermark.
 - Next step: add the required corrupt-counter allocation/preview regressions and the legacy-array repair regression, invert-check them against `bf209117`, then implement the recovery and persistence fixes.
+- Added the round-3 regression contract by replacing the above-cap exhaustion test and tightening the legacy-array persisted-`next` assertion. Formal invert check used a scratch worktree detached at `bf209117` with only `ref_book_recovery_tests.rs` copied over; all four checks failed as required:
+  - `counter_above_the_domain_cap_is_corrupt_and_rebuilds_from_books`: exit 101. Verbatim failure:
+    ```text
+    thread 'view::v03::ref_book_tests::recovery::counter_above_the_domain_cap_is_corrupt_and_rebuilds_from_books' panicked at crates/tabref/src/view/v03/ref_book_tests.rs:234:9:
+    assertion failed: numbers.number(control.id).is_some()
+    ```
+  - `legacy_allocate_recovers_from_low_or_corrupt_counter_with_v03_books`: exit 101. Verbatim failure:
+    ```text
+    thread 'view::v03::ref_book_tests::recovery::legacy_allocate_recovers_from_low_or_corrupt_counter_with_v03_books' panicked at crates/tabref/src/view/v03/ref_book_recovery_tests.rs:363:10:
+    called `Result::unwrap()` on an `Err` value: AppError { code: Internal, message: "ref counter exhausted: all 10000000 refs have been allocated", suggestion: None, platform_detail: None, details: Some(Object {"kind": String("ref_counter_exhausted")}), disposition: NotDelivered }
+    ```
+  - `preview_treats_a_counter_above_the_cap_as_corrupt`: exit 101. Verbatim failure:
+    ```text
+    thread 'view::v03::ref_book_tests::recovery::preview_treats_a_counter_above_the_cap_as_corrupt' panicked at crates/tabref/src/view/v03/ref_book_recovery_tests.rs:377:5:
+    assertion `left == right` failed
+      left: None
+     right: Some(1)
+    ```
+  - `low_book_next_does_not_erase_entries_or_lower_the_recovery_floor`: exit 101. Verbatim failure:
+    ```text
+    thread 'view::v03::ref_book_tests::recovery::low_book_next_does_not_erase_entries_or_lower_the_recovery_floor' panicked at crates/tabref/src/view/v03/ref_book_recovery_tests.rs:119:9:
+    assertion `left == right` failed
+      left: Number(10000001)
+     right: Number(4)
+    ```
+- Next step: implement corrupt-counter recovery, valid-terminal preservation, and legacy-array `next` repair.

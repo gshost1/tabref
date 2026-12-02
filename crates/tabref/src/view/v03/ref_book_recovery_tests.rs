@@ -116,9 +116,7 @@ fn low_book_next_does_not_erase_entries_or_lower_the_recovery_floor() {
         print(&mut a, &[control(42)]);
         let persisted: serde_json::Value = read_book_state(&store, &tab_key("a")).unwrap().unwrap();
         assert_eq!(persisted["entries"].as_array().unwrap().len(), 3);
-        if !legacy_array {
-            assert_eq!(persisted["next"], serde_json::json!(4));
-        }
+        assert_eq!(persisted["next"], serde_json::json!(4));
         let mut c = RefBook::open(store.clone(), "c");
         print(&mut c, &[control(50)]);
         assert_eq!(c.number("c", NodeId(50)), Some(4));
@@ -194,22 +192,18 @@ fn huge_book_next_and_entries_never_poison_counter() {
 }
 
 #[test]
-fn counter_above_the_domain_cap_is_exhausted_and_never_reset() {
+fn counter_above_the_domain_cap_is_corrupt_and_rebuilds_from_books() {
     for stored in ["10000002", "4294967295"] {
         let state = State::new();
         let store = state.store();
         print(&mut RefBook::open(store.clone(), "a"), &[control(42)]);
         store.write_state("refs-next", stored).unwrap();
-        let mut c = RefBook::open(store.clone(), "c");
-        let mut numbering = c.numbering();
-        assert_eq!(numbering.number(NodeId(50)), None);
-        numbering.finish();
-        assert!(c.take_error().is_none());
-        assert_eq!(next_number(&store), stored.parse::<u32>().unwrap());
-        assert_eq!(
-            fs::read_to_string(state.0.join("refs-next")).unwrap(),
-            stored
-        );
+        let mut a = RefBook::open(store.clone(), "a");
+        print(&mut a, &[control(50)]);
+        assert_eq!(a.number("a", NodeId(50)), Some(2));
+        assert_eq!(a.resolve("a", "e1"), Ok(NodeId(42)));
+        assert_eq!(next_number(&store), 3);
+        assert_eq!(fs::read_to_string(state.0.join("refs-next")).unwrap(), "3");
     }
 }
 
@@ -353,7 +347,7 @@ fn fresh_allocation_after_counter_loss_never_reuses_book_refs() {
 
 #[test]
 fn legacy_allocate_recovers_from_low_or_corrupt_counter_with_v03_books() {
-    for stored in ["0", "1"] {
+    for stored in ["0", "1", "4294967295"] {
         let state = State::new();
         let store = state.store();
         print(
@@ -373,12 +367,12 @@ fn legacy_allocate_recovers_from_low_or_corrupt_counter_with_v03_books() {
 }
 
 #[test]
-fn preview_treats_a_counter_above_the_cap_as_exhausted() {
+fn preview_treats_a_counter_above_the_cap_as_corrupt() {
     let state = State::new();
     let store = state.store();
     store.write_state("refs-next", "4294967295").unwrap();
     let book = RefBook::open(store, "a");
     let mut preview = book.preview("a", HashMap::new());
     let mut numbering = preview.numbering();
-    assert_eq!(numbering.number(NodeId(1)), None);
+    assert_eq!(numbering.number(NodeId(1)), Some(1));
 }
