@@ -6,8 +6,8 @@ use std::fs::File;
 use tabref_core::contract::{Block, Control, Item, NodeId, PageModel};
 use tabref_core::{AppError, RefStore};
 
-use super::counter::book::{Entry, RefIndex, TabRefs, parse_number, tab_key};
-use super::counter::{lock_numbering, lock_state, next_number, write_next_number};
+use super::counter::book::{Entry, RefIndex, TabRefs, parse_number, prepare_allocation, tab_key};
+use super::counter::{MAX_REF_NUMBER, lock_numbering, lock_state, next_number, write_next_number};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RefError {
@@ -29,7 +29,6 @@ impl fmt::Display for RefError {
 struct Storage {
     store: RefStore,
     tabs: RefCell<HashMap<String, TabRefs>>,
-    index: RefCell<Option<RefIndex>>,
     active: RefCell<Option<(String, File)>>,
     error: RefCell<Option<AppError>>,
 }
@@ -60,12 +59,8 @@ impl Storage {
         if let Some((tab, _lock)) = self.active.take()
             && let Some(refs) = self.tabs.borrow_mut().get_mut(&tab)
         {
-            let changed_membership = refs.added;
             if let Err(error) = refs.save(&self.store, &tab) {
                 self.error.replace(Some(error));
-            }
-            if changed_membership {
-                self.index.take();
             }
         }
     }
@@ -82,10 +77,7 @@ impl Storage {
     }
 
     fn owner_tab(&self, number: u32) -> Option<String> {
-        self.index
-            .borrow_mut()
-            .get_or_insert_with(|| RefIndex::load(&self.store).0)
-            .owner(number)
+        RefIndex::load_readonly(&self.store).owner(number)
     }
 }
 
@@ -103,7 +95,6 @@ impl RefBook {
         book.storage = Some(Storage {
             store,
             tabs: RefCell::default(),
-            index: RefCell::default(),
             active: RefCell::default(),
             error: RefCell::default(),
         });
@@ -301,7 +292,14 @@ impl Numbering<'_> {
         if !self.reserved {
             if let Some(storage) = &self.book.storage {
                 self.lock = lock_numbering(&storage.store).ok();
-                self.next = self.next.max(next_number(&storage.store));
+                let tab_floor = storage.tab(&self.book.tab, TabRefs::entry_floor);
+                match prepare_allocation(&storage.store, tab_floor) {
+                    Ok(counter_next) => self.next = self.next.max(counter_next),
+                    Err(error) => {
+                        storage.error.replace(Some(error));
+                        return None;
+                    }
+                }
             } else if let Some(store) = self.book.preview_store.take() {
                 self.next = self.next.max(next_number(&store));
                 self.book.next = self.next;
@@ -309,6 +307,9 @@ impl Numbering<'_> {
             self.reserved = true;
         }
         let number = self.next;
+        if number == 0 || number > MAX_REF_NUMBER {
+            return None;
+        }
         self.next = number.checked_add(1)?;
         self.pending.insert(id, number);
         self.ordered.push(id);

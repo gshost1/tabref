@@ -7,7 +7,9 @@ Base: `feat/mirror-0.3` (`bfa1163510d7660e6c1d598415b35fa2a47c2901`)
 
 - Workspace prepared with `TMPDIR=/home/boxd/tmp`; no live Chrome will be run on this VM.
 - Read the base `counter.rs`, `ref_book.rs`, `ref_book_tests.rs`, CI gates, and the rejected `fix/refbook-index-flake` test material.
-- Implementation has not started yet.
+- Implementation checkpoint complete: unified allocation/save validation, book-backed recovery, domain cap, read-only index loading, and the new recovery/concurrency tests are in place.
+- Focused result: `cargo test --locked -p tabref --bin tabref ref_book -- --nocapture` passed 29/29.
+- `cargo fmt --all -- --check` passed; `bash scripts/check-rust-file-size.sh` passed.
 
 ## Plan checkpoints
 
@@ -56,4 +58,4 @@ Pending.
 
 ## Deviations from the design
 
-None yet.
+- To satisfy the hard 400-line-per-file gate without suppressing rustfmt, the generic ref state-file IO helpers (`read_book_state`, `write_book_state`, their `BOOK_IO` test instrumentation) and the small `tab_key` filename encoder are physically in `counter.rs` and re-exported through `counter::book`. The `counter::book` API and all design behavior are unchanged. `counter.rs` is 113 lines and `ref_book_counter.rs` is exactly 400 lines.
