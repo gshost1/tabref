@@ -130,14 +130,16 @@ impl MirrorWaitEngine<'_> {
         let Some(mut slot) = lock_until(&owner, deadline)? else {
             return Ok(None);
         };
-        self.with_locked_mirror(&mut slot, operation).map(Some)
+        self.with_locked_mirror(&mut slot, operation)
+            .map_err(EngineFailure::into_error)
+            .map(Some)
     }
 
     fn with_locked_mirror<R>(
         &mut self,
         slot: &mut Option<MirrorEngine>,
         operation: impl FnOnce(&mut MirrorEngine) -> R,
-    ) -> Result<R, AppError> {
+    ) -> Result<R, EngineFailure> {
         let engine = engine(slot, self.config.clone(), self.session)?;
         engine.set_download_folder(self.download_folder.clone());
         let result = operation(engine);
@@ -224,36 +226,53 @@ fn sliceable(condition: &WaitFor) -> bool {
     !matches!(condition, WaitFor::Idle | WaitFor::Download)
 }
 
+enum EngineFailure {
+    Creation(AppError),
+    Preparation(AppError),
+}
+
+impl EngineFailure {
+    fn into_error(self) -> AppError {
+        match self {
+            Self::Creation(error) | Self::Preparation(error) => error,
+        }
+    }
+}
+
 fn engine<'a>(
     owner: &'a mut Option<MirrorEngine>,
     config: EngineConfig,
     session: &mut Session,
-) -> Result<&'a mut MirrorEngine, AppError> {
+) -> Result<&'a mut MirrorEngine, EngineFailure> {
     let deadline = session.deadline();
-    let tab = session.tab_id()?;
-    if owner.as_ref().is_none_or(|engine| !engine.is_alive()) {
+    let tab = session.tab_id().map_err(EngineFailure::Preparation)?;
+    let creating = owner.as_ref().is_none_or(|engine| !engine.is_alive());
+    if creating {
         let endpoint = session.endpoint();
         let connection = match check_listener(endpoint.port(), &is_chrome_family) {
-            ListenerVerdict::Trusted(held) => connect_held(endpoint, &held, deadline)?,
+            ListenerVerdict::Trusted(held) => connect_held(endpoint, &held, deadline),
             _ if endpoint.source != EndpointSource::DevToolsActivePort => {
-                connect(endpoint, deadline)?
+                connect(endpoint, deadline)
             }
-            _ => {
-                return Err(AppError::internal(
-                    "Cannot open a verified mirror connection",
-                ));
-            }
-        };
+            _ => Err(AppError::internal(
+                "Cannot open a verified mirror connection",
+            )),
+        }
+        .map_err(EngineFailure::Creation)?;
         *owner = Some(MirrorEngine::new(connection, config));
     }
     let engine = owner
         .as_mut()
-        .ok_or_else(|| AppError::internal("Missing mirror owner"))?;
+        .ok_or_else(|| EngineFailure::Preparation(AppError::internal("Missing mirror owner")))?;
     engine.connection().inherit_guard(session.connection());
     engine.connection().inherit_cancel(session.connection());
     if let Err(error) = engine.hold(&tab, deadline) {
         engine.connection().set_cancel(None);
-        return Err(error);
+        return Err(if creating {
+            EngineFailure::Creation(error)
+        } else {
+            EngineFailure::Preparation(error)
+        });
     }
     engine.set_current_tab(Some(tab));
     Ok(engine)
@@ -274,7 +293,6 @@ pub(crate) fn with_engine<T>(
         Ok(None) => return Err(deadline.timeout_error()),
         Err(error) => return Err(error),
     };
-    let creating = slot.as_ref().is_none_or(|engine| !engine.is_alive());
     match engine(&mut slot, config, session) {
         Ok(engine) => {
             engine.set_download_folder(download_folder);
@@ -282,11 +300,11 @@ pub(crate) fn with_engine<T>(
             engine.connection().set_cancel(None);
             result
         }
-        Err(_) if creating => {
+        Err(EngineFailure::Creation(_)) => {
             drop(slot);
             super::legacy(session, download_folder, operation)
         }
-        Err(error) => Err(error),
+        Err(EngineFailure::Preparation(error)) => Err(error),
     }
 }
 
@@ -306,18 +324,15 @@ pub(crate) fn with_wait_engine<T>(
         download_folder: download_folder.clone(),
     };
     match lock_until(&owner, deadline) {
-        Ok(Some(mut slot)) => {
-            let creating = slot.as_ref().is_none_or(|engine| !engine.is_alive());
-            match mirror.with_locked_mirror(&mut slot, |_| ()) {
-                Ok(()) => drop(slot),
-                Err(_) if creating => {
-                    drop(slot);
-                    drop(mirror);
-                    return super::legacy_wait(session, download_folder, operation);
-                }
-                Err(error) => return Err(error),
+        Ok(Some(mut slot)) => match mirror.with_locked_mirror(&mut slot, |_| ()) {
+            Ok(()) => drop(slot),
+            Err(EngineFailure::Creation(_)) => {
+                drop(slot);
+                drop(mirror);
+                return super::legacy_wait(session, download_folder, operation);
             }
-        }
+            Err(EngineFailure::Preparation(error)) => return Err(error),
+        },
         Ok(None) => {}
         Err(error) => return Err(error),
     }
