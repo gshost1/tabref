@@ -1,7 +1,6 @@
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::Duration,
 };
 
 use tabref_cdp::{
@@ -16,10 +15,10 @@ use tabref_page::engine::MirrorEngine;
 
 use crate::session::Session;
 
-use super::{EngineKind, WaitEngine, requested};
-
-const WAIT_SLICE: Duration = Duration::from_millis(100);
-const WAIT_RELEASE: Duration = Duration::from_millis(1);
+use super::{
+    EngineKind, WaitEngine, requested,
+    slicing::{WAIT_SLICE, sliced_wait},
+};
 
 static STATE: Mutex<Option<EngineState>> = Mutex::new(None);
 
@@ -147,8 +146,11 @@ impl MirrorWaitEngine<'_> {
         deadline: Deadline,
     ) -> Result<WaitOutcome, AppError> {
         let mut state = MirrorEngine::wait_state();
-        sliced_wait(deadline, |slice| {
-            self.with_mirror(|engine| engine.wait_slice(tab, condition, slice, state.as_mut()))?
+        sliced_wait(deadline, |outer| {
+            self.with_mirror(|engine| {
+                let slice = outer.capped(WAIT_SLICE);
+                engine.wait_slice(tab, condition, (slice, outer), state.as_mut())
+            })?
         })
     }
 }
@@ -180,31 +182,6 @@ impl WaitEngine for MirrorWaitEngine<'_> {
 
 fn sliceable(condition: &WaitFor) -> bool {
     !matches!(condition, WaitFor::Idle | WaitFor::Download)
-}
-
-fn sliced_wait<T>(
-    deadline: Deadline,
-    mut wait: impl FnMut(Deadline) -> Result<T, AppError>,
-) -> Result<T, AppError> {
-    let mut last_timeout = None;
-    loop {
-        if deadline.is_expired()
-            && let Some(error) = last_timeout.take()
-        {
-            return Err(error);
-        }
-        let slice = deadline.capped(WAIT_SLICE);
-        match wait(slice) {
-            Err(error) if error.kind() == Some("wait_timeout") => {
-                if deadline.is_expired() {
-                    return Err(error);
-                }
-                last_timeout = Some(error);
-                std::thread::sleep(WAIT_RELEASE);
-            }
-            result => return result,
-        }
-    }
 }
 
 fn engine<'a>(
@@ -281,64 +258,7 @@ pub(crate) fn with_wait_engine<R>(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::thread;
-
     use super::*;
-
-    fn wait_timeout() -> AppError {
-        AppError::timeout("not yet").with_details(serde_json::json!({"kind": "wait_timeout"}))
-    }
-
-    #[test]
-    fn wait_slices_cap_each_engine_deadline() {
-        let deadline = Deadline::after(180).expect("test deadline");
-        let mut slices = Vec::new();
-        let result: Result<(), AppError> = sliced_wait(deadline, |slice| {
-            slices.push(slice.remaining());
-            thread::sleep(slice.remaining().min(Duration::from_millis(5)));
-            Err(wait_timeout())
-        });
-        assert_eq!(result.unwrap_err().kind(), Some("wait_timeout"));
-        assert!(slices.len() >= 2, "{slices:?}");
-        assert!(
-            slices.iter().all(|remaining| *remaining <= WAIT_SLICE),
-            "{slices:?}"
-        );
-        assert!(deadline.is_expired());
-    }
-
-    #[test]
-    fn wait_slices_release_their_exclusion_between_polls() {
-        let owner = Arc::new(Mutex::new(()));
-        let acquired = Arc::new(AtomicBool::new(false));
-        let stop = Arc::new(AtomicBool::new(false));
-        let competitor = {
-            let owner = Arc::clone(&owner);
-            let acquired = Arc::clone(&acquired);
-            let stop = Arc::clone(&stop);
-            thread::spawn(move || {
-                while !stop.load(Ordering::SeqCst) {
-                    if owner.try_lock().is_ok() {
-                        acquired.store(true, Ordering::SeqCst);
-                        break;
-                    }
-                    thread::yield_now();
-                }
-            })
-        };
-        let deadline = Deadline::after(60).expect("test deadline");
-        let result: Result<(), AppError> = sliced_wait(deadline, |_| {
-            let _guard = owner
-                .lock()
-                .map_err(|_| AppError::internal("poisoned test lock"))?;
-            Err(wait_timeout())
-        });
-        stop.store(true, Ordering::SeqCst);
-        competitor.join().expect("competitor thread");
-        assert_eq!(result.unwrap_err().kind(), Some("wait_timeout"));
-        assert!(acquired.load(Ordering::SeqCst));
-    }
 
     #[test]
     fn an_in_flight_browser_does_not_lock_another_browser() -> Result<(), AppError> {

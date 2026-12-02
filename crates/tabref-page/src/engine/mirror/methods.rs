@@ -282,7 +282,7 @@ impl Engine for MirrorEngine {
         deadline: Deadline,
     ) -> Result<WaitOutcome, AppError> {
         let mut wait_state = Self::wait_state();
-        self.wait_slice(tab, &condition, deadline, wait_state.as_mut())
+        self.wait_slice(tab, &condition, (deadline, deadline), wait_state.as_mut())
     }
 
     fn eval(&mut self, tab: &TabId, expr: &str, deadline: Deadline) -> Result<Json, AppError> {

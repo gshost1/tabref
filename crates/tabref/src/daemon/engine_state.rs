@@ -10,6 +10,10 @@ use tabref_core::{
 mod owner;
 
 #[cfg(unix)]
+#[path = "engine_state_slicing.rs"]
+mod slicing;
+
+#[cfg(unix)]
 #[allow(unused_imports)]
 pub(crate) use owner::with_engine;
 

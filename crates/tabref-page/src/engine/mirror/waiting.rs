@@ -44,18 +44,22 @@ impl MirrorEngine {
         &mut self,
         tab: &TabId,
         condition: &WaitFor,
-        deadline: Deadline,
+        (slice, outer): (Deadline, Deadline),
         wait_state: &mut dyn std::any::Any,
     ) -> Result<WaitOutcome, AppError> {
-        if deadline.is_expired() {
-            return Err(deadline.timeout_error());
-        }
         let Some(wait_state) = wait_state.downcast_mut::<MirrorWaitState>() else {
             return Err(AppError::internal("Mirror wait state type mismatch"));
         };
+        if slice.is_expired() {
+            return Err(if outer.is_expired() {
+                slice.timeout_error()
+            } else {
+                wait_timeout_error(condition, wait_state, slice)
+            });
+        }
         let before = self.before_verify(tab);
-        let result = self.wait_model_with(tab, condition, deadline, wait_state);
-        let verified = self.verify_settle(tab, before.as_ref(), deadline);
+        let result = self.wait_model_with(tab, condition, (slice, outer), wait_state);
+        let verified = self.verify_settle(tab, before.as_ref(), slice);
         result.and_then(|outcome| verified.map(|()| outcome))
     }
 
@@ -63,33 +67,34 @@ impl MirrorEngine {
         &mut self,
         tab: &TabId,
         condition: &WaitFor,
-        deadline: Deadline,
+        (slice, outer): (Deadline, Deadline),
         wait_state: &mut MirrorWaitState,
     ) -> Result<WaitOutcome, AppError> {
-        self.hold(tab, deadline)?;
+        self.hold(tab, slice)?;
         if matches!(condition, WaitFor::Idle) {
-            self.sync(tab, deadline)?;
+            self.sync(tab, slice)?;
             self.tabs
                 .get_mut(tab)
                 .ok_or_else(|| AppError::stale_ref(tab))?
                 .event_log
                 .watch_idle(Some(Instant::now()));
-            let result = self.poll_wait(tab, condition, deadline, wait_state);
+            let result = self.poll_wait(tab, condition, (slice, outer), wait_state);
             if let Some(state) = self.tabs.get_mut(tab) {
                 state.event_log.watch_idle(None);
             }
             return result;
         }
-        self.poll_wait(tab, condition, deadline, wait_state)
+        self.poll_wait(tab, condition, (slice, outer), wait_state)
     }
 
     fn poll_wait(
         &mut self,
         tab: &TabId,
         condition: &WaitFor,
-        deadline: Deadline,
+        (slice, outer): (Deadline, Deadline),
         wait_state: &mut MirrorWaitState,
     ) -> Result<WaitOutcome, AppError> {
+        let deadline = slice;
         if matches!(condition, WaitFor::Download) {
             crate::enable_downloads(
                 self.connection.connection(),
@@ -162,14 +167,20 @@ impl MirrorEngine {
                         if let Some(id) = id
                             && label != "gone"
                         {
-                            let (page, token) = self.token(tab, id, deadline)?;
-                            let (live_secret, matches) = super::password::value_probe(
-                                self.connection.connection(),
-                                &page,
-                                &token,
-                                expected,
-                                deadline,
-                            )?;
+                            let probed = self.token(tab, id, deadline).and_then(|(page, token)| {
+                                super::password::value_probe(
+                                    self.connection.connection(),
+                                    &page,
+                                    &token,
+                                    expected,
+                                    deadline,
+                                )
+                            });
+                            let (live_secret, matches) = match probed {
+                                Ok(probed) => probed,
+                                Err(error) if slice_timeout(&error, slice, outer) => break,
+                                Err(error) => return Err(error),
+                            };
                             wait_state.seen_secret |= is_secret || live_secret;
                             wait_state.secret = wait_state.seen_secret;
                             if wait_state.secret {
@@ -194,32 +205,44 @@ impl MirrorEngine {
             }
             std::thread::sleep(deadline.remaining().min(Duration::from_millis(20)));
         }
-        Err(match condition {
-            WaitFor::Text(text) => timed_out(&format!("text {text:?} to appear"), deadline),
-            WaitFor::Gone(text) => timed_out(&format!("text {text:?} to go"), deadline),
-            WaitFor::Url(part) => timed_out(&format!("the address to contain {part:?}"), deadline),
-            WaitFor::Idle => timed_out("the network to go quiet", deadline),
-            WaitFor::Element { target, state } => {
-                let state = if wait_state.secret && matches!(state, ElementState::Value(_)) {
-                    format!("value {HIDDEN_VALUE:?}")
-                } else {
-                    state.describe()
-                };
-                let target = match target {
-                    Target::Id(_) => "{ref}".to_owned(),
-                    Target::Locate(locator) => locator.describe(),
-                    _ => return Err(target_kind()),
-                };
-                timed_out(&format!("{target} to be {state}"), deadline).with_details(
-                    json!({"kind": "wait_timeout", "state": state, "now": wait_state.now}),
-                )
-            }
-            WaitFor::Download => AppError::timeout(format!(
-                "no download started or finished within {} ms",
-                deadline.elapsed().as_millis()
-            ))
-            .with_details(json!({"kind": "download_timeout", "timeout_ms": deadline.timeout_ms()})),
-        })
+        Err(wait_timeout_error(condition, wait_state, deadline))
+    }
+}
+
+fn slice_timeout(error: &AppError, slice: Deadline, outer: Deadline) -> bool {
+    tabref_cdp::is_timeout(error) && slice.is_expired() && !outer.is_expired()
+}
+
+fn wait_timeout_error(
+    condition: &WaitFor,
+    wait_state: &MirrorWaitState,
+    deadline: Deadline,
+) -> AppError {
+    match condition {
+        WaitFor::Text(text) => timed_out(&format!("text {text:?} to appear"), deadline),
+        WaitFor::Gone(text) => timed_out(&format!("text {text:?} to go"), deadline),
+        WaitFor::Url(part) => timed_out(&format!("the address to contain {part:?}"), deadline),
+        WaitFor::Idle => timed_out("the network to go quiet", deadline),
+        WaitFor::Element { target, state } => {
+            let state = if wait_state.secret && matches!(state, ElementState::Value(_)) {
+                format!("value {HIDDEN_VALUE:?}")
+            } else {
+                state.describe()
+            };
+            let target = match target {
+                Target::Id(_) => "{ref}".to_owned(),
+                Target::Locate(locator) => locator.describe(),
+                _ => return target_kind(),
+            };
+            timed_out(&format!("{target} to be {state}"), deadline).with_details(
+                json!({"kind": "wait_timeout", "state": state, "now": wait_state.now}),
+            )
+        }
+        WaitFor::Download => AppError::timeout(format!(
+            "no download started or finished within {} ms",
+            deadline.elapsed().as_millis()
+        ))
+        .with_details(json!({"kind": "download_timeout", "timeout_ms": deadline.timeout_ms()})),
     }
 }
 
