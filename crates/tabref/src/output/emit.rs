@@ -53,12 +53,11 @@ pub(crate) fn error_text(error: &AppError) -> String {
     {
         text.push_str(&format!("warning: {warning}\n"));
     }
-    if let Some(details) = error.details.as_ref().filter(|details| {
-        details["format_03"].is_string()
-            || details.as_object().is_some_and(|fields| {
-                fields.len() == 1 && fields.get("text").is_some_and(serde_json::Value::is_string)
-            })
-    }) && let Some(rendered) = details["text"].as_str()
+    if let Some(details) = error
+        .details
+        .as_ref()
+        .filter(|details| details["format_03"].is_string())
+        && let Some(rendered) = details["text"].as_str()
     {
         text.push_str(rendered.trim_end_matches('\n'));
         return text;

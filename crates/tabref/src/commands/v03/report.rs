@@ -162,7 +162,7 @@ pub(super) fn batch_failure(
         {
             error.disposition = DeliverySemantics::uncertain();
         }
-        error.details = Some(json!({ "text": text }));
+        error.details = Some(json!({ "format_03": "", "text": text }));
         return Ok(error);
     }
     let encoded = error
@@ -210,12 +210,10 @@ fn batch_text(steps: &[StepReport], failure: &str, skipped: usize) -> String {
 }
 
 pub(super) fn is_formatted(error: &AppError) -> bool {
-    error.details.as_ref().is_some_and(|details| {
-        details["format_03"].is_string()
-            || details.as_object().is_some_and(|fields| {
-                fields.len() == 1 && fields.get("text").is_some_and(serde_json::Value::is_string)
-            })
-    })
+    error
+        .details
+        .as_ref()
+        .is_some_and(|details| details["format_03"].is_string())
 }
 
 pub(super) fn carry_error<E: Serialize>(
@@ -234,7 +232,7 @@ pub(super) fn carry_error<E: Serialize>(
             error.details = Some(serde_json::json!({ "format_03": json, "text": text }));
         }
     } else {
-        error.details = Some(serde_json::json!({ "text": text }));
+        error.details = Some(serde_json::json!({ "format_03": "", "text": text }));
     }
     error
 }
@@ -304,7 +302,7 @@ mod tests {
         );
         assert_eq!(
             error.details,
-            Some(json!({"text": "error ref_malformed: gone"}))
+            Some(json!({"format_03": "", "text": "error ref_malformed: gone"}))
         );
     }
 }
