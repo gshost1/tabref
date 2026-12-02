@@ -9,3 +9,22 @@
 - Important dependency found: `RefIndex::load` validates index numbers against the global `refs-next` counter (`n < next`). Per-tab books now carry their own `next`, but index validation still depends on the global counter file.
 - Important test isolation risk found: `ref_book_tests.rs` names every temporary state directory `tabref-v03-<pid>-<SystemTime nanos>`. There is no process-local atomic discriminator, so simultaneous or rapid `State::new()` calls can collide on platforms with coarse clock granularity. One existing test intentionally removes `refs-next`; if it shares a directory with the flaky test, the index can be rewritten correctly and then still be sanitized to empty because number 1 is not below the missing counter's default value of 1. This matches the observed `Err(StaleRef)` exactly.
 - Next: prove the missing-counter mechanism deterministically, assess whether collision alone explains the macOS-only scheduling dependency, and fix both the production invariant and test isolation if both are implicated.
+
+## Checkpoint 2: deterministic reproduction
+
+- Baseline on Linux: `cargo test --locked -p tabref v03::ref_book_tests::garbage_and_oversized_indices_recover_on_the_next_book_save -- --nocapture` passes.
+- Added focused regression `saving_a_changed_book_repairs_the_counter_its_index_needs` in `crates/tabref/src/view/v03/ref_book_recovery_tests.rs`. It follows the flaky test exactly, except it deterministically removes `refs-next` after damaging the index and before the rename-only print.
+- Before any implementation fix it fails with the exact CI shape: left `Err(StaleRef)`, right `Ok(("a", NodeId(42)))`.
+- Mechanism: the rename-only print reuses ref 1, so `Numbering::finish` has no new allocation and does not rewrite `refs-next`; `TabRefs::save` still rewrites the damaged index, but subsequent `RefIndex::load` calls validate `1 < next_number()`. With `refs-next` missing, `next_number()` defaults to 1, so the legitimate entry is discarded and the owner lookup becomes stale.
+- The CI trigger hypothesis is test-state collision, not APFS rename visibility: test directories are named only with pid plus wall-clock nanoseconds. macOS has much coarser practical clock resolution than Linux, and these tests start concurrently with no sleeps. A collision with `reopening_an_unchanged_book_does_not_open_the_counter_or_its_lock` is especially damaging because that test intentionally deletes `refs-next`.
+
+## Checkpoint 3: fix and stress evidence
+
+- First-attempt CI logs remain available. The failure was in the `golden_reply` test binary, which includes `../src/view/v03/mod.rs`; that explains the `tests/../src` path in the panic.
+- In that same binary, `reopening_an_unchanged_book_does_not_open_the_counter_or_its_lock` finished at `2026-12-02T07:42:02.936356Z`; `garbage_and_oversized_indices_recover_on_the_next_book_save` failed at `07:42:02.937002Z`. They were executing concurrently. The former is the only ref-book test that intentionally deletes `refs-next`.
+- The Windows first-attempt failure was in unrelated live download tests, not the ref-book unit/golden tests, so it does not contradict the macOS-only pattern.
+- macOS realtime clock resolution is effectively microseconds even when represented as nanoseconds; Linux measurements here showed adjacent `SystemTime::now()` calls advancing by tens of nanoseconds. This makes same-tick temporary directory names a macOS-plausible, sleep-free race among the parallel tests.
+- Implementation fix: `TabRefs::save` now repairs the shared counter to at least the book's own `next` while holding the numbering lock and before loading/sanitizing the index. This preserves the invariant that every persisted book entry is below the global counter used for index validation.
+- Test isolation fix: `State::new()` now includes a process-local atomic sequence in addition to pid and wall time.
+- The recovery tests were moved into the owned sibling `ref_book_recovery_tests.rs` so the original file remains below the 400-line source-shape cap.
+- Verification so far: all 14 ref-book tests pass. Direct test-binary stress: 200 parallel ref-book iterations passed in 35s, followed by 200 deterministic counter-loss regression iterations passed.

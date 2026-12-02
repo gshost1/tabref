@@ -1,16 +1,22 @@
 #![allow(clippy::unwrap_used)]
 
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, OpenOptions, TryLockError};
 use std::path::PathBuf;
 use std::sync::Barrier;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tabref_core::RefStore;
 use tabref_core::contract::{Control, Item, NodeId, PageModel};
 
-use super::counter::book::{BOOK_IO, MAX_BOOK_BYTES, read_book_state, tab_key};
+use super::counter::book::{BOOK_IO, read_book_state, tab_key};
 use super::counter::{allocate, next_number, write_next_number};
 use super::{RefBook, RefError, ViewOptions, render_view};
+
+#[path = "ref_book_recovery_tests.rs"]
+mod recovery_tests;
+
+static STATE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 struct State(PathBuf);
 
@@ -20,7 +26,11 @@ impl State {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        Self(std::env::temp_dir().join(format!("tabref-v03-{}-{suffix}", std::process::id())))
+        let sequence = STATE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        Self(std::env::temp_dir().join(format!(
+            "tabref-v03-{}-{suffix}-{sequence}",
+            std::process::id()
+        )))
     }
 
     fn store(&self) -> RefStore {
@@ -278,54 +288,6 @@ fn old_ref_files_are_ignored_without_resetting_the_session_counter() {
     let mut fresh = RefBook::open(fresh_state.store(), "a");
     print(&mut fresh, &[control(42)]);
     assert_eq!(fresh.resolve("a", "e1"), Ok(NodeId(42)));
-}
-
-fn damage(store: &RefStore, key: &str, oversized: bool) {
-    if oversized {
-        File::create(store.base_dir().join(key))
-            .unwrap()
-            .set_len(MAX_BOOK_BYTES + 1)
-            .unwrap();
-    } else {
-        store.write_state(key, "not JSON").unwrap();
-    }
-}
-
-#[test]
-fn garbage_and_oversized_books_recover_without_reusing_refs() {
-    for oversized in [false, true] {
-        let state = State::new();
-        let store = state.store();
-        print(&mut RefBook::open(store.clone(), "a"), &[control(42)]);
-        damage(&store, &tab_key("a"), oversized);
-        let mut book = RefBook::open(store.clone(), "a");
-        assert_eq!(book.resolve("a", "e1"), Err(RefError::StaleRef));
-        print(&mut book, &[control(42)]);
-        let book = RefBook::open(store, "a");
-        assert_eq!(book.resolve("a", "e2"), Ok(NodeId(42)));
-        assert_eq!(book.resolve("a", "e1"), Err(RefError::StaleRef));
-    }
-}
-
-#[test]
-fn garbage_and_oversized_indices_recover_on_the_next_book_save() {
-    for oversized in [false, true] {
-        let state = State::new();
-        let store = state.store();
-        let mut old = control(42);
-        print(&mut RefBook::open(store.clone(), "a"), &[old.clone()]);
-        damage(&store, "refs-v03-index", oversized);
-        assert_eq!(
-            RefBook::open(store.clone(), "b").owner("e1"),
-            Err(RefError::StaleRef)
-        );
-        old.name = "Updated name".to_owned();
-        print(&mut RefBook::open(store.clone(), "a"), &[old]);
-        assert_eq!(
-            RefBook::open(store, "b").owner("e1"),
-            Ok(("a".to_owned(), NodeId(42)))
-        );
-    }
 }
 
 #[test]
