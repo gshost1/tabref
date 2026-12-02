@@ -12,7 +12,9 @@ use tabref_core::{AppError, Deadline, RefEntry, RefId, RefMap, RefStore, new_sna
 use tabref_page::engine::{LegacyEngine, control_id};
 use tabref_page::{ElementToken, ScrollOutcome};
 
-use super::{PAGE_STEP, end_summary, not_found_head, report, run_loop};
+use super::{
+    PAGE_STEP, ScrollLoop, TargetSpec, direct_loop, end_summary, not_found_head, report, run_loop,
+};
 use crate::commands::legacy_receipt::scroll_loop_data;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
@@ -26,9 +28,15 @@ fn normal_scroll_until_and_to_end_match_direct_02() {
     assert_parity(
         Some(NEEDLE),
         false,
+        true,
         "\"Never present\" is not on the page after 2 scrolls; stopped at the bottom",
     );
-    assert_parity(None, false, "scrolled down 2 times; stopped at the bottom");
+    assert_parity(
+        None,
+        false,
+        true,
+        "scrolled down 2 times; stopped at the bottom",
+    );
 }
 
 #[test]
@@ -36,11 +44,28 @@ fn removed_anchor_time_cap_matches_direct_02() {
     assert_parity(
         Some(NEEDLE),
         true,
+        true,
         "\"Never present\" is not on the page after 2 scrolls; stopped at the time cap (8 s or session deadline); more may load",
     );
 }
 
-fn assert_parity(until: Option<&str>, remove_anchor: bool, text: &str) {
+#[test]
+fn page_scroll_until_and_to_end_match_direct_02() {
+    assert_parity(
+        Some(NEEDLE),
+        false,
+        false,
+        "\"Never present\" is not on the page after 2 scrolls; stopped at the bottom",
+    );
+    assert_parity(
+        None,
+        false,
+        false,
+        "scrolled down 2 times; stopped at the bottom",
+    );
+}
+
+fn assert_parity(until: Option<&str>, remove_anchor: bool, in_container: bool, text: &str) {
     let tab = "T".to_owned();
     let page = PageSession {
         target_id: tab.clone(),
@@ -63,21 +88,40 @@ fn assert_parity(until: Option<&str>, remove_anchor: bool, text: &str) {
     let mut map = RefMap::new(&tab, URL);
     let element = map.push(entry.clone());
     store.save(&snapshot, &map).unwrap();
-    let target = RefId::new(snapshot, element).to_string();
+    let target = in_container.then(|| RefId::new(snapshot, element).to_string());
     let (direct_connection, direct_sent, deadline) = script(remove_anchor);
-    let mut session = Session::with_scripted_page(direct_connection, store, page.clone(), deadline);
+    let mut session =
+        Session::with_scripted_page(direct_connection, store.clone(), page.clone(), deadline);
+    let input = ScrollLoop::new("down", None, until).unwrap();
+    let spec = target
+        .as_deref()
+        .map(|target| TargetSpec::from_arg(target).unwrap());
+    let (total, head) = direct_loop(&mut session, spec.as_ref(), &input, deadline).unwrap();
+    let direct = input
+        .render(&mut session, in_container, total, head)
+        .unwrap();
+    assert_eq!(direct.text, text);
+    assert_eq!(direct.data["steps"], 2);
+    assert_eq!(direct.data["end_confirmed"], !remove_anchor);
+
+    let (candidate_connection, candidate_sent, deadline) = script(remove_anchor);
+    let mut session =
+        Session::with_scripted_page(candidate_connection, store, page.clone(), deadline);
     let words = until.map(|text| [text.to_owned()]);
-    let direct = run_loop(
+    let mut candidate = run_loop(
         &mut session,
         "down",
-        Some(&target),
+        target.as_deref(),
         None,
         (words.as_ref().map(<[_; 1]>::as_slice), until.is_none()),
     )
     .unwrap();
-    assert_eq!(direct.text, text);
-    assert_eq!(direct.data["steps"], 2);
-    assert_eq!(direct.data["end_confirmed"], !remove_anchor);
+    assert_eq!(
+        *candidate_sent.lock().unwrap(),
+        *direct_sent.lock().unwrap()
+    );
+    assert_eq!(candidate.text.as_bytes(), direct.text.as_bytes());
+    candidate.data["quiet_ms"] = json!(0);
 
     let (mut connection, engine_sent, deadline) = script(remove_anchor);
     let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
@@ -93,7 +137,11 @@ fn assert_parity(until: Option<&str>, remove_anchor: bool, text: &str) {
     let engine = engine
         .act(
             &tab,
-            Target::Id(id),
+            if in_container {
+                Target::Id(id)
+            } else {
+                Target::Page
+            },
             Action::Scroll(scroll),
             ActOptions::default(),
             deadline,
@@ -106,7 +154,7 @@ fn assert_parity(until: Option<&str>, remove_anchor: bool, text: &str) {
         Some(Readback::Scroll {
             moved_px: 600,
             at_end: direct.data["at_end"].as_bool().unwrap(),
-            site: "element".into(),
+            site: if in_container { "element" } else { "page" }.into(),
         })
     );
     let mut legacy = engine.legacy.unwrap();
@@ -114,6 +162,10 @@ fn assert_parity(until: Option<&str>, remove_anchor: bool, text: &str) {
     assert_eq!(rendered.text.as_bytes(), direct.text.as_bytes());
     let mut direct_data = direct.data.clone();
     direct_data["quiet_ms"] = json!(0);
+    assert_eq!(
+        serde_json::to_vec(&candidate.data).unwrap(),
+        serde_json::to_vec(&direct_data).unwrap()
+    );
     assert_eq!(
         serde_json::to_vec(&rendered.data).unwrap(),
         serde_json::to_vec(&direct_data).unwrap()
@@ -277,6 +329,12 @@ impl CdpTransport for ScrollScript {
             "Runtime.callFunctionOn" => {
                 self.call_function(params["functionDeclaration"].as_str().unwrap())
             }
+            "Runtime.evaluate" => self.call_function(
+                params["expression"]
+                    .as_str()
+                    .unwrap()
+                    .trim_start_matches('('),
+            ),
             "Runtime.releaseObject" | "Network.enable" => json!({}),
             "Network.disable" => {
                 self.delay_reply = self.detached_anchor;

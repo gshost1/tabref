@@ -28,6 +28,7 @@ pub(crate) mod focus;
 pub(crate) mod hover;
 pub(crate) mod js;
 pub(crate) mod kept_download;
+mod legacy_action;
 mod legacy_engine_call;
 #[allow(dead_code)]
 mod legacy_receipt;
@@ -215,6 +216,9 @@ fn dispatch_with_caller(
 }
 
 fn dispatch_v02(session: &mut Session, command: &Command) -> Result<Outcome, AppError> {
+    if let Some(outcome) = legacy_action::run(session, command)? {
+        return Ok(outcome);
+    }
     match command {
         Command::Open {
             url,
