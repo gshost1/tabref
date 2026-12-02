@@ -549,7 +549,11 @@ def argument_parser():
 
 
 def parse_args(argv=None):
-    return argument_parser().parse_args(argv)
+    ap = argument_parser()
+    a = ap.parse_args(argv)
+    if a.tabref_engine == "mirror" and a.tabref_format != "0.3":
+        ap.error("--tabref-engine mirror needs --tabref-format 0.3: format 0.2 always runs on LegacyEngine")
+    return a
 
 
 def main(argv=None):

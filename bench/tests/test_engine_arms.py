@@ -45,7 +45,8 @@ class ArgumentTests(unittest.TestCase):
         self.assertEqual(run_web.tabref_row_fields(a), {"tabref_engine": "mirror", "tabref_format": "0.3"})
 
     def test_invalid_values_are_rejected(self):
-        for args in (["--tabref-engine", "other"], ["--tabref-format", "0.4"]):
+        for args in (["--tabref-engine", "other"], ["--tabref-format", "0.4"], ["--tabref-engine", "mirror"],
+                     ["--tabref-engine", "mirror", "--tabref-format", "0.2"]):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 run_web.parse_args(args)
 
@@ -130,6 +131,13 @@ class WrapperTests(unittest.TestCase):
                 p = self.invoke("skill", ho_format=ho_format)
                 self.assertEqual(p.returncode, 0, p.stderr)
                 self.assertEqual(self.read_args(), ["skill"])
+
+    def test_a_caller_given_format_is_not_doubled(self):
+        for args in (("--format", "0.2", "--help"), ("skill", "--format=0.2"), ("--format", "0.3", "skill")):
+            with self.subTest(args=args):
+                p = self.invoke(*args, ho_format="0.3")
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertEqual(self.read_args(), list(args))
 
     def test_connect_is_still_refused_when_the_caller_passes_format(self):
         for args in (("--format", "0.2", "connect", "--user-chrome"), ("--format=0.2", "connect", "--user-chrome")):
