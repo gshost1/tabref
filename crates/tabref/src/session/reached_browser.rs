@@ -1,8 +1,9 @@
 use tabref_cdp::{BrowserEndpoint, EndpointSource, LaunchedBrowser, same_browser_run};
 use tabref_core::RefStore;
 
+use super::browser_choice::BrowserRecords;
 use super::launch_check::{LaunchCheck, launched_check};
-use super::launch_record::load_launched;
+use super::launch_record::parse_launched;
 
 /// The browser a [`Session`](super::Session) reached, and whether tabref
 /// launched it, decided once when the session opens.
@@ -17,9 +18,15 @@ impl ReachedBrowser {
     /// launch record (whose listener was checked then), or when the record
     /// names it (see [`names_endpoint`]). A record whose browser died, or
     /// whose port another browser took, does not count.
-    pub(crate) fn new(endpoint: BrowserEndpoint, store: &RefStore) -> Self {
+    pub(crate) fn new(
+        endpoint: BrowserEndpoint,
+        store: &RefStore,
+        records: &BrowserRecords,
+    ) -> Self {
         let launched = endpoint.source == EndpointSource::Launched
-            || load_launched(store)
+            || records
+                .launched(store)
+                .and_then(parse_launched)
                 .is_some_and(|record| names_endpoint(&record, &endpoint, launched_check));
         Self { endpoint, launched }
     }

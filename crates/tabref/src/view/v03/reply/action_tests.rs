@@ -84,6 +84,85 @@ fn navigation_keeps_the_line_and_full_view_even_with_many_changes() {
 }
 
 #[test]
+fn navigation_labels_untitled_pages_and_keeps_the_reload_suffix() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../tests/golden/0.3/reply/b6-navigate.json"
+    ))
+    .unwrap();
+    let action = serde_json::from_value(fixture["action"].clone()).unwrap();
+    let mut outcome: ActionOutcome = serde_json::from_value(fixture["outcome"].clone()).unwrap();
+    let mut look: Look = serde_json::from_value(fixture["look"].clone()).unwrap();
+    let url = "https://fixture.test/cart?token=se%20cret%E2%9C%93&x=a%2Fb";
+    look.model.url = url.to_owned();
+    let Since::Changes(changes) = &mut outcome.changes else {
+        panic!("the navigation fixture requires changes");
+    };
+    changes.records = vec![tabref_core::contract::Change::Title {
+        old: "Start".into(),
+        new: "fixture.test/cart?token=se cret✓&x=a%2Fb".into(),
+    }];
+    for (title, url_before, expected) in [
+        ("", "https://fixture.test/start", "(untitled)"),
+        (url, "https://fixture.test/start", "(untitled)"),
+        (
+            "https://fixture.test/cart?token=se cret✓&x=a/b",
+            "https://fixture.test/start",
+            "(untitled)",
+        ),
+        (
+            "fixture.test/cart?token=se cret✓&x=a%2Fb",
+            "https://fixture.test/start",
+            "(untitled)",
+        ),
+        (url, url, "(untitled); page reloaded"),
+        ("Cart", "https://fixture.test/start", "\"Cart\""),
+    ] {
+        look.model.title = title.to_owned();
+        let input = ActionReply {
+            action: &action,
+            outcome: &outcome,
+            look: &look,
+            before: None,
+            url_before,
+            cursor: None,
+            since_cursor: None,
+            notes: &[],
+            new_tab: None,
+            downloads: &BTreeMap::new(),
+        };
+        let mut refs = RefBook::memory(&look.model.tab, 1, Default::default());
+        let reply = render_action(&input, &mut refs);
+        let navigation = format!("-> /cart?token=REDACTED&x=a%2Fb {expected}");
+        assert!(
+            reply.text.lines().any(|line| line == navigation),
+            "{}",
+            reply.text
+        );
+        assert!(
+            reply.digest.ends_with(&format!("; {navigation}")),
+            "{}",
+            reply.digest
+        );
+        let json = serde_json::to_value(super::super::action_json(
+            "tabref do click",
+            &reply,
+            &input,
+            &refs,
+        ))
+        .unwrap();
+        assert_eq!(
+            json["data"]["outcome"]["changes"]["changes"]["records"][0]["title"]["new"],
+            ""
+        );
+        assert_eq!(
+            json["data"]["changes"]["changes"]["records"][0]["title"]["old"],
+            "Start"
+        );
+        assert!(!json.to_string().contains("se cret✓"), "{json}");
+    }
+}
+
+#[test]
 fn missing_after_look_keeps_the_receipt_without_a_view_or_cursor_update() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../tests/golden/0.3/reply/a75-since-gone.json"

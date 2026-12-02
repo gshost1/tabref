@@ -5,7 +5,7 @@ use tabref_core::contract::{
 };
 
 use super::super::super::RefBook;
-use super::super::super::metadata::{frames_line, truncation_line};
+use super::super::super::metadata::{frames_line, is_untitled, title_urls, truncation_line};
 use super::super::super::tokens::short_address;
 use super::super::Cursor;
 use super::super::cursor::document_order;
@@ -63,6 +63,7 @@ fn insert_children<'a>(parent: &'a Block, entries: &mut HashMap<NodeId, Entry<'a
 
 pub(super) struct RecordContext<'a> {
     model: &'a PageModel,
+    title_urls: (&'a str, &'a str),
     before: Option<&'a PageModel>,
     cursor: &'a Cursor,
     current: HashMap<NodeId, Entry<'a>>,
@@ -78,7 +79,7 @@ pub(super) struct RecordContext<'a> {
 impl<'a> RecordContext<'a> {
     pub(super) fn new(
         delta: &Delta<'a>,
-        changes: &ChangeSet,
+        changes: &'a ChangeSet,
         cursor: &'a Cursor,
         refs: &'a mut RefBook,
     ) -> Self {
@@ -97,6 +98,7 @@ impl<'a> RecordContext<'a> {
         };
         let mut context = Self {
             model,
+            title_urls: title_urls(&changes.records, &model.url),
             before,
             cursor,
             current: index(model),
@@ -292,7 +294,11 @@ impl<'a> RecordContext<'a> {
             }
             Change::Moved { id, parent, .. } => return self.moved(position, *id, *parent),
             Change::Title { old, new } => (
-                format!("~ title {} -> {}", quoted_label(old), quoted_label(new)),
+                format!(
+                    "~ title {} -> {}",
+                    title_label(old, self.title_urls.0),
+                    title_label(new, self.title_urls.1)
+                ),
                 vec![],
                 Kind::Text,
             ),
@@ -345,6 +351,14 @@ fn in_block(block: Option<&Block>, model: &PageModel) -> String {
         .and_then(|block| block.label.as_deref())
         .map(|label| format!("in {}: ", quoted_label(label)))
         .unwrap_or_default()
+}
+
+fn title_label(title: &str, url: &str) -> String {
+    if is_untitled(title, url) {
+        "(untitled)".into()
+    } else {
+        quoted_label(title)
+    }
 }
 
 fn url_change(old: &str, new: &str) -> String {

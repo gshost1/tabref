@@ -45,6 +45,23 @@ pub fn select_option(
     choice: &str,
     deadline: Deadline,
 ) -> Result<SelectOutcome, AppError> {
+    let (options, index) = resolve_option(connection, session, token, choice, deadline)?;
+    choose_option(
+        connection,
+        session,
+        token,
+        (choice, &options, index),
+        deadline,
+    )
+}
+
+fn resolve_option(
+    connection: &mut CdpConnection,
+    session: &PageSession,
+    token: &ElementToken,
+    choice: &str,
+    deadline: Deadline,
+) -> Result<(Vec<OptionEntry>, usize), AppError> {
     let read = call_on_element(
         connection,
         session,
@@ -67,6 +84,16 @@ pub fn select_option(
         OptionPick::Chosen(index) => index,
         other => return Err(refused(&options, choice, &other)),
     };
+    Ok((options, index))
+}
+
+fn choose_option(
+    connection: &mut CdpConnection,
+    session: &PageSession,
+    token: &ElementToken,
+    (choice, options, index): (&str, &[OptionEntry], usize),
+    deadline: Deadline,
+) -> Result<SelectOutcome, AppError> {
     let outcome = with_element(
         connection,
         session,

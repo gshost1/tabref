@@ -1,11 +1,11 @@
 use tabref_core::contract::{Action, Deadline, NodeId, Refusal, ScrollTo, TabId, Target};
 use tabref_core::{AppError, ErrorCode};
 
+use super::super::shared::refusals::{refusal, target_kind, with_fresh_marker};
 use super::{
     LegacyEngine,
     id::element_id,
     refusal_details::{ControlDetails, ResolutionDetails},
-    refusals::{refusal, target_kind, with_fresh_marker},
 };
 use crate::locate::locate_node::locate_with_candidates;
 use crate::{ElementToken, LocateIntent, PageSession, locate, snapshot_page_within_budget};
@@ -16,6 +16,7 @@ pub(super) struct Resolved {
     pub(super) id: NodeId,
     pub(super) subject: String,
     pub(super) known: Vec<String>,
+    pub(super) css_file_input: Option<bool>,
 }
 
 pub(super) enum ResolvedTarget {
@@ -39,7 +40,10 @@ pub(super) enum RefResolution {
 }
 
 #[allow(clippy::result_large_err)]
-pub(super) fn validate_request(action: Option<&Action>, deadline: Deadline) -> Result<(), Refusal> {
+pub(in crate::engine) fn validate_request(
+    action: Option<&Action>,
+    deadline: Deadline,
+) -> Result<(), Refusal> {
     if deadline.is_expired() {
         return Err(refusal(deadline.timeout_error()));
     }
@@ -60,7 +64,7 @@ impl LegacyEngine<'_> {
         tab: &TabId,
         target: &Target,
         action: Option<&Action>,
-        acting: bool,
+        wait_for_shown: bool,
         deadline: Deadline,
         details: &mut ResolutionDetails,
     ) -> Result<ResolvedTarget, Refusal> {
@@ -69,12 +73,14 @@ impl LegacyEngine<'_> {
         {
             let (id, page, token) = self.scroll_block(tab, label, deadline)?;
             if !matches!(action, Some(Action::Scroll(ScrollTo::Into(_)))) {
+                self.acted_token = Some(token.clone());
                 return Ok(ResolvedTarget::Element(Resolved {
                     id,
                     page,
                     token,
                     subject: label.clone(),
                     known: Vec::new(),
+                    css_file_input: None,
                 }));
             }
         }
@@ -83,7 +89,7 @@ impl LegacyEngine<'_> {
                 .resolve_control(
                     tab,
                     &Target::Id(*id),
-                    (LocateIntent::Click, acting),
+                    (LocateIntent::Click, wait_for_shown),
                     deadline,
                     Some(details),
                 )
@@ -99,21 +105,34 @@ impl LegacyEngine<'_> {
             }
             Target::Css(selector) if action.is_some() => {
                 let page = self.attach(tab, deadline).map_err(refusal)?;
-                let token =
-                    super::upload_css::resolve(self.connection, &page, selector, acting, deadline)
-                        .map_err(refusal)?;
+                let (token, file_input) = super::super::shared::upload_css::resolve(
+                    self.connection,
+                    &page,
+                    selector,
+                    deadline,
+                )
+                .map_err(refusal)?;
+                self.acted_token = Some(token.clone());
                 return Ok(ResolvedTarget::Element(Resolved {
                     id: super::control_id(&token),
                     page,
                     token,
                     subject: selector.clone(),
                     known: Vec::new(),
+                    css_file_input: Some(file_input),
                 }));
             }
             _ => {}
         }
-        let mut find =
-            |intent| self.resolve_control(tab, target, (intent, acting), deadline, Some(details));
+        let mut find = |intent| {
+            self.resolve_control(
+                tab,
+                target,
+                (intent, wait_for_shown),
+                deadline,
+                Some(details),
+            )
+        };
         let result = match action {
             Some(Action::Focus) if matches!(target, Target::Locate(_)) => field_then_control(find),
             Some(Action::Fill { .. } | Action::Type { .. } | Action::Append { .. }) => {
@@ -191,7 +210,9 @@ impl LegacyEngine<'_> {
         if let (Some(details), Some((role, name))) = (details.as_deref_mut(), identity) {
             *details = Some(ControlDetails::new(id, role, name.as_deref()));
         }
-        if let Some((role, name)) = identity {
+        if !self.mirror_action
+            && let Some((role, name)) = identity
+        {
             let mut live = crate::read_node_identity(self.connection, &page, &token, deadline)
                 .map_err(with_fresh_marker)?;
             if (&live.role != role || live.identity_name() != name.as_deref())
@@ -275,7 +296,19 @@ impl LegacyEngine<'_> {
                         .inspect_err(|_| {
                         details.candidates = candidates
                             .into_iter()
-                            .filter_map(ControlDetails::candidate)
+                            .filter_map(|node| {
+                                let token =
+                                    ElementToken::parse(node.identity.retained_object.as_deref()?)
+                                        .ok()?;
+                                let id = super::control_id(&token);
+                                if self.mirror_action {
+                                    self.tokens
+                                        .entry(tab.clone())
+                                        .or_default()
+                                        .insert(id, token);
+                                }
+                                Some(ControlDetails::from_node(id, node))
+                            })
                             .collect();
                     })?
                 } else {
@@ -315,13 +348,21 @@ impl LegacyEngine<'_> {
             details.token = Some(token.clone());
             details.addressed = Some(id);
         }
+        if self.mirror_action {
+            self.tokens
+                .entry(tab.clone())
+                .or_default()
+                .insert(id, token.clone());
+        }
         let page = self.attach(&token.target_id, deadline)?;
+        self.acted_token = Some(token.clone());
         Ok(Resolved {
             token,
             page,
             id,
             subject,
             known,
+            css_file_input: None,
         })
     }
 }

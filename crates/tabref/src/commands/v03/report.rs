@@ -16,6 +16,14 @@ pub(super) struct StepReport {
 }
 
 impl StepReport {
+    pub(super) fn plain(text: String) -> Self {
+        Self {
+            text,
+            digest: None,
+            data: Value::Null,
+        }
+    }
+
     pub(super) fn read(report: &Outcome) -> Result<Self, AppError> {
         Ok(serde_json::from_str(
             report.data["format_03"]
@@ -55,26 +63,37 @@ struct Success<'a> {
 }
 
 pub(super) fn success(
+    include_json: bool,
     command: &str,
     text: String,
     digest: Option<&str>,
-    data: Value,
+    data: impl FnOnce() -> Value,
 ) -> Result<Outcome, AppError> {
+    if !include_json {
+        return Ok(Outcome::new(text, Value::Null));
+    }
     let reply = Success {
         version: "0.3",
         ok: true,
         command,
         text: &text,
         digest,
-        data,
+        data: data(),
     };
-    encoded(text.clone(), &reply)
+    encoded(true, text.clone(), || reply)
 }
 
-pub(super) fn encoded(text: String, envelope: &impl Serialize) -> Result<Outcome, AppError> {
+pub(super) fn encoded<E: Serialize>(
+    include_json: bool,
+    text: String,
+    envelope: impl FnOnce() -> E,
+) -> Result<Outcome, AppError> {
+    if !include_json {
+        return Ok(Outcome::new(text, Value::Null));
+    }
     Ok(Outcome::new(
         text,
-        json!({"format_03": serde_json::to_string(envelope)?}),
+        json!({"format_03": serde_json::to_string(&envelope())?}),
     ))
 }
 
@@ -109,15 +128,12 @@ pub(super) fn display(error: &AppError) -> ErrorDisplay {
 
 pub(super) fn failure(command: &str, error: AppError, state: &State) -> AppError {
     let display = display(&error);
-    let notes = state
-        .callers
-        .read(&state.caller)
-        .map(|caller| caller.notes)
-        .unwrap_or_default();
+    let notes = state.notes().unwrap_or_default();
     let mut refs = crate::view::v03::RefBook::memory("", 1, Default::default());
     let reply = render_error(&display, &notes, None, &mut refs);
-    let envelope = error_json(command, &reply, &display, None, None);
-    carry_error(error, &display, &reply.text, &envelope)
+    carry_error(state.include_json, error, &display, &reply.text, || {
+        error_json(command, &reply, &display, None, None)
+    })
 }
 
 pub(super) fn batch_failure(
@@ -128,6 +144,26 @@ pub(super) fn batch_failure(
 ) -> Result<AppError, AppError> {
     if !is_formatted(&error) {
         error = failure("tabref do", error, state);
+    }
+    if !state.include_json {
+        let failure_text = error
+            .details
+            .as_ref()
+            .and_then(|details| details["text"].as_str())
+            .ok_or_else(|| AppError::internal("Missing 0.3 step error"))?
+            .to_owned();
+        let skipped = total - steps.len() - 1;
+        let text = batch_text(steps, &failure_text, skipped);
+        if !steps.is_empty()
+            && matches!(
+                error.disposition,
+                DeliverySemantics::NotDelivered | DeliverySemantics::Unknown
+            )
+        {
+            error.disposition = DeliverySemantics::uncertain();
+        }
+        error.details = Some(json!({ "format_03": "", "text": text }));
+        return Ok(error);
     }
     let encoded = error
         .details
@@ -180,18 +216,23 @@ pub(super) fn is_formatted(error: &AppError) -> bool {
         .is_some_and(|details| details["format_03"].is_string())
 }
 
-pub(super) fn carry_error(
+pub(super) fn carry_error<E: Serialize>(
+    include_json: bool,
     mut error: AppError,
     display: &ErrorDisplay,
     text: &str,
-    envelope: &impl Serialize,
+    envelope: impl FnOnce() -> E,
 ) -> AppError {
     error.message.clone_from(&display.text.message);
     error.suggestion.clone_from(&display.text.hint);
     error.platform_detail = None;
     error.details = None;
-    if let Ok(json) = serde_json::to_string(envelope) {
-        error.details = Some(serde_json::json!({ "format_03": json, "text": text }));
+    if include_json {
+        if let Ok(json) = serde_json::to_string(&envelope()) {
+            error.details = Some(serde_json::json!({ "format_03": json, "text": text }));
+        }
+    } else {
+        error.details = Some(serde_json::json!({ "format_03": "", "text": text }));
     }
     error
 }
@@ -221,7 +262,14 @@ mod tests {
 
     #[test]
     fn success_and_error_wire_envelopes_have_ordered_keys_and_trimmed_text() {
-        let outcome = success("tabref see", "view".into(), Some("view"), json!({})).unwrap();
+        let outcome = success(
+            true,
+            "tabref see",
+            "view".into(),
+            Some("view"),
+            || json!({}),
+        )
+        .unwrap();
         assert_eq!(
             outcome.data["format_03"],
             r#"{"version":"0.3","ok":true,"command":"tabref see","text":"view","digest":"view","data":{}}"#
@@ -235,6 +283,26 @@ mod tests {
         assert_eq!(
             wire,
             r#"{"version":"0.3","ok":false,"command":"tabref see e01","text":"error ref_malformed: \"e01\" is not a ref; refs look like e12","digest":"error ref_malformed: \"e01\" is not a ref; refs look like e12","error":{"code":"ref_malformed","message":"\"e01\" is not a ref; refs look like e12","hint":null,"details":null}}"#
+        );
+    }
+
+    #[test]
+    fn text_only_replies_do_not_build_envelopes() {
+        let missing = || -> Value { panic!("plain output built a 0.3 envelope") };
+        let outcome = success(false, "tabref see", "view".into(), None, missing).unwrap();
+        assert_eq!(outcome, Outcome::new("view", Value::Null));
+
+        let display = ErrorInput::MalformedRef("e01").display();
+        let error = carry_error(
+            false,
+            AppError::new(ErrorCode::StaleRef, "gone"),
+            &display,
+            "error ref_malformed: gone",
+            missing,
+        );
+        assert_eq!(
+            error.details,
+            Some(json!({"format_03": "", "text": "error ref_malformed: gone"}))
         );
     }
 }

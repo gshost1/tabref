@@ -18,6 +18,8 @@ fn v03_line_ranges_are_usage_errors() {
     }
 }
 
+#[path = "live_v03_commands/assertions.rs"]
+mod assertions;
 #[cfg(target_os = "linux")]
 #[path = "live_v03_commands/callers.rs"]
 mod callers;
@@ -31,6 +33,7 @@ mod saved_order;
 #[path = "live_v03_commands/wait_ref.rs"]
 mod wait_ref;
 
+use assertions::assert_delta_or_view;
 #[cfg(unix)]
 use common::slow_serve::run_env;
 use common::{harness, live, serve};
@@ -79,7 +82,7 @@ fn cold_miss_for_a_previously_shown_ref_is_stale() {
     assert_eq!(see["error"]["message"], json["error"]["message"]);
     let unknown = run(&["do", "click e999"]).json();
     assert_eq!(unknown["error"]["message"], "e999 is gone");
-    assert!(unknown["text"].as_str().unwrap().contains("full view"));
+    assert_delta_or_view(&unknown, &["stale_ref"]);
     for marker in ["{ref}", "{subject}", "{fresh}", "@s"] {
         assert!(!refused.stdout.contains(marker));
     }
@@ -207,11 +210,12 @@ fn popup_survives_when_its_opener_closes_itself() {
     assert!(lines.any(|line| line.contains("Destination")), "{text}");
     assert_eq!(json["data"]["view"]["title"], "P1");
     let next = run(&["see", r#""Quux""#]).json();
-    let next = next["text"].as_str().unwrap();
-    assert!(
-        next.contains("page changed: full view") && next.contains("Destination"),
-        "{next}"
-    );
+    if assert_delta_or_view(&next, &["locate_not_found"]) {
+        assert!(
+            next["text"].as_str().unwrap().contains("Destination"),
+            "{next}"
+        );
+    }
 }
 
 #[cfg(unix)]

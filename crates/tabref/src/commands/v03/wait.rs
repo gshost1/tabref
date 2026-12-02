@@ -142,7 +142,15 @@ pub(super) fn run(
                         legacy: Some(error),
                     };
                     return Err(action::refused(
-                        &refusal, &command, None, target_id, &before, &after, &caller, &mut refs,
+                        &refusal,
+                        &command,
+                        None,
+                        target_id,
+                        &before,
+                        &after,
+                        &caller,
+                        &mut refs,
+                        state.include_json,
                     ));
                 }
                 let reference = target_id
@@ -150,8 +158,13 @@ pub(super) fn run(
                     .map_or_else(|| "the target".to_owned(), |number| format!("e{number}"));
                 let display = super::see::stale_display(name, &reference, &refs);
                 let reply = render_error(&display, &caller.notes, None, &mut refs);
-                let envelope = error_json(&command, &reply, &display, None, None);
-                return Err(carry_error(error, &display, &reply.text, &envelope));
+                return Err(carry_error(
+                    state.include_json,
+                    error,
+                    &display,
+                    &reply.text,
+                    || error_json(&command, &reply, &display, None, None),
+                ));
             }
             Err(error) => return Err(error),
         };
@@ -165,12 +178,15 @@ pub(super) fn run(
     if let Some(outcome) = outcome.filter(held) {
         let reply = render_wait_satisfied(args, &caller.notes);
         return success(
+            state.include_json,
             &command,
             reply.text.trim_end_matches('\n').to_owned(),
             Some(&reply.digest),
-            json!({
-                "outcome": outcome, "notes": caller.notes,
-            }),
+            move || {
+                json!({
+                    "outcome": outcome, "notes": caller.notes,
+                })
+            },
         );
     }
     let error = error(
@@ -199,8 +215,13 @@ pub(super) fn run(
         receipt_target: None,
     });
     let reply = render_error(&display, &caller.notes, update, &mut refs);
-    let envelope = error_json(&command, &reply, &display, None, None);
-    Err(carry_error(error, &display, &reply.text, &envelope))
+    Err(carry_error(
+        state.include_json,
+        error,
+        &display,
+        &reply.text,
+        || error_json(&command, &reply, &display, None, None),
+    ))
 }
 
 fn held(outcome: &WaitOutcome) -> bool {

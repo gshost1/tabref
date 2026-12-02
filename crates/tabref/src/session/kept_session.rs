@@ -7,7 +7,7 @@ use tabref_core::AppError;
 use tabref_page::DIALOG_OPENING;
 
 use super::Session;
-use super::browser_choice::choice_key;
+use super::browser_choice::{BrowserRecords, choice_key};
 use super::command_scope::CommandScope;
 use super::session_options::SessionOptions;
 use super::tab_claim::TabClaim;
@@ -28,8 +28,9 @@ impl Session {
         &mut self,
         options: &SessionOptions,
         claim: Option<TabClaim>,
+        records: &BrowserRecords,
     ) -> Result<(), AppError> {
-        let wanted = choice_key(&self.store, options);
+        let wanted = choice_key(&self.store, options, records);
         if wanted != self.choice {
             return Err(AppError::internal(
                 "the browser choice changed since this connection was made",

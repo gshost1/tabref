@@ -8,6 +8,9 @@ use super::{Delta, Kind, Line, RefBook, cap, render_delta, render_view_reply};
 #[path = "cap_tests.rs"]
 mod cap_tests;
 
+#[path = "title_tests.rs"]
+mod title_tests;
+
 fn fixture(source: &str) -> Look {
     let mut fixture: serde_json::Value = serde_json::from_str(source).unwrap();
     serde_json::from_value(fixture["look"].take()).unwrap()

@@ -9,9 +9,10 @@ use tabref_core::contract::{
 };
 use tabref_core::{AccessibilityNode, DeliverySemantics};
 
+use super::super::shared::dispatch::dispatch;
+use super::super::shared::outcomes::standalone_error;
+use super::super::shared::refusals::input_error;
 use super::LegacyEngine;
-use super::action_dispatch::standalone_error;
-use super::refusals::input_error;
 use super::resolve::{Resolved, field_then_control};
 use crate::act::act_fixture::{deadline, laid_out, proven, session, token};
 use crate::{CdpConnection, LocateIntent, locate};
@@ -27,16 +28,18 @@ fn mouse_release_timeout_after_mouse_press_is_uncertain_not_a_refusal() {
     .expect_silence("Input.dispatchMouseEvent");
     let sent = transport.sent_log();
     let mut connection = CdpConnection::new(transport.boxed());
-    let mut engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
+    let engine = LegacyEngine::new(&mut connection, EngineConfig::default(), None);
     let target = Resolved {
         token: token(9),
         page: session(),
         id: NodeId(9),
         subject: "{subject}".into(),
         known: Vec::new(),
+        css_file_input: None,
     };
-    let result = engine.dispatch(
-        &target,
+    let result = dispatch(
+        engine.connection,
+        (&target.page, &target.token),
         Action::Click { count: 1 },
         &mut Default::default(),
         deadline(),

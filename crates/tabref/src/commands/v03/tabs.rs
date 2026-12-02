@@ -8,16 +8,20 @@ use crate::commands::tabs::short_id;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
 use crate::view::node_line::quote_text;
-use crate::view::v03::{ViewOptions, redact_title};
+use crate::view::v03::{ViewOptions, json_title};
 
 use super::engine_call::with_engine;
 use super::report::success;
 use super::see::{self, Scope};
 use super::state::State;
 
-pub(super) fn list(session: &mut Session, command: &str) -> Result<Outcome, AppError> {
+pub(super) fn list(
+    session: &mut Session,
+    include_json: bool,
+    command: &str,
+) -> Result<Outcome, AppError> {
     let current = session.current_tab_unclaimed()?.map(|tab| tab.target_id);
-    listed(command, &tabs(session)?, current.as_deref())
+    listed(include_json, command, &tabs(session)?, current.as_deref())
 }
 
 pub(super) fn switch(
@@ -41,6 +45,7 @@ pub(super) fn switch(
 
 pub(super) fn close(
     session: &mut Session,
+    include_json: bool,
     command: &str,
     hint: Option<&str>,
     list: bool,
@@ -75,7 +80,7 @@ pub(super) fn close(
         }
         data["tabs"] = tabs;
     }
-    success(command, text, None, data)
+    success(include_json, command, text, None, move || data)
 }
 
 pub(super) fn tabs(session: &mut Session) -> Result<Vec<TabInfo>, AppError> {
@@ -86,12 +91,9 @@ pub(super) fn tabs(session: &mut Session) -> Result<Vec<TabInfo>, AppError> {
     Ok(tabs)
 }
 
-/// Uses the saved-order key written by `Session::tabs` in `session/mod.rs`.
 pub(super) fn ensure_saved_order(session: &mut Session, tab: &str) -> Result<usize, AppError> {
-    let key = format!("tab-order-{}", session.endpoint().port());
-    if let Some(saved) = session.store().read_state(&key)
-        && saved.lines().any(|id| id.trim() == tab)
-    {
+    let saved = session.saved_tab_order();
+    if saved.lines().any(|id| id.trim() == tab) {
         return Ok(saved.lines().filter(|id| !id.trim().is_empty()).count());
     }
     Ok(session.tabs()?.len())
@@ -127,9 +129,20 @@ fn remaining(count: usize) -> String {
     format!("{count} {noun} left")
 }
 
-fn listed(command: &str, tabs: &[TabInfo], current: Option<&str>) -> Result<Outcome, AppError> {
+fn listed(
+    include_json: bool,
+    command: &str,
+    tabs: &[TabInfo],
+    current: Option<&str>,
+) -> Result<Outcome, AppError> {
     let (text, values) = listing(tabs, current);
-    success(command, text, None, json!({"tabs": values}))
+    success(
+        include_json,
+        command,
+        text,
+        None,
+        move || json!({"tabs": values}),
+    )
 }
 
 fn listing(tabs: &[TabInfo], current: Option<&str>) -> (String, serde_json::Value) {
@@ -139,11 +152,15 @@ fn listing(tabs: &[TabInfo], current: Option<&str>) -> (String, serde_json::Valu
         let active = current == Some(&tab.id);
         let mark = if active { '*' } else { ' ' };
         let url = redact_url(&tab.url);
-        let title = redact_title(&tab.title, &tab.url);
+        let title = json_title(&tab.title, &tab.url);
+        let shown_title = if title.is_empty() {
+            "(untitled)".to_owned()
+        } else {
+            quote_text(title)
+        };
         lines.push(format!(
-            "{mark}[{}] {} {url} id={}",
+            "{mark}[{}] {shown_title} {url} id={}",
             tab.index,
-            quote_text(&title),
             short_id(&tab.id)
         ));
         values.push(json!({

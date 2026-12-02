@@ -20,7 +20,7 @@ pub(super) fn hits(
     ),
     ax: &AccessibilityNode,
     text: &str,
-    role: Option<&str>,
+    (role, include_ax_control): (Option<&str>, bool),
 ) -> Vec<Hit> {
     let outline = OutlineBuilder::new(input, true, Some(loaders));
     let origins: HashMap<_, _> = outline
@@ -48,7 +48,7 @@ pub(super) fn hits(
         None => merged_matches(input, ax, text),
         Some(role) => ax_matches(input, ax, text, Some(&normalize_role(role)))
             .into_iter()
-            .map(AxMatch::fallback)
+            .map(|hit| hit.fallback_with_control(include_ax_control.then_some(input)))
             .collect(),
     };
     matches

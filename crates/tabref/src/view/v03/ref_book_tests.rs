@@ -89,6 +89,27 @@ fn ref_book_can_allocate_when_the_lock_cannot_be_opened() {
 }
 
 #[test]
+fn reopening_an_unchanged_book_does_not_open_the_counter_or_its_lock() {
+    let state = State::new();
+    let store = state.store();
+    let shown = control(42);
+    print(
+        &mut RefBook::open(store.clone(), "a"),
+        std::slice::from_ref(&shown),
+    );
+    fs::remove_file(state.0.join("refs-next")).unwrap();
+    fs::remove_file(state.0.join("refs-next.lock")).unwrap();
+    let mut book = RefBook::open(store, "a");
+    let mut numbering = book.numbering();
+    assert_eq!(numbering.number(shown.id), Some(1));
+    numbering.finish();
+    book.remember_control(&shown, "a");
+    assert!(book.take_error().is_none());
+    assert!(!state.0.join("refs-next").exists());
+    assert!(!state.0.join("refs-next.lock").exists());
+}
+
+#[test]
 fn store_shares_counter_with_legacy_across_tabs_and_reloads() {
     let state = State::new();
     let store = state.store();
@@ -228,10 +249,10 @@ fn cap_evicts_the_least_recently_printed_ref_without_reusing_its_number() {
     print(&mut book, &[control(2)]);
     assert_eq!(book.resolve("a", "e5002"), Ok(NodeId(2)));
     assert_eq!(book.resolve("a", "e3"), Err(RefError::StaleRef));
-    let rows: Vec<serde_json::Value> = read_book_state(&store, "refs-v03-book-61")
+    let rows: serde_json::Value = read_book_state(&store, "refs-v03-book-61")
         .unwrap()
         .unwrap();
-    assert_eq!(rows.len(), 5_000);
+    assert_eq!(rows["entries"].as_array().unwrap().len(), 5_000);
 }
 
 #[test]
@@ -335,9 +356,8 @@ fn malformed_entries_and_duplicate_numbers_past_the_cap_are_discarded() {
     for reference in ["e1", "e6002", "e4294967295"] {
         assert_eq!(book.resolve("a", reference), Err(RefError::StaleRef));
     }
-    let persisted: Vec<serde_json::Value> =
-        read_book_state(&store, &tab_key("a")).unwrap().unwrap();
-    assert_eq!(persisted.len(), 5_000);
+    let persisted: serde_json::Value = read_book_state(&store, &tab_key("a")).unwrap().unwrap();
+    assert_eq!(persisted["entries"].as_array().unwrap().len(), 5_000);
 }
 
 #[test]

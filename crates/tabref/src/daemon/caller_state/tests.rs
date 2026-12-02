@@ -141,6 +141,34 @@ fn store(test: &str) -> CallerStore {
 }
 
 #[test]
+fn a_new_callers_transaction_does_not_hold_the_directory_lock() {
+    let store = store("parallel-transactions");
+    let (entered, in_transaction) = std::sync::mpsc::channel();
+    let (release, finish_transaction) = std::sync::mpsc::channel();
+    let (completed, other_completed) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let store = &store;
+        scope.spawn(move || {
+            store
+                .update(&CallerId("first".into()), |_| {
+                    entered.send(()).unwrap();
+                    finish_transaction.recv().unwrap();
+                    ((), false)
+                })
+                .unwrap();
+        });
+        in_transaction.recv().unwrap();
+        scope.spawn(move || {
+            let result = store.apply_note(&CallerId("second".into()), NoteStep::Pin("note".into()));
+            completed.send(result).unwrap();
+        });
+        let result = other_completed.recv_timeout(std::time::Duration::from_secs(5));
+        release.send(()).unwrap();
+        assert_eq!(result.unwrap().unwrap().unwrap().count, 1);
+    });
+}
+
+#[test]
 fn commits_move_only_the_successful_callers_tab() {
     let store = store("cursors");
     let ada = CallerId("ada".into());

@@ -3,15 +3,39 @@
 //! tabref's state directory for a browser `open --launch` started, else
 //! none, so the user's own browser keeps its own), and the size cap.
 
+use std::cell::RefCell;
 use std::path::{Component, Path, PathBuf};
 
 use tabref_cdp::default_user_data_dirs;
 use tabref_core::{AppError, create_private_dir};
 
+use crate::cli::OutputFormat;
 use crate::session::Session;
 
 const DEFAULT_CAP_MB: u64 = 500;
 const MB: u64 = 1024 * 1024;
+
+#[derive(Default)]
+enum FolderCache {
+    #[default]
+    Disabled,
+    Empty,
+    Loaded(Option<String>),
+}
+
+thread_local! {
+    static FOLDER: RefCell<FolderCache> = const { RefCell::new(FolderCache::Disabled) };
+}
+
+pub(super) fn with_cached_folder<T>(format: OutputFormat, run: impl FnOnce() -> T) -> T {
+    if !matches!(format, OutputFormat::V03) {
+        return run();
+    }
+    let previous = FOLDER.replace(FolderCache::Empty);
+    let result = run();
+    FOLDER.replace(previous);
+    result
+}
 
 /// Saves `dir` (absolute, created private when new) as this browser's
 /// download folder. tabref's state directory and the user's own browsers'
@@ -35,9 +59,13 @@ pub(crate) fn choose_folder(session: &mut Session, dir: &Path) -> Result<PathBuf
     }
     create_private_dir(&absolute)?;
     let name = state_name(session, "download-dir");
-    session
-        .store()
-        .write_state(&name, &absolute.to_string_lossy())?;
+    let text = absolute.to_string_lossy();
+    session.store().write_state(&name, &text)?;
+    FOLDER.with_borrow_mut(|cache| {
+        if !matches!(cache, FolderCache::Disabled) {
+            *cache = FolderCache::Loaded(Some(text.into_owned()));
+        }
+    });
     Ok(absolute)
 }
 
@@ -46,6 +74,11 @@ pub(crate) fn choose_folder(session: &mut Session, dir: &Path) -> Result<PathBuf
 pub(crate) fn clear_folder(session: &mut Session) {
     let name = state_name(session, "download-dir");
     session.store().remove_state(&name);
+    FOLDER.with_borrow_mut(|cache| {
+        if !matches!(cache, FolderCache::Disabled) {
+            *cache = FolderCache::Empty;
+        }
+    });
 }
 
 /// Saves the size cap, in megabytes, past which a download is canceled.
@@ -98,7 +131,16 @@ pub(crate) fn launched_here(session: &mut Session) -> bool {
 pub(crate) fn download_folder(session: &mut Session) -> Result<Option<PathBuf>, AppError> {
     let name = state_name(session, "download-dir");
     let root = session.store().base_dir().to_path_buf();
-    if let Some(chosen) = session.store().read_state(&name) {
+    let chosen = FOLDER.with_borrow_mut(|cache| match cache {
+        FolderCache::Disabled => session.store().read_state(&name),
+        FolderCache::Loaded(value) => value.clone(),
+        FolderCache::Empty => {
+            let value = session.store().read_state(&name);
+            *cache = FolderCache::Loaded(value.clone());
+            value
+        }
+    });
+    if let Some(chosen) = chosen {
         let chosen = PathBuf::from(chosen.trim());
         let safe = within(&chosen, &root).is_ok_and(|inside| !inside)
             && in_a_profile(&chosen).is_ok_and(|inside| !inside);

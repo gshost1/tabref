@@ -123,6 +123,7 @@ pub(super) fn run(
                 after.as_ref().unwrap_or(&before),
                 &caller,
                 &mut refs,
+                state.include_json,
             ));
         }
     };
@@ -171,8 +172,9 @@ pub(super) fn run(
         return Err(error);
     }
     let result = encoded(
+        state.include_json,
         reply.text.trim_end_matches('\n').to_owned(),
-        &action_json(command, &reply, &input, &refs),
+        || action_json(command, &reply, &input, &refs),
     )?;
     if let Some((tab, after)) = reply.cursor {
         state.commit(&tab, popup_caller.as_ref().unwrap_or(&caller), after)?;
@@ -261,6 +263,7 @@ pub(super) fn refused(
     after: &Look,
     caller: &CallerState,
     refs: &mut RefBook,
+    include_json: bool,
 ) -> AppError {
     let code = serde_json::to_value(refusal.code).unwrap_or_default();
     let code = code.as_str().unwrap_or("action_failed");
@@ -321,12 +324,13 @@ pub(super) fn refused(
         receipt_target: None,
     };
     let reply = render_error(&display, &caller.notes, Some(delta), refs);
-    let envelope = error_json(command, &reply, &display, action, target);
     let error = refusal
         .legacy
         .clone()
         .unwrap_or_else(|| AppError::new(ErrorCode::ActionFailed, &display.text.message));
-    carry_error(error, &display, &reply.text, &envelope)
+    carry_error(include_json, error, &display, &reply.text, || {
+        error_json(command, &reply, &display, action, target)
+    })
 }
 
 fn control(block: &Block, id: NodeId) -> Option<&Control> {

@@ -9,15 +9,14 @@ use tabref_cdp::{
 };
 use tabref_core::{AppError, Deadline, DeliverySemantics, ErrorCode, RefStore};
 
+use super::browser_choice::BrowserRecords;
 use super::connected_browser::ConnectedBrowser;
 use super::endpoint_refusal::{named_warning, unverified_port};
 use super::launch_check::{LaunchCheck, launched_check, managed_launch_check};
 use super::launch_profile::{
     normalize, prepare_profile, requested_profile, running_on_profile, same_dir,
 };
-use super::launch_record::{
-    forget_launched, load_launched, parse_launched, read_launched, save_launched,
-};
+use super::launch_record::{forget_launched, load_launched, parse_launched, save_launched};
 use super::session_options::SessionOptions;
 use super::user_chrome::{GONE_KIND, connect_user_chrome};
 use super::user_chrome_record::{UserChromeRecord, forget_user_chrome};
@@ -54,6 +53,7 @@ pub(crate) fn connect_browser(
     options: &SessionOptions,
     store: &RefStore,
     user_chrome: Option<(&str, &UserChromeRecord)>,
+    records: &BrowserRecords,
     deadline: Deadline,
 ) -> Result<ConnectedBrowser, AppError> {
     if let Some(spec) = &options.cdp {
@@ -73,7 +73,13 @@ pub(crate) fn connect_browser(
     }
     let profile = requested_profile(options).map(normalize).transpose()?;
     let profile = profile.as_deref();
-    if let Some(found) = launched_browser(store, profile, deadline, options.launch.is_some())? {
+    if let Some(found) = launched_browser(
+        store,
+        profile,
+        deadline,
+        options.launch.is_some(),
+        records.launched(store),
+    )? {
         return Ok(found);
     }
     if profile.is_none() {
@@ -118,11 +124,12 @@ fn launched_browser(
     profile: Option<&Path>,
     deadline: Deadline,
     managing: bool,
+    text: Option<&str>,
 ) -> Result<Option<ConnectedBrowser>, AppError> {
-    let Some(text) = read_launched(store) else {
+    let Some(text) = text else {
         return Ok(None);
     };
-    let Some(record) = parse_launched(&text) else {
+    let Some(record) = parse_launched(text) else {
         forget_launched(store);
         return Ok(None);
     };

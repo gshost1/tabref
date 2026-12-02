@@ -28,6 +28,7 @@ pub(crate) mod focus;
 pub(crate) mod hover;
 pub(crate) mod js;
 pub(crate) mod kept_download;
+mod legacy_action;
 mod legacy_engine_call;
 #[allow(dead_code)]
 mod legacy_receipt;
@@ -104,10 +105,12 @@ pub(crate) fn dispatch_cli(
     caller: Option<CallerId>,
 ) -> Result<Outcome, AppError> {
     let started_headless_profile = session.take_headless_profile_launch();
-    password_memory::load(session.store());
-    let outcome = dispatch_with_caller(session, &cli.command, caller);
-    password_memory::save(session.store());
-    let outcome = downloads::after_command(session, outcome);
+    let password_record = password_memory::load(session.store());
+    let outcome = download_folder::with_cached_folder(cli.format, || {
+        let outcome = dispatch_with_caller(session, &cli.command, caller, cli.json);
+        password_memory::save(session.store(), password_record.as_deref());
+        downloads::after_command(session, outcome)
+    });
     let unused = session.connection().take_dialog_choice();
     let left = dialog_report::navigation_dialogs(session, None);
     let left = dialog_report::mark_other_tabs(session, left);
@@ -190,13 +193,14 @@ pub(crate) fn session_options(cli: &Cli) -> SessionOptions {
 
 /// Runs `command` against `session`, in-process or inside the daemon.
 pub(crate) fn dispatch(session: &mut Session, command: &Command) -> Result<Outcome, AppError> {
-    dispatch_with_caller(session, command, None)
+    dispatch_with_caller(session, command, None, true)
 }
 
 fn dispatch_with_caller(
     session: &mut Session,
     command: &Command,
     caller: Option<CallerId>,
+    include_json: bool,
 ) -> Result<Outcome, AppError> {
     match (session.format(), command) {
         (
@@ -207,11 +211,14 @@ fn dispatch_with_caller(
             | Command::Close { browser: true, .. },
         )
         | (OutputFormat::V02, _) => dispatch_v02(session, command),
-        (OutputFormat::V03, _) => v03::dispatch(session, command, caller),
+        (OutputFormat::V03, _) => v03::dispatch(session, command, caller, include_json),
     }
 }
 
 fn dispatch_v02(session: &mut Session, command: &Command) -> Result<Outcome, AppError> {
+    if let Some(outcome) = legacy_action::run(session, command)? {
+        return Ok(outcome);
+    }
     match command {
         Command::Open {
             url,

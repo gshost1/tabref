@@ -18,6 +18,8 @@ pub(crate) struct CommandScope {
     pub(crate) tab_hint: Option<String>,
     pub(crate) claim: Option<TabClaim>,
     pub(crate) stdin: Option<String>,
+    pub(super) saved_order: Option<String>,
+    pub(super) remembered_tab: Option<Option<String>>,
 }
 
 impl CommandScope {
@@ -29,6 +31,8 @@ impl CommandScope {
             tab_hint: options.tab.clone(),
             claim,
             stdin: options.stdin.clone(),
+            saved_order: None,
+            remembered_tab: None,
         })
     }
 
@@ -96,6 +100,50 @@ mod tests {
         fn receive_text(&mut self, deadline: Deadline) -> Result<String, AppError> {
             Err(deadline.timeout_error())
         }
+    }
+
+    #[test]
+    fn v03_reuses_tab_state_within_a_command_and_reloads_it_for_the_next() {
+        let options = SessionOptions {
+            format: OutputFormat::V03,
+            timeout_ms: 1_000,
+            ..SessionOptions::default()
+        };
+        let mut session = Session {
+            connection: CdpConnection::new(Box::new(SlowPage(Default::default()))),
+            browser: ReachedBrowser {
+                endpoint: BrowserEndpoint {
+                    websocket_url: WebSocketUrl::loopback(9222, "/devtools/browser/test").unwrap(),
+                    source: EndpointSource::JsonVersion,
+                    product: None,
+                    user_agent: None,
+                },
+                launched: false,
+            },
+            store: RefStore::new(std::env::temp_dir().join(tabref_core::new_snapshot_id())),
+            attached: Default::default(),
+            scope: CommandScope::new(&options, None).unwrap(),
+            warning: None,
+            choice: None,
+            captures: None,
+            started_headless_profile: false,
+        };
+        assert_eq!(session.saved_tab_order(), "");
+        assert_eq!(session.remembered_tab(), None);
+        let key = session.tab_state_name();
+        session.store.write_state("tab-order-9222", "A\nB").unwrap();
+        session.store.write_state(&key, "A").unwrap();
+        assert_eq!(session.saved_tab_order(), "");
+        assert_eq!(session.remembered_tab(), None);
+        session.use_tab("B").unwrap();
+        assert_eq!(session.remembered_tab().as_deref(), Some("B"));
+        session.forget_tab();
+        assert_eq!(session.remembered_tab(), None);
+
+        session.store.write_state(&key, "A").unwrap();
+        session.scope = CommandScope::new(&options, None).unwrap();
+        assert_eq!(session.saved_tab_order(), "A\nB");
+        assert_eq!(session.remembered_tab().as_deref(), Some("A"));
     }
 
     #[test]
