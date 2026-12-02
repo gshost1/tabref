@@ -17,7 +17,10 @@ fn install_script() -> ScriptedTransport {
         .expect("Page.enable", json!({}))
         .expect("Runtime.enable", json!({}))
         .expect("Runtime.addBinding", json!({}))
-        .expect("Page.addScriptToEvaluateOnNewDocument", json!({"identifier":"observer"}))
+        .expect(
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({"identifier":"observer"}),
+        )
         .expect(
             "Page.addScriptToEvaluateOnNewDocument",
             json!({"identifier":"invalidation"}),
@@ -126,9 +129,8 @@ impl CdpTransport for LateNavigation {
         }
         self.injected = true;
         for event in self.events() {
-            self.inner = std::mem::take(&mut self.inner).push_inbound(
-                serde_json::from_str(&event).expect("serialized event"),
-            );
+            self.inner = std::mem::take(&mut self.inner)
+                .push_inbound(serde_json::from_str(&event).expect("serialized event"));
         }
         self.inner.poll_text()
     }

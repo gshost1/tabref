@@ -47,3 +47,56 @@ Next: complete the file:line audit across `settlement.rs`, `methods.rs`, `delive
   - a navigation injected 20 ms after the page turn is still followed and settles quietly.
 
 Focused result: `cargo test --locked -p tabref-page engine::mirror::settlement::action_tests -- --nocapture` passed, 2/2 tests.
+
+## Checkpoint 3: verification
+
+### Invert-check
+
+Scratch setup: detached worktree of `origin/feat/mirror-0.3`, with only `settlement_action_tests.rs` and its module registration copied in; no production fix. Command:
+
+```sh
+cargo test --locked -p tabref-page engine::mirror::settlement::action_tests::a_quiet_page_action_does_not_pay_the_late_navigation_window_when_unrequested -- --nocapture
+```
+
+Exit 101. Failing tail:
+
+```text
+thread 'engine::mirror::settlement::action_tests::a_quiet_page_action_does_not_pay_the_late_navigation_window_when_unrequested' panicked at crates/tabref-page/src/engine/mirror/settlement_action_tests.rs:69:5:
+quiet settle paid 60 ms
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test engine::mirror::settlement::action_tests::a_quiet_page_action_does_not_pay_the_late_navigation_window_when_unrequested ... FAILED
+
+failures:
+
+failures:
+    engine::mirror::settlement::action_tests::a_quiet_page_action_does_not_pay_the_late_navigation_window_when_unrequested
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 607 filtered out; finished in 0.06s
+```
+
+### Gates run on this branch (no live Chrome, no TABREF_LIVE)
+
+- `cargo fmt --all -- --check`: passed (`fmt: ok`).
+- `bash scripts/check-rust-file-size.sh`: passed (`file-size: ok`).
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`: passed, tail `Finished \`dev\` profile [unoptimized + debuginfo] target(s) in 24.92s`.
+- `cargo test --locked --workspace`: passed, exit 0; final doc-test tails all passed, including tabref-page integration/unit suites.
+
+### Live checks for the coordinator
+
+Run on a machine where Chrome is allowed, with `TABREF_LIVE=1` and `TABREF_ENGINE=mirror` where the harness supports it:
+
+```sh
+cargo test --locked -p tabref-page --test live_mirror_engine
+cargo test --locked -p tabref --test live_v03_commands
+cargo test --locked -p tabref --test live_action_reuse -- --test-threads=1
+TABREF_NO_DAEMON=1 cargo test --locked -p tabref --test live_action_reuse -- --test-threads=1
+for suite in crates/tabref-page/tests/conformance*.rs; do name=${suite##*/}; cargo test --locked -p tabref-page --features fault-inject --test "${name%.rs}"; done
+```
+
+The especially relevant live test is `click_follows_a_navigation_scheduled_thirty_milliseconds_later` in `live_mirror_engine/round_one.rs`; it uses default `ActOptions` (late-follow enabled), so the 60 ms window must remain for that case.
+
+### Risks and remaining work
+
+- The fake-CDP fixture models a page with no mirror frames, so it isolates settle timing without browser/model noise. It proves the regression and late-event state machine but is not a substitute for the live mirror engine suite.
+- The network readiness correction is deliberately small: quiet-window deadlines are honored, while in-flight requests still use the configured network cap as a backstop.
+- No legacy production behavior or `--format 0.2` output was changed.
