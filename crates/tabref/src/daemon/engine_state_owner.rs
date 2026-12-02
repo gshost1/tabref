@@ -1,6 +1,7 @@
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use tabref_cdp::{
@@ -9,13 +10,16 @@ use tabref_cdp::{
 };
 use tabref_core::{
     AppError, Deadline,
-    contract::{Engine, EngineConfig},
+    contract::{Engine, EngineConfig, Look, NodeId, TabId, WaitFor, WaitOutcome},
 };
-use tabref_page::engine::MirrorEngine;
+use tabref_page::engine::{MirrorEngine, MirrorWaitState};
 
 use crate::session::Session;
 
-use super::{EngineKind, requested};
+use super::{EngineKind, WaitEngine, requested};
+
+const WAIT_SLICE: Duration = Duration::from_millis(100);
+const WAIT_RELEASE: Duration = Duration::from_millis(1);
 
 static STATE: Mutex<Option<EngineState>> = Mutex::new(None);
 
@@ -109,6 +113,100 @@ impl EngineState {
     }
 }
 
+struct MirrorWaitEngine<'a> {
+    owner: BrowserOwner,
+    config: EngineConfig,
+    session: &'a mut Session,
+    download_folder: Option<PathBuf>,
+}
+
+impl MirrorWaitEngine<'_> {
+    fn ready(&mut self) -> Result<(), AppError> {
+        self.with_mirror(|_| ())
+    }
+
+    fn with_mirror<R>(
+        &mut self,
+        operation: impl FnOnce(&mut MirrorEngine) -> R,
+    ) -> Result<R, AppError> {
+        let mut slot = self
+            .owner
+            .lock()
+            .map_err(|_| AppError::internal("Mirror browser owner is unusable"))?;
+        let engine = engine(&mut slot, self.config.clone(), self.session)?;
+        engine.set_download_folder(self.download_folder.clone());
+        let result = operation(engine);
+        engine.connection().set_cancel(None);
+        Ok(result)
+    }
+
+    fn sliced_wait(
+        &mut self,
+        tab: &TabId,
+        condition: &WaitFor,
+        deadline: Deadline,
+    ) -> Result<WaitOutcome, AppError> {
+        let mut state = MirrorWaitState::default();
+        sliced_wait(deadline, |slice| {
+            self.with_mirror(|engine| engine.wait_slice(tab, condition, slice, &mut state))?
+        })
+    }
+}
+
+impl WaitEngine for MirrorWaitEngine<'_> {
+    fn look(
+        &mut self,
+        tab: &TabId,
+        root: Option<NodeId>,
+        since: Option<u64>,
+        deadline: Deadline,
+    ) -> Result<Look, AppError> {
+        self.with_mirror(|engine| engine.look(tab, root, since, deadline))?
+    }
+
+    fn wait(
+        &mut self,
+        tab: &TabId,
+        condition: WaitFor,
+        deadline: Deadline,
+    ) -> Result<WaitOutcome, AppError> {
+        if sliceable(&condition) {
+            self.sliced_wait(tab, &condition, deadline)
+        } else {
+            self.with_mirror(|engine| engine.wait(tab, condition, deadline))?
+        }
+    }
+}
+
+fn sliceable(condition: &WaitFor) -> bool {
+    !matches!(condition, WaitFor::Idle | WaitFor::Download)
+}
+
+fn sliced_wait<T>(
+    deadline: Deadline,
+    mut wait: impl FnMut(Deadline) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let mut last_timeout = None;
+    loop {
+        if deadline.is_expired()
+            && let Some(error) = last_timeout.take()
+        {
+            return Err(error);
+        }
+        let slice = deadline.capped(WAIT_SLICE);
+        match wait(slice) {
+            Err(error) if error.kind() == Some("wait_timeout") => {
+                if deadline.is_expired() {
+                    return Err(error);
+                }
+                last_timeout = Some(error);
+                std::thread::sleep(WAIT_RELEASE);
+            }
+            result => return result,
+        }
+    }
+}
+
 fn engine<'a>(
     owner: &'a mut Option<MirrorEngine>,
     config: EngineConfig,
@@ -162,9 +260,85 @@ pub(crate) fn with_engine<R>(
     super::legacy(session, download_folder, operation)
 }
 
+pub(crate) fn with_wait_engine<R>(
+    session: &mut Session,
+    download_folder: Option<PathBuf>,
+    operation: impl FnOnce(&mut dyn WaitEngine) -> R,
+) -> R {
+    if let Some((owner, config)) = EngineState::owner(session.endpoint()) {
+        let mut mirror = MirrorWaitEngine {
+            owner,
+            config,
+            session: &mut *session,
+            download_folder: download_folder.clone(),
+        };
+        if mirror.ready().is_ok() {
+            return operation(&mut mirror);
+        }
+    }
+    super::legacy_wait(session, download_folder, operation)
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+
     use super::*;
+
+    fn wait_timeout() -> AppError {
+        AppError::timeout("not yet").with_details(serde_json::json!({"kind": "wait_timeout"}))
+    }
+
+    #[test]
+    fn wait_slices_cap_each_engine_deadline() {
+        let deadline = Deadline::after(180).expect("test deadline");
+        let mut slices = Vec::new();
+        let result: Result<(), AppError> = sliced_wait(deadline, |slice| {
+            slices.push(slice.remaining());
+            thread::sleep(slice.remaining().min(Duration::from_millis(5)));
+            Err(wait_timeout())
+        });
+        assert_eq!(result.unwrap_err().kind(), Some("wait_timeout"));
+        assert!(slices.len() >= 2, "{slices:?}");
+        assert!(
+            slices.iter().all(|remaining| *remaining <= WAIT_SLICE),
+            "{slices:?}"
+        );
+        assert!(deadline.is_expired());
+    }
+
+    #[test]
+    fn wait_slices_release_their_exclusion_between_polls() {
+        let owner = Arc::new(Mutex::new(()));
+        let acquired = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let competitor = {
+            let owner = Arc::clone(&owner);
+            let acquired = Arc::clone(&acquired);
+            let stop = Arc::clone(&stop);
+            thread::spawn(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    if owner.try_lock().is_ok() {
+                        acquired.store(true, Ordering::SeqCst);
+                        break;
+                    }
+                    thread::yield_now();
+                }
+            })
+        };
+        let deadline = Deadline::after(60).expect("test deadline");
+        let result: Result<(), AppError> = sliced_wait(deadline, |_| {
+            let _guard = owner
+                .lock()
+                .map_err(|_| AppError::internal("poisoned test lock"))?;
+            Err(wait_timeout())
+        });
+        stop.store(true, Ordering::SeqCst);
+        competitor.join().expect("competitor thread");
+        assert_eq!(result.unwrap_err().kind(), Some("wait_timeout"));
+        assert!(acquired.load(Ordering::SeqCst));
+    }
 
     #[test]
     fn an_in_flight_browser_does_not_lock_another_browser() -> Result<(), AppError> {

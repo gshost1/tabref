@@ -17,12 +17,47 @@ use super::{
     MirrorEngine,
 };
 
+pub struct MirrorWaitState {
+    now: String,
+    element: Option<NodeId>,
+    secret: bool,
+    seen_secret: bool,
+}
+
+impl Default for MirrorWaitState {
+    fn default() -> Self {
+        Self {
+            now: "gone".to_owned(),
+            element: None,
+            secret: true,
+            seen_secret: false,
+        }
+    }
+}
+
 impl MirrorEngine {
-    pub(super) fn wait_model(
+    pub fn wait_slice(
         &mut self,
         tab: &TabId,
         condition: &WaitFor,
         deadline: Deadline,
+        wait_state: &mut MirrorWaitState,
+    ) -> Result<WaitOutcome, AppError> {
+        if deadline.is_expired() {
+            return Err(deadline.timeout_error());
+        }
+        let before = self.before_verify(tab);
+        let result = self.wait_model_with(tab, condition, deadline, wait_state);
+        let verified = self.verify_settle(tab, before.as_ref(), deadline);
+        result.and_then(|outcome| verified.map(|()| outcome))
+    }
+
+    fn wait_model_with(
+        &mut self,
+        tab: &TabId,
+        condition: &WaitFor,
+        deadline: Deadline,
+        wait_state: &mut MirrorWaitState,
     ) -> Result<WaitOutcome, AppError> {
         self.hold(tab, deadline)?;
         if matches!(condition, WaitFor::Idle) {
@@ -32,13 +67,13 @@ impl MirrorEngine {
                 .ok_or_else(|| AppError::stale_ref(tab))?
                 .event_log
                 .watch_idle(Some(Instant::now()));
-            let result = self.poll_wait(tab, condition, deadline);
+            let result = self.poll_wait(tab, condition, deadline, wait_state);
             if let Some(state) = self.tabs.get_mut(tab) {
                 state.event_log.watch_idle(None);
             }
             return result;
         }
-        self.poll_wait(tab, condition, deadline)
+        self.poll_wait(tab, condition, deadline, wait_state)
     }
 
     fn poll_wait(
@@ -46,6 +81,7 @@ impl MirrorEngine {
         tab: &TabId,
         condition: &WaitFor,
         deadline: Deadline,
+        wait_state: &mut MirrorWaitState,
     ) -> Result<WaitOutcome, AppError> {
         if matches!(condition, WaitFor::Download) {
             crate::enable_downloads(
@@ -54,10 +90,6 @@ impl MirrorEngine {
                 deadline,
             )?;
         }
-        let mut now = "gone".to_owned();
-        let mut element = None;
-        let mut secret = true;
-        let mut seen_secret = false;
         loop {
             if deadline.is_expired() {
                 break;
@@ -108,10 +140,10 @@ impl MirrorEngine {
                             Some(*id)
                         }
                         Target::Locate(locator) => {
-                            if element.is_none() {
-                                element = find_locator(model, locator)?;
+                            if wait_state.element.is_none() {
+                                wait_state.element = find_locator(model, locator)?;
                             }
-                            element
+                            wait_state.element
                         }
                         _ => return Err(target_kind()),
                     };
@@ -131,21 +163,21 @@ impl MirrorEngine {
                                 expected,
                                 deadline,
                             )?;
-                            seen_secret |= is_secret || live_secret;
-                            secret = seen_secret;
-                            if secret {
+                            wait_state.seen_secret |= is_secret || live_secret;
+                            wait_state.secret = wait_state.seen_secret;
+                            if wait_state.secret {
                                 label = format!("value {HIDDEN_VALUE:?}");
                                 held = matches;
                             }
                         } else if label != "gone" {
-                            secret = false;
+                            wait_state.secret = false;
                         }
                     }
-                    now = label;
+                    wait_state.now = label;
                     held.then(|| {
                         WaitOutcome::Element(StateWait {
                             held,
-                            now: now.clone(),
+                            now: wait_state.now.clone(),
                         })
                     })
                 }
@@ -161,7 +193,7 @@ impl MirrorEngine {
             WaitFor::Url(part) => timed_out(&format!("the address to contain {part:?}"), deadline),
             WaitFor::Idle => timed_out("the network to go quiet", deadline),
             WaitFor::Element { target, state } => {
-                let state = if secret && matches!(state, ElementState::Value(_)) {
+                let state = if wait_state.secret && matches!(state, ElementState::Value(_)) {
                     format!("value {HIDDEN_VALUE:?}")
                 } else {
                     state.describe()
@@ -171,8 +203,9 @@ impl MirrorEngine {
                     Target::Locate(locator) => locator.describe(),
                     _ => return Err(target_kind()),
                 };
-                timed_out(&format!("{target} to be {state}"), deadline)
-                    .with_details(json!({"kind": "wait_timeout", "state": state, "now": now}))
+                timed_out(&format!("{target} to be {state}"), deadline).with_details(
+                    json!({"kind": "wait_timeout", "state": state, "now": wait_state.now}),
+                )
             }
             WaitFor::Download => AppError::timeout(format!(
                 "no download started or finished within {} ms",

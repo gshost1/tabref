@@ -281,13 +281,8 @@ impl Engine for MirrorEngine {
         condition: WaitFor,
         deadline: Deadline,
     ) -> Result<WaitOutcome, AppError> {
-        if deadline.is_expired() {
-            return Err(deadline.timeout_error());
-        }
-        let before = self.before_verify(tab);
-        let result = self.wait_model(tab, &condition, deadline);
-        let verified = self.verify_settle(tab, before.as_ref(), deadline);
-        result.and_then(|outcome| verified.map(|()| outcome))
+        let mut wait_state = super::MirrorWaitState::default();
+        self.wait_slice(tab, &condition, deadline, &mut wait_state)
     }
 
     fn eval(&mut self, tab: &TabId, expr: &str, deadline: Deadline) -> Result<Json, AppError> {
