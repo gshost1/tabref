@@ -131,7 +131,7 @@ impl SettleTracker {
                     );
                     true
                 } else {
-                    kind.is_some_and(|kind| TRACKED_REQUESTS.contains(&kind)) && same_site(params)
+                    tracked_request(params)
                 };
                 if tracked {
                     self.pending.insert(id);
@@ -265,6 +265,13 @@ fn request_id(params: &Value) -> String {
 #[cfg(test)]
 #[path = "settle_tracker_tests.rs"]
 mod tests;
+
+pub(crate) fn tracked_request(params: &Value) -> bool {
+    params["type"]
+        .as_str()
+        .is_some_and(|kind| TRACKED_REQUESTS.contains(&kind))
+        && same_site(params)
+}
 
 fn same_site(params: &Value) -> bool {
     if params.get("type").and_then(Value::as_str) == Some("Document") {

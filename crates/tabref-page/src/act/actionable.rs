@@ -38,6 +38,16 @@ pub fn wait_actionable(
     need: ActionNeed,
     deadline: Deadline,
 ) -> Result<Option<Unactionable>, AppError> {
+    check_actionable(connection, session, token, need, (deadline, true))
+}
+
+pub(crate) fn check_actionable(
+    connection: &mut CdpConnection,
+    session: &PageSession,
+    token: &ElementToken,
+    need: ActionNeed,
+    (deadline, poll): (Deadline, bool),
+) -> Result<Option<Unactionable>, AppError> {
     let started = Instant::now();
     let budget = LONGEST_WAIT.min(deadline.remaining() / 2);
     with_element(
@@ -59,7 +69,7 @@ pub fn wait_actionable(
                     return Ok(None);
                 };
                 let waited = started.elapsed();
-                if blocker.is_settled() || waited + POLL >= budget {
+                if !poll || blocker.is_settled() || waited + POLL >= budget {
                     let detail = state.get("detail").and_then(Value::as_str);
                     return Ok(Some(Unactionable {
                         blocker,

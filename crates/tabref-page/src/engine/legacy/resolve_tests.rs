@@ -37,6 +37,7 @@ fn a_document_replaced_before_press_focus_is_stale_for_ids() {
         id: NodeId(9),
         subject: "{subject}".into(),
         known: Vec::new(),
+        css_file_input: None,
     });
     engine
         .action_preflight(

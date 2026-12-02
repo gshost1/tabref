@@ -1,36 +1,29 @@
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use tabref_cdp::is_timeout;
-use tabref_core::contract::legacy::{LegacyReadback, LegacyScrollHead};
+use tabref_core::contract::legacy::LegacyReadback;
 use tabref_core::contract::{
     ActionOutcome, Block, Item, NodeId, PageModel, Readback, Refusal, ScrollTo, TabId,
 };
 use tabref_core::{AppError, Deadline, ErrorCode};
 
+use super::super::shared::outcomes::{standalone_error, standalone_outcome};
+use super::super::shared::refusals::refusal;
+use super::super::shared::scroll::{is_scrollable, movement, scroll_loop, visible_text};
 use super::LegacyEngine;
-use super::action_dispatch::{standalone_error, standalone_outcome};
 use super::refusal_details::{BlockDetails, set_block_candidates};
-use super::refusals::refusal;
 use super::resolve::ResolvedTarget;
 use crate::act::scroll::NOT_RENDERED;
-use crate::page::scroll_site::SiteScript;
 use crate::settle::scroll_settle::settle_step;
-use crate::{ElementToken, PageSession, ScrollOutcome, ScrollSite, scroll_into_view};
+use crate::{ElementToken, PageSession, ScrollSite, scroll_into_view};
 
-const MAX_STEPS: usize = 60;
 const MAX_TIME: Duration = Duration::from_secs(8);
-const IS_SCROLLABLE: &str = r"function() {
-  const style = this.ownerDocument.defaultView.getComputedStyle(this);
-  return /(auto|scroll|overlay)/.test(style.overflowY + ' ' + style.overflowX)
-    && (this.scrollHeight > this.clientHeight || this.scrollWidth > this.clientWidth);
-}";
 
 impl LegacyEngine<'_> {
     #[allow(clippy::result_large_err, clippy::too_many_arguments)]
     pub(super) fn scroll(
         &mut self,
-        target: ResolvedTarget,
+        (tab, target): (&TabId, ResolvedTarget),
         scroll: &ScrollTo,
         deadline: Deadline,
         started: Instant,
@@ -41,6 +34,7 @@ impl LegacyEngine<'_> {
         };
         if let ScrollTo::Into(_) = scroll {
             let Some(token) = &token else { unreachable!() };
+            self.begin_mirror_dispatch(tab, deadline).map_err(refusal)?;
             let before = self.connection.input_sends();
             return match scroll_into_view(self.connection, &page, token, deadline) {
                 Ok(()) => Ok(standalone_outcome(
@@ -82,14 +76,28 @@ impl LegacyEngine<'_> {
             None => false,
         };
         let before = self.connection.input_sends();
+        self.begin_mirror_dispatch(tab, deadline).map_err(refusal)?;
         let result = match step_loop {
+            None if self.mirror_action => super::super::shared::wheel::wheel_step(
+                self.connection,
+                &page,
+                site,
+                delta,
+                deadline,
+            )
+            .map(|(result, moved, fallback)| (result, moved, None, fallback)),
             None => settle_step(self.connection, &page, site, (delta, false), deadline)
-                .map(|(result, moved)| (result, moved, None)),
-            Some(until) => self
-                .scroll_loop(&page, site, (delta, until, found), loop_deadline)
-                .map(|(result, moved, head)| (result, moved, Some(head))),
+                .map(|(result, moved)| (result, moved, None, false)),
+            Some(until) => scroll_loop(
+                self.connection,
+                &page,
+                site,
+                (delta, until, found, self.mirror_action),
+                loop_deadline,
+            )
+            .map(|(result, moved, head, fallback)| (result, moved, Some(head), fallback)),
         };
-        let (result, moved, head) = match result {
+        let (result, moved, head, fallback) = match result {
             Ok(result) => result,
             Err(error) => {
                 return standalone_error(
@@ -104,7 +112,13 @@ impl LegacyEngine<'_> {
         let readback = Readback::Scroll {
             moved_px: movement(moved),
             at_end: result.at_end,
-            site: if token.is_some() { "element" } else { "page" }.into(),
+            site: match (token.is_some(), fallback) {
+                (true, false) => "element",
+                (false, false) => "page",
+                (true, true) => "element (page-script fallback)",
+                (false, true) => "page (page-script fallback)",
+            }
+            .into(),
         };
         let mut outcome = standalone_outcome(
             id,
@@ -117,70 +131,6 @@ impl LegacyEngine<'_> {
             report.scroll_head = head;
         }
         Ok(outcome)
-    }
-
-    fn scroll_loop(
-        &mut self,
-        page: &PageSession,
-        site: ScrollSite<'_>,
-        (delta, until, found): ((f64, f64), Option<&str>, bool),
-        deadline: Deadline,
-    ) -> Result<(ScrollOutcome, f64, LegacyScrollHead), AppError> {
-        let mut total = ScrollOutcome::default();
-        let mut moved = 0.0;
-        let mut head = LegacyScrollHead {
-            found,
-            ..LegacyScrollHead::default()
-        };
-        while !head.found {
-            if deadline.is_expired() || head.steps as usize == MAX_STEPS {
-                head.capped = true;
-                break;
-            }
-            let (next, moved_px) =
-                match settle_step(self.connection, page, site, (delta, true), deadline) {
-                    Ok(next) => next,
-                    Err(error) if is_timeout(&error) && deadline.is_expired() => {
-                        head.capped = true;
-                        break;
-                    }
-                    Err(error) => return Err(scroll_error(error, head.steps != 0)),
-                };
-            head.steps += 1;
-            moved += moved_px;
-            let stopped = !next.moved
-                && next.at_end
-                && next.items == 0
-                && !next.grew
-                && !next.loading
-                && !next.hidden
-                && !next.unwatched;
-            head.end_confirmed = stopped && next.watched && next.aged_out_requests == 0;
-            total = ScrollOutcome {
-                first: total.first.or(next.first.clone()),
-                last: next.last.clone().or(total.last),
-                items: total.items + next.items,
-                moved: total.moved || next.moved,
-                ..next
-            };
-            if let Some(text) = until
-                && !deadline.is_expired()
-            {
-                match visible_text(self.connection, page, site, text, deadline) {
-                    Ok(found) => head.found = found,
-                    Err(error) => return Err(scroll_error(error, true)),
-                }
-            }
-            if !stopped && !head.found && deadline.is_expired() {
-                head.capped = true;
-                head.end_confirmed = false;
-                break;
-            }
-            if stopped {
-                break;
-            }
-        }
-        Ok((total, moved, head))
     }
 
     #[allow(clippy::result_large_err)]
@@ -217,19 +167,14 @@ impl LegacyEngine<'_> {
         let mut matches = Vec::new();
         for (block, token) in tokens {
             let page = self.attach(&token.target_id, deadline).map_err(refusal)?;
-            let exact = ScrollSite::Element(&token)
-                .call(
-                    self.connection,
-                    &page,
-                    SiteScript {
-                        function: IS_SCROLLABLE,
-                        arguments: &[],
-                        input: false,
-                    },
-                    deadline,
-                )
-                .map_err(refusal)?;
-            if exact.as_bool() == Some(true) {
+            if is_scrollable(
+                self.connection,
+                &page,
+                ScrollSite::Element(&token),
+                deadline,
+            )
+            .map_err(refusal)?
+            {
                 matches.push((block, (block.id, page, token)));
             }
         }
@@ -265,19 +210,6 @@ fn unique_block<T>(mut matches: Vec<(&Block, T)>, label: &str, kind: &str) -> Re
     }
 }
 
-fn visible_text(
-    connection: &mut crate::CdpConnection,
-    page: &PageSession,
-    site: ScrollSite<'_>,
-    text: &str,
-    deadline: Deadline,
-) -> Result<bool, AppError> {
-    match site.contains_visible_text(connection, page, text, deadline) {
-        Err(error) if deadline.is_expired() && is_timeout(&error) => Ok(false),
-        result => result,
-    }
-}
-
 fn matching_blocks<'a>(model: &'a PageModel, label: &str) -> Vec<&'a Block> {
     let mut matches = Vec::new();
     labeled_blocks(&model.body, label, &mut matches);
@@ -285,7 +217,11 @@ fn matching_blocks<'a>(model: &'a PageModel, label: &str) -> Vec<&'a Block> {
     matches
 }
 
-fn labeled_blocks<'a>(block: &'a Block, label: &str, matches: &mut Vec<&'a Block>) {
+pub(in crate::engine) fn labeled_blocks<'a>(
+    block: &'a Block,
+    label: &str,
+    matches: &mut Vec<&'a Block>,
+) {
     if block.label.as_deref() == Some(label) {
         matches.push(block);
     }
@@ -293,19 +229,6 @@ fn labeled_blocks<'a>(block: &'a Block, label: &str, matches: &mut Vec<&'a Block
         if let Item::Block(child) = item {
             labeled_blocks(child, label, matches);
         }
-    }
-}
-
-#[allow(clippy::cast_possible_truncation)]
-fn movement(moved: f64) -> i32 {
-    moved.round() as i32
-}
-
-fn scroll_error(error: AppError, prior_steps: bool) -> AppError {
-    if prior_steps && error.disposition == tabref_core::DeliverySemantics::NotDelivered {
-        error.with_disposition(tabref_core::DeliverySemantics::uncertain())
-    } else {
-        error
     }
 }
 
