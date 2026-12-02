@@ -1,7 +1,10 @@
 use serde_json::json;
 use tabref_core::AppError;
+use tabref_core::contract::{ElementReading, Engine};
 use tabref_page::read_element;
 
+use super::legacy_engine_call::BoundRef;
+use super::target_spec::TargetSpec;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
 use crate::session::ref_target::RefTarget;
@@ -18,6 +21,10 @@ const FIELD_ROLES: &[&str] = &[
     "incrementor",
 ];
 
+pub(super) fn is_field(role: &str) -> bool {
+    FIELD_ROLES.contains(&role)
+}
+
 /// Prints text in reading order, whole lines: the page's main content (the
 /// `main` landmark with the most text, across same-origin frames), the
 /// section under a heading, or one element (a select with all its
@@ -26,8 +33,17 @@ pub(crate) fn run(session: &mut Session, request: &ViewRequest) -> Result<Outcom
     let options = request.read_options("")?;
     let section = request.section.as_deref();
     if let Some(text) = request.root.as_deref() {
+        if let Some(bound) = BoundRef::lookup(session, &TargetSpec::Ref(text.to_owned()), is_field)?
+        {
+            let target = bound.target().clone();
+            let deadline = session.deadline();
+            let reading = bound.call(session, |engine, tab, id| {
+                engine.read_element(tab, id, deadline)
+            })?;
+            return Ok(field_outcome(session, &target, reading));
+        }
         let target = session.resolve_ref(text)?;
-        if FIELD_ROLES.contains(&target.entry.role.as_str()) {
+        if is_field(&target.entry.role) {
             return read_field(session, &target);
         }
         let scope = ViewScope::Element {
@@ -51,6 +67,10 @@ fn read_field(session: &mut Session, target: &RefTarget) -> Result<Outcome, AppE
         &target.token,
         deadline,
     )?;
+    Ok(field_outcome(session, target, reading))
+}
+
+fn field_outcome(session: &mut Session, target: &RefTarget, reading: ElementReading) -> Outcome {
     let mut out = target.label();
     if let Some(value) = reading.value.as_deref() {
         out.push_str(&format!(" = \"{value}\""));
@@ -80,5 +100,5 @@ fn read_field(session: &mut Session, target: &RefTarget) -> Result<Outcome, AppE
         }),
     );
     annotate_field_read(session, &mut report);
-    Ok(report)
+    report
 }

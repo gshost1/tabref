@@ -6,8 +6,15 @@ use tabref_core::contract::{
 };
 use tabref_core::{AppError, ErrorCode};
 
+use super::super::shared::outcomes::millis;
 use super::LegacyEngine;
 use crate::{LoadSettle, LoadWatch, PageInfo, SettleScope, settle_load};
+
+type SearchHit = (
+    Hit,
+    Option<crate::ElementToken>,
+    Option<crate::ElementToken>,
+);
 
 impl LegacyEngine<'_> {
     pub(super) fn search_page(
@@ -17,27 +24,70 @@ impl LegacyEngine<'_> {
         role: Option<&str>,
         deadline: Deadline,
     ) -> Result<Vec<Hit>, AppError> {
+        Ok(self
+            .search_hits(tab, (text, role), deadline, false)?
+            .into_iter()
+            .map(|(hit, _, _)| hit)
+            .collect())
+    }
+
+    pub(in crate::engine) fn search_with_tokens(
+        &mut self,
+        tab: &TabId,
+        text: &str,
+        role: Option<&str>,
+        deadline: Deadline,
+    ) -> Result<Vec<SearchHit>, AppError> {
+        self.search_hits(tab, (text, role), deadline, true)
+    }
+
+    fn search_hits(
+        &mut self,
+        tab: &TabId,
+        (text, role): (&str, Option<&str>),
+        deadline: Deadline,
+        mask_passwords: bool,
+    ) -> Result<Vec<SearchHit>, AppError> {
         let mut capture = self.capture(tab, deadline)?;
+        if mask_passwords {
+            super::super::mirror::password::mask_capture(&mut capture.input);
+        }
         let loaders = self.read_loaders(&capture, deadline);
         let hits = super::search::hits(
             &capture.input,
             (&loaders, &mut capture.tokens),
             &capture.snapshot.tree,
             text,
-            role,
+            (role, mask_passwords),
         );
         self.identities
             .entry(tab.clone())
             .or_default()
-            .extend(super::snapshot::identities(&capture.ref_order));
+            .extend(super::model::identities(&capture.ref_order));
         self.tokens
             .entry(tab.clone())
             .or_default()
             .extend(capture.tokens);
-        Ok(hits)
+        let token = |id| self.tokens.get(tab)?.get(&id).cloned();
+        Ok(hits
+            .into_iter()
+            .map(|hit| {
+                let control = hit.control.as_ref().and_then(|control| token(control.id));
+                let expander = hit.expander.as_ref().and_then(|control| token(control.id));
+                (hit, control, expander)
+            })
+            .collect())
     }
 
     pub(super) fn list_tabs(&mut self, deadline: Deadline) -> Result<Vec<TabInfo>, AppError> {
+        while let Some(tab) = self.pending_popup_loads.iter().next().cloned() {
+            if let Err(error) = self.attach(&tab, deadline) {
+                self.pending_popup_loads.remove(&tab);
+                if !tabref_cdp::is_target_gone(&error) && !tabref_cdp::is_protocol_error(&error) {
+                    return Err(error);
+                }
+            }
+        }
         Ok(list_page_targets(self.connection, deadline)?
             .into_iter()
             .enumerate()
@@ -155,10 +205,6 @@ fn open_settle(
         },
         near_empty: settled.is_some_and(|load| load.near_empty || load.still_rendering()),
     }
-}
-
-pub(super) fn millis(duration: Duration) -> u32 {
-    u32::try_from(duration.as_millis()).unwrap_or(u32::MAX)
 }
 
 #[cfg(test)]

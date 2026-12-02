@@ -183,6 +183,6 @@ fn target_token(control: &Control, model: &PageModel, refs: &mut RefBook) -> Str
         None
     };
     numbers.finish();
-    refs.remember_control(control, &model.tab, &model.url, false);
+    refs.remember_control(control, &model.tab);
     token(control, number, &model.url)
 }

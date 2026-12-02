@@ -8,13 +8,14 @@ use super::act_target::{ActTarget, resolve_target};
 use super::action_report::step_report;
 use super::batch_step::BatchStep;
 use super::do_read_steps::{expect_step, find_step, js_step, open_step, read_step, snap_step};
-use super::page_url::short_url;
+use super::page_url::shown_url;
 use super::page_view::{record_unread, unread_note};
 use super::step_done::StepDone;
 use super::step_echo::{hidden_target_error, names_aim_plainly};
 use super::target_spec::TargetSpec;
 use super::{check, click, fill, focus, hover, press, scroll, select, type_text};
 use crate::cli::{command::Command, five::see_step_command};
+use crate::output::url_secrets::shown_title;
 use crate::session::Session;
 use crate::view::node_line::quote_text;
 
@@ -30,6 +31,18 @@ pub(crate) fn run_step(
     deadline: Deadline,
 ) -> Result<StepDone, AppError> {
     let args = step.args();
+    let options = act_options(&step.verb(), last);
+    if let Some((acted, late)) = super::legacy_action::step(session, step, options, deadline)? {
+        let before = acted
+            .effects
+            .as_ref()
+            .map(|effects| effects.url_before.clone());
+        let (mut text, mut data) = step_report(session, acted, last)?;
+        if let (Some(before), Some(late)) = (before, late) {
+            render_late(&mut text, &mut data, &before, late);
+        }
+        return Ok(StepDone { text, data });
+    }
     let acted = match step.verb().as_str() {
         "open" | "goto" => return open_step(session, args, last, deadline),
         "wait" | "expect" => return expect_step(session, step, deadline),
@@ -93,7 +106,6 @@ pub(crate) fn run_step(
             )));
         }
     };
-    let options = act_options(&step.verb(), last);
     let late = if let Some(effects) = &acted.effects
         && options.follow_late_navigation
     {
@@ -118,6 +130,7 @@ pub(crate) fn run_step(
 fn act_options(verb: &str, last: bool) -> ActOptions {
     ActOptions {
         follow_late_navigation: !last && matches!(verb, "click" | "double-click" | "press"),
+        report_navigation_event: false,
     }
 }
 
@@ -134,8 +147,8 @@ pub(super) fn render_late(
                 summary_end,
                 &format!(
                     " -> {} {} (after the step settled)",
-                    short_url(before, &url),
-                    quote_text(&title)
+                    shown_url(before, &url),
+                    quote_text(&shown_title(&title, &url))
                 ),
             );
         }
@@ -329,11 +342,21 @@ fn scroll_step(
             data: outcome.data,
         });
     }
-    let found = target(session, args, LocateIntent::Click, deadline)?;
-    scroll_into_view(session.connection(), &found.session, &found.token, deadline)?;
+    let label = if let [word] = args
+        && !word.quoted
+        && super::target_spec::looks_like_ref(&word.text)
+        && let Some(label) =
+            scroll::into_ref(session, &TargetSpec::Ref(word.text.clone()), deadline)?
+    {
+        label
+    } else {
+        let found = target(session, args, LocateIntent::Click, deadline)?;
+        scroll_into_view(session.connection(), &found.session, &found.token, deadline)?;
+        found.label
+    };
     Ok(StepDone {
-        text: format!("ok scroll {} into view", found.label),
-        data: json!({ "action": "scroll", "target": found.label }),
+        text: format!("ok scroll {label} into view"),
+        data: json!({ "action": "scroll", "target": label }),
     })
 }
 

@@ -13,6 +13,8 @@ use crate::CdpConnection;
 use crate::act::act_fixture::{deadline, proven, resolved, session, token};
 use crate::tree::snapshot_fixture::main_frame_only;
 
+#[path = "resolve_block_tests.rs"]
+mod blocks;
 #[path = "resolve_hidden_tests.rs"]
 mod hidden;
 
@@ -35,6 +37,7 @@ fn a_document_replaced_before_press_focus_is_stale_for_ids() {
         id: NodeId(9),
         subject: "{subject}".into(),
         known: Vec::new(),
+        css_file_input: None,
     });
     engine
         .action_preflight(
@@ -156,8 +159,12 @@ fn resolve_matches_scroll_block_lookup_refusals_but_click_rejects_before_lookup(
 }
 
 fn two_scroll_blocks() -> ScriptedTransport {
+    block_capture("Files", &[true, true])
+}
+
+fn block_capture(second_label: &str, scrollable: &[bool]) -> ScriptedTransport {
     let dom = json!({
-        "strings": ["#document", "SECTION", "#text", "First", "Second", "MAIN", "block", "visible", "static", "aria-label", "Files"],
+        "strings": ["#document", "SECTION", "#text", "First", "Second", "MAIN", "block", "visible", "static", "aria-label", "Files", second_label],
         "documents": [{
             "frameId": 5,
             "nodes": {
@@ -166,7 +173,7 @@ fn two_scroll_blocks() -> ScriptedTransport {
                 "nodeName": [0, 1, 2, 1, 2],
                 "nodeValue": [-1, -1, 3, -1, 4],
                 "backendNodeId": [1, 20, 21, 30, 31],
-                "attributes": [[], [9, 10], [], [9, 10], []]
+                "attributes": [[], [9, 10], [], [9, 11], []]
             },
             "layout": {
                 "nodeIndex": [1, 2, 3, 4],
@@ -194,13 +201,18 @@ fn two_scroll_blocks() -> ScriptedTransport {
             "Target.getTargetInfo",
             json!({"targetInfo":{"title":"Test"}}),
         );
-    (0..2).fold(transport, |transport, _| {
-        transport
-            .expect("Page.getFrameTree", main_frame_only())
-            .expect("DOM.resolveNode", json!({"object":{"objectId":"O"}}))
-            .expect("Runtime.callFunctionOn", json!({"result":{"value":true}}))
-            .expect("Runtime.releaseObject", json!({}))
-    })
+    scrollable
+        .iter()
+        .fold(transport, |transport, is_scrollable| {
+            transport
+                .expect("Page.getFrameTree", main_frame_only())
+                .expect("DOM.resolveNode", json!({"object":{"objectId":"O"}}))
+                .expect(
+                    "Runtime.callFunctionOn",
+                    json!({"result":{"value":is_scrollable}}),
+                )
+                .expect("Runtime.releaseObject", json!({}))
+        })
 }
 
 #[test]
@@ -276,7 +288,6 @@ fn read_resolution_refuses_unsupported_targets_as_see() {
     for (target, kind) in [
         (Target::Page, "the page"),
         (Target::Css("button".into()), "a selector"),
-        (Target::Block("Files".into()), "a block"),
     ] {
         let error = engine
             .resolve(&session().target_id, &target, None, deadline())

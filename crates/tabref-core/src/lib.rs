@@ -5,6 +5,7 @@
 
 pub mod contract;
 mod error;
+mod redact;
 mod refs;
 mod response;
 mod storage;
@@ -16,6 +17,9 @@ pub use error::delivery_disposition::DeliveryDisposition;
 pub use error::delivery_semantics::DeliverySemantics;
 pub use error::error_code::ErrorCode;
 pub use error::retry_disposition::RetryDisposition;
+pub use redact::url_secrets::{
+    REDACTED, SECRET_KEY_SUFFIXES, SECRET_QUERY_KEYS, redact_url, secret_key, shown_title,
+};
 pub use refs::ref_able::{is_ref_able, is_ref_able_role_actions};
 pub use refs::ref_alloc::allocate_refs;
 pub use refs::ref_entry::RefEntry;
@@ -27,7 +31,8 @@ pub use response::envelope::{ENVELOPE_VERSION, Response};
 pub use response::error_payload::ErrorPayload;
 pub use response::recovery_hint::RecoveryHint;
 pub use storage::private_file::{
-    create_new_private_dir, create_private_dir, read_bounded, write_atomic,
+    create_new_private_dir, create_private_dir, read_bounded, read_bounded_file, write_atomic,
+    write_atomic_with_mtime,
 };
 pub use storage::state_root::{STATE_ROOT_ENV, resolve_state_root};
 pub use tree::capability;

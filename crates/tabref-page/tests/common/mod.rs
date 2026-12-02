@@ -1,7 +1,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::collections::BTreeMap;
-use std::collections::HashMap;
+pub mod request;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
@@ -16,7 +16,6 @@ use tabref_core::{AccessibilityNode, Deadline};
 use tabref_page::mirror::{Dump, Mirror, MirrorEvent, MirrorEventKind, Node, NodeId, Record};
 use tabref_page::{ElementToken, WebSnapshot};
 
-/// Whether live tests run: they need a real Chrome, so they are opt-in.
 pub fn live() -> bool {
     let on = std::env::var_os("TABREF_LIVE").is_some_and(|value| value == "1");
     if !on {
@@ -308,6 +307,7 @@ impl Replay {
             Record::Prop { id, properties } => {
                 self.nodes.get_mut(id).expect("known control").properties = properties.clone()
             }
+            Record::Facts { .. } => {}
         }
     }
 

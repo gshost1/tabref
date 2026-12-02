@@ -1,10 +1,13 @@
 use serde_json::json;
+use tabref_core::contract::legacy::{LegacyReadback, LegacyReport};
+use tabref_core::contract::{ActOptions, Action, Engine, NodeId, ScrollTo, Target};
 use tabref_core::{AppError, Deadline};
 use tabref_page::{
     LocateIntent, ScrollOutcome, ScrollSite, cut_chars, scroll_and_settle, scroll_into_view,
 };
 
 use super::act_target::{ActTarget, resolve_target};
+use super::legacy_engine_call::BoundRef;
 use super::target_spec::TargetSpec;
 use crate::output::outcome::Outcome;
 use crate::session::Session;
@@ -56,6 +59,9 @@ pub(crate) fn scroll(
         "left" => (-step, 0.0),
         _ => {
             let spec = TargetSpec::from_arg(direction)?;
+            if let Some(label) = into_ref(session, &spec, deadline)? {
+                return Ok(into_report(&label));
+            }
             let target = resolve_target(session, &spec, LocateIntent::Click, deadline)?;
             scroll_into_view(
                 session.connection(),
@@ -63,17 +69,96 @@ pub(crate) fn scroll(
                 &target.token,
                 deadline,
             )?;
-            return Ok(Outcome::new(
-                format!("scrolled {} into view", target.label),
-                json!({ "action": "scroll", "target": target.label, "moved": true }),
-            ));
+            return Ok(into_report(&target.label));
         }
     };
+    if let Some(spec) = container
+        && let Some((_, receipt)) = bound_scroll(
+            session,
+            spec,
+            |_| ScrollTo::By {
+                dx: delta.0,
+                dy: delta.1,
+            },
+            deadline,
+        )?
+    {
+        let Some(LegacyReadback::Scroll(outcome)) = receipt.readback else {
+            return Err(AppError::internal("Legacy scroll returned no readback"));
+        };
+        return Ok(report(direction, step, &outcome));
+    }
     let target = container
         .map(|spec| resolve_target(session, spec, LocateIntent::Click, deadline))
         .transpose()?;
     let outcome = step_outcome(session, target.as_ref(), delta, deadline)?;
     Ok(report(direction, step, &outcome))
+}
+
+fn into_report(label: &str) -> Outcome {
+    Outcome::new(
+        format!("scrolled {label} into view"),
+        json!({ "action": "scroll", "target": label, "moved": true }),
+    )
+}
+
+pub(super) fn into_ref(
+    session: &mut Session,
+    spec: &TargetSpec,
+    deadline: Deadline,
+) -> Result<Option<String>, AppError> {
+    Ok(bound_scroll(session, spec, ScrollTo::Into, deadline)?.map(|(label, _)| label))
+}
+
+fn bound_scroll(
+    session: &mut Session,
+    spec: &TargetSpec,
+    scroll: impl FnOnce(NodeId) -> ScrollTo,
+    deadline: Deadline,
+) -> Result<Option<(String, LegacyReport)>, AppError> {
+    let Some(bound) = BoundRef::lookup(session, spec, |_| true)? else {
+        return Ok(None);
+    };
+    if bound.target().token.target_id != bound.target().tab_id {
+        return Ok(None);
+    }
+    let label = bound.label();
+    let report = bound.call(session, |engine, tab, id| {
+        engine_scroll(engine, tab, Target::Id(id), scroll(id), deadline)
+    })?;
+    Ok(Some((label, report)))
+}
+
+fn engine_scroll(
+    engine: &mut impl Engine,
+    tab: &tabref_core::contract::TabId,
+    target: Target,
+    scroll: ScrollTo,
+    deadline: Deadline,
+) -> Result<LegacyReport, AppError> {
+    let outcome = engine
+        .act(
+            tab,
+            target,
+            Action::Scroll(scroll),
+            ActOptions {
+                follow_late_navigation: false,
+                report_navigation_event: false,
+            },
+            deadline,
+        )
+        .map_err(|failure| {
+            failure
+                .legacy
+                .unwrap_or_else(|| AppError::internal("Legacy scroll refused without an error"))
+        })?;
+    let mut report = outcome
+        .legacy
+        .ok_or_else(|| AppError::internal("Legacy scroll returned no receipt"))?;
+    if let Some(error) = report.error.take() {
+        return Err(error);
+    }
+    Ok(report)
 }
 
 fn step_outcome(

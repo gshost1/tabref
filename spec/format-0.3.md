@@ -1,6 +1,6 @@
 # Output format 0.3
 
-Status: DRAFT 16 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
+Status: DRAFT 23 (2026-12-01). Owner: the tabref 0.3 surface lead. Reviewers: agent-data-gen (training data),
 the deskref 2.0 surface lead (shared core). Changes go through the tabref 0.3 orchestrator.
 Source of truth for the types: `spec/engine-contract-0.3.md` (contract v3). Section numbers in brackets
 (`[C§4]`) point there.
@@ -89,8 +89,8 @@ one `{see}` away.
 - States, in this order when several apply: `focused`, `selected`, `checked`, `mixed`, `expanded`, `collapsed`,
   `disabled`, `readonly`, `required`, `invalid`.
 - Page text inside delta lines, event lines and error messages follows §A4's bracket rule (`\[`, `\]`).
-- Several controls on one line are separated by one space. Controls that sit next to each other share a line up
-  to 110 printed characters (indent and escapes included).
+- Several controls on one line are separated by one space. Controls of at most 40 printed characters each that
+  sit next to each other share a line up to 110 printed characters (indent and escapes included).
 
 Examples:
 
@@ -126,6 +126,17 @@ Examples:
 - Counts agree in number everywhere: `1 item`, `1 row`, `1 line`, `1 match`, `1 more change`, `2 items`.
 - Modal blocks (Part B: dialogs; desktop: sheets, alerts, menus) print before the body, because they take input
   first: `<kind> "<label>":` then their items indented two spaces.
+- A text item whose text equals the name of the control immediately before or after it, in print order and within
+  the same block, does not print (the token already carries it); the same text next to a control in another block
+  still prints: `Status [e8 select Status …]` prints `[e8 select Status …]`, and
+  `[e35 radio Public reply] Public reply` prints `[e35 radio Public reply]`.
+- Form items share a line: a run of consecutive items in one block that contains at least one form control
+  (`textbox`, `select`, `checkbox`, `radio`, `switch`, `slider`, `stepper`), made of those controls, buttons and text
+  items of at most 40 printed characters each (controls included), prints on one line up to 110 printed characters (indent and escapes included),
+  controls separated by one space and a text item from its neighbours by ` · `:
+  `Type · [e35 radio Public reply (checked)] [e36 radio Internal note]`. Prose is never split or joined this way: a
+  run with no form control (text, links, buttons) keeps its usual layout, and headings, longer text, code, lists,
+  tables and nested blocks start their own line.
 
 ## A5. Footer, budgets and cut markers
 
@@ -170,7 +181,7 @@ on its own line just before the view, so a model can learn why:
 |---|---|
 | First look by this caller at this document (or tab / app) | `first look: full view` |
 | The {subject} navigated to a new document [C§4 `navigated`], or `Gone` [C§4] | `page changed: full view` |
-| `overflow` [C§4], or the rendered delta is ≥ 60% of the rendered full view | `too many changes: full view` |
+| `overflow` [C§4] | `too many changes: full view` |
 | An action opened a modal block (dialog; desktop: window, sheet, menu) | `opened <kind> "<label>":` then that block in full (not the whole view) |
 
 - `first look` does not print for a plain `{see}`: `{see}` always prints the full view, so it needs no reason.
@@ -192,7 +203,7 @@ ok click [e12 button Add to cart (disabled)]
 ### A7.1 Receipt (first line, always)
 
 `ok <verb> <target>[ <readback>]` where `<target>` is the control token as printed after the action
-(states included). The target's own `Value` and `States` records print no delta line, since the receipt
+(states included, `options:` left out: the receipt names the control and what it now holds, not its choices). The target's own `Value` and `States` records print no delta line, since the receipt
 already shows them. The receipt states what was sent and read back; what came of it is the first effect line, and
 history tools keep both as the digest (§A7.6).
 
@@ -263,7 +274,7 @@ event or notes line:
 | Delta | its first line | `ok click [e12 button Add to cart (disabled)]; ~ in "Cart": "Cart (0)" -> "Cart (1)"` |
 | Opened a modal block | `opened dialog "Sign in":` | `ok click [e4 button Sign in]; opened dialog "Sign in":` |
 | Nothing changed | `no visible page change` (with its `; not checked: …`) | `ok click [e5 button Save]; no visible page change` |
-| Full view for a reason (§A6) | the reason line | `ok click [e3 button Sort]; too many changes: full view` |
+| Full view for a reason (§A6) | the reason line | `ok click [e3 button Load all]; too many changes: full view` |
 | No effect line (`note`, a `wait` that met its text at once) | none | the receipt alone |
 | Error | none | the error line alone |
 
@@ -298,6 +309,8 @@ background churn line last.
 
 - Text in delta lines is quoted and cut at 80 characters with `…`, like a value (cut first, then quoted, so the
   closing `"` always prints).
+- Control tokens in delta lines leave out `options:`, as receipts do (§A7.1): `~ [e9 select Size = "L"] was "M"`.
+  The options print in the view.
 - An opened modal block (§A6) prints first, in full, outside the cap; the rest of the delta follows in record
   order under §A9.
 - A Removed + Added pair with equal content in the same parent is a move, not two lines.
@@ -312,14 +325,22 @@ background churn line last.
 
 ## A9. Delta cap
 
-- At most **30 lines** or **2,000 characters** of delta, whichever comes first, in the order of §A8.
-- Past the cap: one summary line, then nothing more:
+- At most **12 change lines** or **800 characters** of them, whichever comes first, in the order of §A8 (the
+  action's own changes first). Every printed row of a change counts: a `+`, `-` or `~`
+  line, and each indented item row under an added block (`+ <kind> "<label>":`). The 800 characters count each
+  row plus its newline.
+- Outside the cap (never counted, never cut): an opened modal block printed in full (§A6) and a `closed <kind>`
+  line, the reorder line with its first 3 items, navigation, URL (`~ -> /path`) and new-tab lines (Part B), the
+  churn line (`~ also changing on its own: …`, always printed, last), `no visible page change`
+  (with its suffix), and the full view under `page changed: full view` or `first look: full view` (a view, not a
+  delta).
+- Past the cap: one summary line, fixed text with counts, then nothing more except the churn line:
   `… 182 more changes (150 text, 30 added, 2 removed): {see}`
   The counts list only non-zero kinds, in this order: `text`, `added`, `removed`, `changed` (Value, States,
   Replaced, BlockMeta), `moved`. They cover every change left unprinted, including the ones a cut-off
   `… N changes in parts not shown` line would have counted; `churn` places are not changes and are not counted.
-- If the delta as rendered (before the cap) is ≥ 60% of the full view as rendered, print the full view instead,
-  with `too many changes: full view` (§A6).
+- There is no switch to a full view because a delta is long: past the cap the summary line points at `{see}`,
+  which is one command away. Only `overflow` [C§4] prints `too many changes: full view` (§A6).
 
 ## A10. Notes line
 
@@ -371,7 +392,7 @@ Core codes (both tools print these lines; Part B / the desktop appendix add only
 | `locate_nth_out_of_range` | `error locate_nth_out_of_range: "Edit" nth 5 asks past the 3 matches` |
 | `target_kind` | `error target_kind: click takes a control, not a block` (`<verb> takes a control, not <a block / the page / a selector>`); when the refusal names what the verb expects: `error target_kind: select takes a select, not a button` (`<verb> takes <expected>, not <target kind>`: select on a non-select, check on a non-checkbox, upload on a non-file input). A refusal while resolving `{see} T` names the verb `see`. |
 | `locate_scope_not_found` | `error locate_scope_not_found: no text "Order 4411" to look near` |
-| `stale_ref` | `error stale_ref: e12 is gone (was [e12 button Save])` + `hint: fresh: [e40 button Save]` when one control has the same stable key, else the delta or view |
+| `stale_ref` | `error stale_ref: e12 is gone (was [e12 button Save])` (the `(was …)` token is the identity last printed for that ref: role and name, no states or value) + `hint: fresh: [e40 button Save]` when one control has the same stable key, else the delta or view |
 | `ref_other_tab` | `error ref_other_tab: e12 belongs to tab 2, not the current tab` + `hint: {tool} tabs 2` (deskref: app) |
 | `ref_malformed` (surface) | `error ref_malformed: "e1x" is not a ref; refs look like e12` |
 | `element_disabled` | `error element_disabled: [e5 button Save (disabled)] is disabled` |
@@ -474,7 +495,8 @@ Commands named in printed lines use these forms only (never `snap`, `find`, `rea
 of the page, tried in this order: the block whose label is exactly the name (several fail `locate_ambiguous` with
 block tokens); else the section under the heading with that text; else the control, as in §A14. So
 `tabref see "Billing"` shows the Billing region even when a button is also named Billing. (Web only: deskref's
-`snap` takes no positional label.)
+`snap` takes no positional label.) `tabref do scroll down "Rows"` (also with `--until`) uses the same order for a plain name:
+the scrollable block labelled exactly `Rows` first, else the control.
 
 ## B2. Page header
 
@@ -482,7 +504,10 @@ block tokens); else the section under the heading with that text; else the contr
 page "gleam | Word Book" http://127.0.0.1:PORT/definitions
 ```
 
-`page "<title>" <url>`; secret query values redacted [C§8], fragment dropped. An empty title prints `page (untitled)`.
+`page "<title>" <url>`; secret query values redacted [C§8], fragment dropped. A title that is empty, or equals the
+page URL (raw or percent-decoded: browsers show the URL when a page has none), is untitled and prints
+`(untitled)` unquoted wherever a title prints: `page (untitled) <url>`, `-> /path (untitled)`,
+`-> new tab 3 (untitled), now the current tab`, and in `tabref tabs` `[3] (untitled) <url> id=…`.
 
 ## B3. Links
 
@@ -557,7 +582,7 @@ beyond command names. In the 0.3 format three engine codes print as the core's t
 | Code | Line |
 |---|---|
 | `cdp_click_intercepted` | `error cdp_click_intercepted: another element covers [e5 button Save]: [e88 button Accept all]` + `hint: close it first: tabref do click e88` |
-| `cdp_node_gone` | `error cdp_node_gone: [e5 button Save] left the page before input was sent` + the delta |
+| `cdp_node_gone` | for a ref target (`e12`): the §A11 `stale_ref` line and rules with this code, `error cdp_node_gone: e12 is gone (was [e12 button Save])` (MirrorEngine uses this code for a ref whose element it saw removed; LegacyEngine mostly says `stale_ref`, which keeps its own code); for a locator target: `error cdp_node_gone: [e5 button Save] left the page before input was sent` + the delta |
 | `tab_busy` | `error tab_busy: another command is acting in this tab` + `hint: retry after it ends` |
 
 ## B9. Root views
@@ -582,8 +607,7 @@ gone (an old ref fails `stale_ref`).
 
 Settled with deskref 2.0 (orchestrator, 2026-11-30; deskref's `spec/format-2.0.md` defers to Part A):
 `no visible page change`, `page changed: full view`, snake_case codes with tabref's names for shared rows
-(§A11), `ref_other_tab` in the core and `ref_other_app` in deskref's appendix, bracketed tokens, the 30-line /
-2,000-character cap, the 60% rule, `verified` in `--json` only, notes through `do note`, tool-neutral
+(§A11), `ref_other_tab` in the core and `ref_other_app` in deskref's appendix, bracketed tokens, the delta cap (now 12 lines / 800 characters with no 60% switch, DRAFT 21, deskref told), `verified` in `--json` only, notes through `do note`, tool-neutral
 `option_unavailable` / `option_ambiguous` / `not_editable` (§A11, §B8), the scroll marker for a block with no ref
 (§A5, §A14; tabref resolves it through contract §5 `Target::Block(label)`, merged 2026-11-30 in #145).
 
@@ -599,6 +623,6 @@ unloaded-rows marker (§A5), and `BlockKind::AlertDialog` feeds `alert "<label>"
 
 Still open:
 
-1. The 60% full-view rule and the 30-line / 2,000-character cap are first values. S3 measures them on
-   agent-data-gen's 2,843 dev rows with real deltas (asked for through the orchestrator) and may move them with
-   agent-data-gen's yes.
+1. The 12-line / 800-character delta cap (replacing 30 lines / 2,000 characters and the 60% full-view switch,
+   agreed with agent-data-gen with the §A9 conditions) is checked on agent-data-gen's dev rows before freezing;
+   it may move with agent-data-gen's yes.

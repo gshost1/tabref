@@ -49,7 +49,7 @@ use reached_browser::ReachedBrowser;
 use session_options::SessionOptions;
 use tab_claim::TabClaim;
 use tab_order::{order_text, stable_order};
-use user_chrome_record::{choice_in_use, opt_in_guard};
+use user_chrome_record::opt_in_guard;
 
 /// Everything one command runs against: the DevTools connection, the page
 /// sessions attached through it, the ref store and what the current command
@@ -73,7 +73,12 @@ pub(crate) struct Session {
 
 impl Session {
     pub(crate) fn open(options: &SessionOptions) -> Result<Self, AppError> {
-        Self::open_claimed(options, None)
+        Self::open_claimed(
+            options,
+            None,
+            RefStore::open()?,
+            &browser_choice::BrowserRecords::default(),
+        )
     }
 
     /// [`open`](Self::open) for a daemon command, which holds `claim` on the
@@ -81,15 +86,14 @@ impl Session {
     pub(crate) fn open_claimed(
         options: &SessionOptions,
         claim: Option<TabClaim>,
+        store: RefStore,
+        records: &browser_choice::BrowserRecords,
     ) -> Result<Self, AppError> {
         let scope = CommandScope::new(options, claim)?;
-        let store = RefStore::open()?;
-        let in_use = choice_in_use(&store, options);
-        let record = in_use
-            .as_ref()
-            .map(|(text, record)| (text.as_str(), record));
-        let browser = connect_browser(options, &store, record, scope.deadline)?;
-        let chosen = in_use.map(|(text, _)| text);
+        let in_use = records.user(&store, options);
+        let record = in_use.map(|(text, record)| (text.as_str(), record));
+        let browser = connect_browser(options, &store, record, records, scope.deadline)?;
+        let chosen = in_use.map(|(text, _)| text.clone());
         let choice = browser.choice;
         let mut connection = browser.connection;
         connection.set_cancel(scope.claim.as_ref().map(TabClaim::cancel_flag));
@@ -97,7 +101,7 @@ impl Session {
         connection.answer_next_dialog(options.dialog.clone());
         Ok(Self {
             connection,
-            browser: ReachedBrowser::new(browser.endpoint, &store),
+            browser: ReachedBrowser::new(browser.endpoint, &store, records),
             store,
             attached: HashMap::new(),
             scope,
@@ -134,13 +138,28 @@ impl Session {
     pub(crate) fn tabs(&mut self) -> Result<Vec<PageTarget>, AppError> {
         let listed = list_page_targets(&mut self.connection, self.scope.deadline)?;
         let name = format!("tab-order-{}", self.browser.endpoint.port());
-        let saved = self.store.read_state(&name).unwrap_or_default();
+        let saved = self.saved_tab_order();
         let tabs = stable_order(listed, &saved);
         let order = order_text(&tabs);
         if order != saved {
             self.store.write_state(&name, &order)?;
+            if matches!(self.scope.format, crate::cli::OutputFormat::V03) {
+                self.scope.saved_order = Some(order);
+            }
         }
         Ok(tabs)
+    }
+
+    pub(crate) fn saved_tab_order(&mut self) -> String {
+        let load = || {
+            let name = format!("tab-order-{}", self.browser.endpoint.port());
+            self.store.read_state(&name).unwrap_or_default()
+        };
+        if matches!(self.scope.format, crate::cli::OutputFormat::V03) {
+            self.scope.saved_order.get_or_insert_with(load).clone()
+        } else {
+            load()
+        }
     }
 
     /// The target id of the tab this command works in, chosen once.
@@ -169,11 +188,12 @@ impl Session {
         self.scope.claim(target_id)?;
         let leaving = self.scope.deadline.capped(Duration::from_millis(LEAVE_MS));
         self.leave_other_tabs(Some(target_id), leaving);
-        if remembered_is(&self.store, &self.tab_state_name(), target_id) {
-            self.scope.tab = Some(target_id.to_owned());
-            return Ok(());
+        if self.remembered_tab().as_deref() != Some(target_id) {
+            self.store.write_state(&self.tab_state_name(), target_id)?;
+            if matches!(self.scope.format, crate::cli::OutputFormat::V03) {
+                self.scope.remembered_tab = Some(Some(target_id.to_owned()));
+            }
         }
-        self.store.write_state(&self.tab_state_name(), target_id)?;
         self.scope.tab = Some(target_id.to_owned());
         Ok(())
     }
@@ -182,6 +202,9 @@ impl Session {
     pub(crate) fn forget_tab(&mut self) {
         self.scope.tab = None;
         self.store.remove_state(&self.tab_state_name());
+        if matches!(self.scope.format, crate::cli::OutputFormat::V03) {
+            self.scope.remembered_tab = Some(None);
+        }
     }
 
     /// The page session of the current tab.
@@ -307,7 +330,7 @@ impl Session {
         {
             return;
         }
-        let current = self.store.read_state(&self.tab_state_name());
+        let current = self.remembered_tab();
         if let Ok(deadline) = Deadline::after(LEAVE_MS) {
             self.leave_other_tabs(current.as_deref().map(str::trim), deadline);
         }
@@ -315,6 +338,16 @@ impl Session {
 
     fn tab_state_name(&self) -> String {
         format!("tab-{}", self.browser.endpoint.port())
+    }
+
+    fn remembered_tab(&mut self) -> Option<String> {
+        let key = self.tab_state_name();
+        let load = || self.store.read_state(&key);
+        if matches!(self.scope.format, crate::cli::OutputFormat::V03) {
+            self.scope.remembered_tab.get_or_insert_with(load).clone()
+        } else {
+            load()
+        }
     }
 }
 
@@ -353,10 +386,6 @@ fn failed_method(error: &AppError) -> &str {
         .and_then(|details| details.get("method"))
         .and_then(serde_json::Value::as_str)
         .unwrap_or("Target.attachToTarget")
-}
-
-fn remembered_is(store: &RefStore, name: &str, target_id: &str) -> bool {
-    store.read_state(name).as_deref() == Some(target_id)
 }
 
 #[cfg(test)]

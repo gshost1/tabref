@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use tabref_page::{DownloadRecord, DownloadState};
 
 use crate::output::outcome::Outcome;
+use crate::output::url_secrets::redact_url;
 use crate::view::node_line::quote_text;
 
 impl Extend<DownloadRecord> for Outcome {
@@ -78,7 +79,7 @@ pub(crate) fn download_json(record: &DownloadRecord) -> Value {
     let mut data = json!({
         "name": file_name(record),
         "path": record.path,
-        "url": record.origin.url,
+        "url": redact_url(&record.origin.url),
         "bytes": record.bytes,
         "state": record.state,
         "elapsed_ms": record.timing.elapsed_ms(),

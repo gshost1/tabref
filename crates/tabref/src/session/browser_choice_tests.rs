@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use tabref_cdp::{LaunchOptions, LaunchedBrowser};
 use tabref_core::RefStore;
 
-use super::choice_key;
+use super::{BrowserRecords, choice_key};
 use crate::session::launch_record::save_launched;
 use crate::session::session_options::SessionOptions;
 
@@ -37,13 +37,25 @@ fn a_launch_on_another_profile_is_never_served_by_the_recorded_browser() {
     let store = RefStore::new(&state);
     let plain = SessionOptions::default();
 
-    let none = choice_key(&store, &plain);
+    let missing = BrowserRecords::default();
+    let none = choice_key(&store, &plain, &missing);
     save_launched(&store, &launched("/profiles/a")).unwrap();
-    let recorded = choice_key(&store, &plain);
-    let same_profile = choice_key(&store, &launch_on("/profiles/a"));
-    let other_profile = choice_key(&store, &launch_on("/profiles/b"));
+    assert_eq!(choice_key(&store, &plain, &missing), None);
+    let records = BrowserRecords::default();
+    let recorded = choice_key(&store, &plain, &records);
+    let same_profile = choice_key(
+        &store,
+        &launch_on("/profiles/a"),
+        &BrowserRecords::default(),
+    );
+    let other_profile = choice_key(
+        &store,
+        &launch_on("/profiles/b"),
+        &BrowserRecords::default(),
+    );
     save_launched(&store, &launched("/profiles/b")).unwrap();
-    let relaunched = choice_key(&store, &plain);
+    assert_eq!(choice_key(&store, &plain, &records), recorded);
+    let relaunched = choice_key(&store, &plain, &BrowserRecords::default());
     let _ = std::fs::remove_dir_all(&state);
 
     assert_eq!(none, None);

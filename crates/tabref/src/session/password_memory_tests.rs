@@ -16,14 +16,14 @@ fn store(name: &str) -> RefStore {
 fn saved_fields_load_back_in_another_command() {
     let first = store("first");
     tabref_page::remember_password_fields(&[("memory-save-tab".to_owned(), "L".to_owned(), 77)]);
-    save(&first);
+    save(&first, None);
     let text = first.read_state(STATE_FILE).unwrap();
     assert!(text.contains("[\"memory-save-tab\",\"L\",77]"), "{text}");
     let second = store("second");
     second
         .write_state(STATE_FILE, r#"[["memory-load-tab","L2",5]]"#)
         .unwrap();
-    load(&second);
+    let _ = load(&second);
     assert!(tabref_page::password_fields().contains(&(
         "memory-load-tab".to_owned(),
         "L2".to_owned(),
@@ -35,8 +35,8 @@ fn saved_fields_load_back_in_another_command() {
 fn a_broken_state_file_is_ignored() {
     let broken = store("broken");
     broken.write_state(STATE_FILE, "not json").unwrap();
-    load(&broken);
+    let original = load(&broken);
     tabref_page::remember_password_fields(&[("memory-broken-tab".to_owned(), "L".to_owned(), 3)]);
-    save(&broken);
+    save(&broken, original.as_deref());
     assert_ne!(broken.read_state(STATE_FILE).as_deref(), Some("not json"));
 }

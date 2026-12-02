@@ -85,7 +85,13 @@ pub enum Record {
         #[serde(flatten)]
         properties: Properties,
     },
+    Facts {
+        changed: Vec<VisibilityFact>,
+    },
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VisibilityFact(pub NodeId, pub String, pub String, pub String, pub bool);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dump {
@@ -143,6 +149,10 @@ pub struct Properties {
     pub selected_indexes: Option<Vec<u32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub open: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forwarding_label: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assigned: Option<Vec<NodeId>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

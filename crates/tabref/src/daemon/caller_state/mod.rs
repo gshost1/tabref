@@ -1,23 +1,22 @@
 #![allow(dead_code, reason = "The 0.3 command wiring follows separately")]
 
 use std::collections::BTreeMap;
-use std::fs::OpenOptions;
-use std::io::ErrorKind;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
-use tabref_core::{AppError, RefStore, create_private_dir, read_bounded, write_atomic};
+use tabref_core::AppError;
 
 #[cfg(unix)]
 mod identity;
 mod notes;
+mod store;
+mod stored_cursors;
 
 pub(crate) use crate::view::v03::reply::Cursor;
 pub(crate) use notes::{NoteReceipt, NoteStep, NoteTooLong};
+pub(crate) use store::CallerStore;
 
-const STATE: &str = "callers-v03.json";
-const LOCK: &str = "callers-v03.lock";
-const MAX_CALLERS: usize = 64;
-const MAX_STATE_BYTES: u64 = 4 * 1024 * 1024;
+const CURSOR_IDLE_LIMIT: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(transparent)]
@@ -25,62 +24,60 @@ pub(crate) struct CallerId(pub(crate) String);
 
 impl CallerId {
     pub(crate) fn resolved(value: Option<String>) -> Self {
-        Self(value.unwrap_or_else(|| "local".to_owned()))
+        Self(value.unwrap_or_else(|| "default".to_owned()))
     }
 }
 
-#[cfg(test)]
-#[test]
-fn client_resolution_without_identity_uses_local() {
-    assert_eq!(CallerId::resolved(None), CallerId("local".into()));
-    assert_eq!(
-        CallerId::resolved(Some("sid=123".into())),
-        CallerId("sid=123".into())
-    );
+pub(crate) fn local_caller() -> CallerId {
+    resolve_local_caller(std::env::var("TABREF_CALLER").ok(), || {
+        #[cfg(unix)]
+        return identity::controlling_tty();
+        #[cfg(not(unix))]
+        None
+    })
 }
 
-pub(crate) fn local_caller() -> CallerId {
-    #[cfg(unix)]
-    let value = identity::client_caller();
-    #[cfg(not(unix))]
-    let value = std::env::var("TABREF_CALLER")
-        .ok()
-        .filter(|value| !value.is_empty())
-        .map(limit_caller);
-    CallerId::resolved(value)
+fn resolve_local_caller(
+    override_id: Option<String>,
+    tty: impl FnOnce() -> Option<String>,
+) -> CallerId {
+    CallerId::resolved(
+        override_id
+            .filter(|id| !id.trim().is_empty())
+            .map(limit_caller)
+            .or_else(|| tty().map(|tty| format!("tty={tty}"))),
+    )
 }
 
 pub(super) fn limit_caller(caller: String) -> String {
     if caller.len() <= 128 {
         return caller;
     }
-    let hash = caller
+    format!("hash={:016x}", caller_hash(&caller))
+}
+
+fn caller_hash(caller: &str) -> u64 {
+    caller
         .bytes()
         .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        });
-    format!("hash={hash:016x}")
+        })
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub(crate) struct CallerState {
+    #[serde(with = "stored_cursors")]
     pub(crate) cursors: BTreeMap<String, Cursor>,
     pub(crate) notes: Vec<String>,
-    last_used: usize,
     tabs_by_use: Vec<String>,
-}
-
-#[derive(Debug)]
-pub(crate) struct CallerStore {
-    store: RefStore,
+    last_used: BTreeMap<String, SystemTime>,
+    last_tab: Option<String>,
+    #[serde(skip)]
+    content_changed: bool,
 }
 
 impl CallerStore {
-    pub(crate) fn new(store: RefStore) -> Self {
-        Self { store }
-    }
-
     pub(crate) fn read(&self, caller: &CallerId) -> Result<CallerState, AppError> {
         self.update(caller, |state| (state.clone(), false))
     }
@@ -90,11 +87,18 @@ impl CallerStore {
         caller: &CallerId,
         tab: &str,
     ) -> Result<CallerState, AppError> {
+        self.read_for_tab_at(caller, tab, SystemTime::now)
+    }
+
+    fn read_for_tab_at(
+        &self,
+        caller: &CallerId,
+        tab: &str,
+        now: impl FnOnce() -> SystemTime,
+    ) -> Result<CallerState, AppError> {
         self.update(caller, |state| {
-            if state.cursors.contains_key(tab) {
-                state.touch_tab(tab);
-            }
-            (state.clone(), false)
+            let changed = state.observe_tab(tab, now());
+            (state.clone(), changed)
         })
     }
 
@@ -105,14 +109,17 @@ impl CallerStore {
         before: Option<&Cursor>,
         after: Cursor,
     ) -> Result<bool, AppError> {
-        self.update(caller, |state| {
-            if state.cursors.get(tab) != before {
-                return (false, false);
-            }
-            state.cursors.insert(tab.to_owned(), after);
-            state.touch_tab(tab);
-            (true, true)
-        })
+        self.commit_after_success_at(caller, tab, (before, after), SystemTime::now)
+    }
+
+    fn commit_after_success_at(
+        &self,
+        caller: &CallerId,
+        tab: &str,
+        (before, after): (Option<&Cursor>, Cursor),
+        now: impl FnOnce() -> SystemTime,
+    ) -> Result<bool, AppError> {
+        self.update(caller, |state| state.commit(tab, before, after, now()))
     }
 
     pub(crate) fn apply_note(
@@ -120,64 +127,100 @@ impl CallerStore {
         caller: &CallerId,
         step: NoteStep,
     ) -> Result<Result<NoteReceipt, NoteTooLong>, AppError> {
-        if step == NoteStep::Clear && !self.store.base_dir().join(STATE).try_exists()? {
+        if step == NoteStep::Clear && !self.has_storage()? {
             return Ok(step.apply(&mut Vec::new()));
         }
-        self.update(caller, |state| {
-            let had_notes = !state.notes.is_empty();
-            let result = step.apply(&mut state.notes);
-            let changed = result.is_ok() && (had_notes || !state.notes.is_empty());
-            (result, changed)
-        })
-    }
-
-    fn read_all(&self) -> Result<(BTreeMap<String, CallerState>, bool), AppError> {
-        match read_bounded(&self.store.base_dir().join(STATE), MAX_STATE_BYTES) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)
-                .map_or_else(|_| (BTreeMap::new(), true), |states| (states, false))),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok((BTreeMap::new(), false)),
-            Err(error) if error.kind() == ErrorKind::InvalidData => Ok((BTreeMap::new(), true)),
-            Err(error) => Err(error.into()),
-        }
-    }
-
-    fn update<T>(
-        &self,
-        caller: &CallerId,
-        apply: impl FnOnce(&mut CallerState) -> (T, bool),
-    ) -> Result<T, AppError> {
-        create_private_dir(self.store.base_dir())?;
-        let mut options = OpenOptions::new();
-        options.create(true).truncate(false).write(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let lock = options.open(self.store.base_dir().join(LOCK))?;
-        lock.lock()?;
-        let (mut states, rewrite) = self.read_all()?;
-        let existing = states.remove(&caller.0);
-        let present = existing.is_some();
-        let mut state = existing.unwrap_or_default();
-        let (result, changed) = apply(&mut state);
-        if present || changed || rewrite {
-            let mut ordered: Vec<_> = states.into_iter().collect();
-            ordered.sort_by_key(|(_, state)| state.last_used);
-            if present || changed {
-                ordered.push((caller.0.clone(), state));
-            }
-            let bytes = fit_state(ordered, MAX_STATE_BYTES)?;
-            write_atomic(&self.store.base_dir().join(STATE), &bytes)?;
-        }
-        Ok(result)
+        self.update(caller, |state| state.apply_note(step))
     }
 }
 
 impl CallerState {
-    fn touch_tab(&mut self, tab: &str) {
+    pub(crate) fn observe_tab(&mut self, tab: &str, now: SystemTime) -> bool {
+        let expired = self.expire_cursors(now);
+        let touched = self.cursors.contains_key(tab) && self.touch_tab(tab, now);
+        expired || touched
+    }
+
+    pub(crate) fn commit(
+        &mut self,
+        tab: &str,
+        before: Option<&Cursor>,
+        after: Cursor,
+        now: SystemTime,
+    ) -> (bool, bool) {
+        if self.cursors.get(tab) != before {
+            return (false, false);
+        }
+        let changed = before != Some(&after);
+        if changed {
+            self.cursors.insert(tab.to_owned(), after);
+            self.content_changed = true;
+        }
+        let touched = self.touch_tab(tab, now);
+        (true, changed || touched)
+    }
+
+    pub(crate) fn apply_note(
+        &mut self,
+        step: NoteStep,
+    ) -> (Result<NoteReceipt, NoteTooLong>, bool) {
+        let had_notes = !self.notes.is_empty();
+        let result = step.apply(&mut self.notes);
+        let changed = result.is_ok() && (had_notes || !self.notes.is_empty());
+        self.content_changed |= changed;
+        (result, changed)
+    }
+
+    fn expire_cursors(&mut self, now: SystemTime) -> bool {
+        let before = self.cursors.len();
+        self.cursors.retain(|tab, _| {
+            self.last_used.get(tab).is_some_and(|used| {
+                now.duration_since(*used).unwrap_or_default() <= CURSOR_IDLE_LIMIT
+            })
+        });
+        self.tabs_by_use
+            .retain(|tab| self.cursors.contains_key(tab));
+        self.last_used
+            .retain(|tab, _| self.cursors.contains_key(tab));
+        if self
+            .last_tab
+            .as_ref()
+            .is_some_and(|tab| !self.cursors.contains_key(tab))
+        {
+            self.last_tab = None;
+        }
+        let expired = self.cursors.len() != before;
+        self.content_changed |= expired;
+        expired
+    }
+
+    fn touch_tab(&mut self, tab: &str, now: SystemTime) -> bool {
+        if self.last_used.get(tab).is_some_and(|used| *used > now) {
+            return false;
+        }
+        let changed = self.last_used.insert(tab.to_owned(), now) != Some(now);
+        if self.last_tab.as_deref() == Some(tab) {
+            return changed;
+        }
+        if self.mtime().is_some_and(|used| used > now) {
+            self.content_changed |= changed;
+            return changed;
+        }
+        self.last_tab = Some(tab.to_owned());
+        self.content_changed = true;
         self.tabs_by_use.retain(|id| id != tab);
         self.tabs_by_use.push(tab.to_owned());
+        true
+    }
+
+    fn mtime(&self) -> Option<SystemTime> {
+        self.last_used.get(self.last_tab.as_ref()?).copied()
+    }
+
+    fn load_mtime(&mut self, modified: SystemTime) {
+        if let Some(tab) = &self.last_tab {
+            self.last_used.insert(tab.clone(), modified);
+        }
     }
 
     fn evict_tab(&mut self) -> bool {
@@ -191,34 +234,12 @@ impl CallerState {
             return false;
         };
         self.cursors.remove(&tab);
+        self.last_used.remove(&tab);
+        if self.last_tab.as_ref() == Some(&tab) {
+            self.last_tab = None;
+        }
         self.tabs_by_use.retain(|id| id != &tab);
         true
-    }
-}
-
-fn fit_state(mut ordered: Vec<(String, CallerState)>, limit: u64) -> Result<Vec<u8>, AppError> {
-    let excess = ordered.len().saturating_sub(MAX_CALLERS);
-    ordered.drain(..excess);
-    for (rank, (_, state)) in ordered.iter_mut().enumerate() {
-        state.last_used = rank;
-    }
-    loop {
-        let bytes = serde_json::to_vec(
-            &ordered
-                .iter()
-                .map(|(id, state)| (id, state))
-                .collect::<BTreeMap<_, _>>(),
-        )?;
-        if bytes.len() as u64 <= limit || ordered.is_empty() {
-            return Ok(bytes);
-        }
-        if ordered.len() > 1
-            || ordered
-                .first_mut()
-                .is_some_and(|(_, state)| !state.evict_tab())
-        {
-            ordered.remove(0);
-        }
     }
 }
 

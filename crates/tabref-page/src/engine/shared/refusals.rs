@@ -2,19 +2,19 @@ use serde_json::{Value, json};
 use tabref_core::contract::{Delivery, Refusal, RefusalCode, UncertainCode};
 use tabref_core::{AppError, DeliverySemantics, ErrorCode};
 
-pub(super) fn target_kind() -> AppError {
+pub(in crate::engine) fn target_kind() -> AppError {
     AppError::invalid_args("This action does not accept that kind of target")
         .with_details(serde_json::json!({ "kind": "target_kind" }))
 }
 
-pub(super) fn with_fresh_marker(mut error: AppError) -> AppError {
+pub(in crate::engine) fn with_fresh_marker(mut error: AppError) -> AppError {
     if error.code == ErrorCode::StaleRef {
         error.message.push_str("{fresh}");
     }
     error
 }
 
-pub(super) fn refusal(error: AppError) -> Refusal {
+pub(in crate::engine) fn refusal(error: AppError) -> Refusal {
     let tagged = error
         .kind()
         .and_then(|kind| serde_json::from_value(Value::String(kind.to_owned())).ok());
@@ -43,15 +43,21 @@ pub(super) fn refusal(error: AppError) -> Refusal {
             _ => RefusalCode::CdpProtocolError,
         })
     };
+    let mut details = error.details.clone().unwrap_or_default();
+    if code == RefusalCode::CdpNodeNotRendered
+        && let Some(details) = details.as_object_mut()
+    {
+        details.remove("backend_node_id");
+    }
     Refusal {
         code,
-        details: error.details.clone().unwrap_or_default(),
+        details,
         candidates: Vec::new(),
         legacy: Some(error),
     }
 }
 
-pub(super) fn delivery_after_input(error: &AppError) -> Delivery {
+pub(in crate::engine) fn delivery_after_input(error: &AppError) -> Delivery {
     if matches!(
         error.disposition,
         DeliverySemantics::DeliveredUnverified | DeliverySemantics::DeliveredVerified
@@ -67,7 +73,7 @@ pub(super) fn delivery_after_input(error: &AppError) -> Delivery {
     }
 }
 
-pub(super) fn input_error(error: AppError, sent: bool) -> Result<AppError, AppError> {
+pub(in crate::engine) fn input_error(error: AppError, sent: bool) -> Result<AppError, AppError> {
     if !sent {
         return Err(error);
     }
@@ -78,7 +84,7 @@ pub(super) fn input_error(error: AppError, sent: bool) -> Result<AppError, AppEr
     })
 }
 
-pub(super) fn uncertain(error: &AppError) -> Delivery {
+pub(in crate::engine) fn uncertain(error: &AppError) -> Delivery {
     let tagged = error
         .kind()
         .and_then(|kind| serde_json::from_value(Value::String(kind.to_owned())).ok());
@@ -92,7 +98,7 @@ pub(super) fn uncertain(error: &AppError) -> Delivery {
     }
 }
 
-pub(super) fn after_delivery(mut error: AppError) -> AppError {
+pub(in crate::engine) fn after_delivery(mut error: AppError) -> AppError {
     if matches!(
         error.disposition,
         DeliverySemantics::NotDelivered | DeliverySemantics::Unknown

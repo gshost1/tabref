@@ -38,6 +38,7 @@ fn duplicate_section_labels_render_shared_block_refusal() {
         &look,
         &crate::daemon::caller_state::CallerState::default(),
         &mut refs,
+        true,
     );
     let details = error.details.unwrap();
     let reply: serde_json::Value =

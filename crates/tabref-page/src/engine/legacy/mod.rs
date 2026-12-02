@@ -1,32 +1,35 @@
-mod action_dispatch;
 mod action_effects;
 #[cfg(test)]
 mod action_tests;
 mod actions;
 #[cfg(test)]
 mod binding_tests;
-mod events;
+#[cfg(test)]
+mod delivery_tests;
+pub(in crate::engine) mod events;
+#[cfg(test)]
+mod focus_model_tests;
 mod id;
 mod model;
+mod preflight;
 mod queries;
-mod refusal_details;
-mod refusals;
-mod resolve;
+pub(in crate::engine) mod refusal_details;
+pub(super) mod resolve;
 #[cfg(test)]
 mod resolve_tests;
 #[cfg(test)]
 mod review_tests;
-mod scroll;
+pub(in crate::engine) mod scroll;
 mod search;
+mod session;
 mod snapshot;
 #[cfg(test)]
 mod unsupported_target_tests;
-mod upload_css;
+mod upload;
 mod waiting;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use tabref_cdp::attach_to_target;
 use tabref_core::AppError;
 use tabref_core::contract::{
     ActOptions, Action, ActionOutcome, Deadline, ElementReading, Engine, EngineConfig, EventCursor,
@@ -48,6 +51,7 @@ pub struct LegacyEngine<'a> {
     config: EngineConfig,
     version: u64,
     sessions: HashMap<TabId, PageSession>,
+    pending_popup_loads: HashSet<TabId>,
     adopted_sessions: HashMap<TabId, PageSession>,
     bound_refs: HashMap<TabId, BoundRefs>,
     tokens: HashMap<TabId, HashMap<NodeId, ElementToken>>,
@@ -59,9 +63,22 @@ pub struct LegacyEngine<'a> {
     reported_downloads: std::collections::HashSet<String>,
     current: Option<TabId>,
     launched_by_tabref: bool,
+    pub(in crate::engine) protect_password_readback: bool,
+    pub(in crate::engine) acted_token: Option<ElementToken>,
+    pub(in crate::engine) mirror_action: bool,
+    pub(in crate::engine) mirror_dispatch: Option<(std::time::Instant, Vec<crate::CdpEvent>, u64)>,
 }
 
 impl<'a> LegacyEngine<'a> {
+    fn begin_mirror_dispatch(&mut self, tab: &TabId, deadline: Deadline) -> Result<(), AppError> {
+        if self.mirror_action {
+            self.connection.poll_pending(deadline)?;
+            let (events, dropped) = self.connection.take_observed_events(tab);
+            self.mirror_dispatch = Some((std::time::Instant::now(), events, dropped));
+        }
+        Ok(())
+    }
+
     pub fn new(
         connection: &'a mut CdpConnection,
         config: EngineConfig,
@@ -72,6 +89,7 @@ impl<'a> LegacyEngine<'a> {
             config,
             version: 0,
             sessions: HashMap::new(),
+            pending_popup_loads: HashSet::new(),
             adopted_sessions: HashMap::new(),
             bound_refs: HashMap::new(),
             tokens: HashMap::new(),
@@ -83,6 +101,10 @@ impl<'a> LegacyEngine<'a> {
             reported_downloads: Default::default(),
             current: None,
             launched_by_tabref: false,
+            protect_password_readback: false,
+            acted_token: None,
+            mirror_action: false,
+            mirror_dispatch: None,
         }
     }
 
@@ -92,6 +114,44 @@ impl<'a> LegacyEngine<'a> {
 
     pub fn set_launched_by_tabref(&mut self, launched: bool) {
         self.launched_by_tabref = launched;
+    }
+
+    pub(in crate::engine) fn refusal_tokens(
+        &self,
+        tab: &TabId,
+        refusal: &Refusal,
+    ) -> Vec<(NodeId, ElementToken)> {
+        let target = refusal
+            .details
+            .pointer("/target/id")
+            .and_then(serde_json::Value::as_u64);
+        refusal
+            .candidates
+            .iter()
+            .copied()
+            .chain(target.map(NodeId))
+            .filter_map(|id| {
+                self.tokens
+                    .get(tab)?
+                    .get(&id)
+                    .cloned()
+                    .map(|token| (id, token))
+            })
+            .collect()
+    }
+
+    pub(in crate::engine) fn bind_mirror_token(
+        &mut self,
+        tab: &TabId,
+        id: NodeId,
+        page: PageSession,
+        token: ElementToken,
+    ) {
+        self.sessions.insert(page.target_id.clone(), page);
+        self.tokens
+            .entry(tab.clone())
+            .or_default()
+            .insert(id, token);
     }
 
     /// Binds 0.2 snapshot refs, independently of the engine's own captures.
@@ -112,7 +172,6 @@ impl<'a> LegacyEngine<'a> {
     pub fn adopt_session(&mut self, target: &str, page: PageSession) {
         self.adopted_sessions.insert(target.to_owned(), page);
     }
-
     fn known_tokens(&self, tab: &TabId) -> Vec<String> {
         let mut known: Vec<_> = if let Some(bound) = self.bound_refs.get(tab) {
             bound
@@ -137,20 +196,6 @@ impl<'a> LegacyEngine<'a> {
             Err(error) if error.kind() == Some("download_folder_unsafe") => Err(error),
             _ => Ok(()),
         }
-    }
-
-    fn attach(&mut self, target: &str, deadline: Deadline) -> Result<PageSession, AppError> {
-        if let Some(page) = self.adopted_sessions.get(target) {
-            return Ok(page.clone());
-        }
-        if let Some(page) = self.sessions.get(target)
-            && !self.connection.is_session_detached(&page.session_id)
-        {
-            return Ok(page.clone());
-        }
-        let page = attach_to_target(self.connection, target, deadline)?;
-        self.sessions.insert(target.to_owned(), page.clone());
-        Ok(page)
     }
 }
 
@@ -203,11 +248,18 @@ impl Engine for LegacyEngine<'_> {
         action: Option<&Action>,
         deadline: Deadline,
     ) -> Result<NodeId, Refusal> {
-        resolve::validate_request(action, deadline)?;
+        resolve::validate_request(if self.mirror_action { None } else { action }, deadline)?;
         let mut details = action.map_or_else(
             || refusal_details::ActionDetails::for_resolution(target),
             |action| refusal_details::ActionDetails::new(target, action),
         );
+        if let Target::Block(label) = target
+            && !matches!(action, Some(Action::Scroll(_)))
+        {
+            return self
+                .resolve_block_id(tab, label, deadline)
+                .map_err(|error| details.enrich(error));
+        }
         self.resolve_address(
             tab,
             target,
@@ -302,6 +354,7 @@ impl Engine for LegacyEngine<'_> {
 
     fn close(&mut self, tab: &TabId) -> Result<(), AppError> {
         tabref_cdp::close_target(self.connection, tab, default_deadline()?)?;
+        self.pending_popup_loads.remove(tab);
         self.tokens.remove(tab);
         self.identities.remove(tab);
         self.non_elements.remove(tab);

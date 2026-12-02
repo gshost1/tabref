@@ -105,6 +105,9 @@ impl CdpConnection {
                 }
                 self.note_child_tab(&event);
                 self.answer_dialog(&mut event, deadline)?;
+                if let Some(observations) = self.observations.as_deref_mut() {
+                    observations.route(&event);
+                }
                 if event.method == DETACHED {
                     if let Some(session) = event.params.get("sessionId").and_then(Value::as_str) {
                         self.ledger.mark_detached(session);

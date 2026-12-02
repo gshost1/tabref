@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use tabref_core::contract::{
-    ActOptions, Action, Block, Control, Event, Item, Look, NodeId, Refusal, Since, TabInfo, Target,
+    ActOptions, Action, Block, Control, Deadline, Engine, Event, Item, Look, NodeId, Refusal,
+    RefusalCode, ScrollTo, Since, TabId, TabInfo, Target,
 };
 use tabref_core::{AppError, ErrorCode};
 
@@ -56,7 +57,22 @@ pub(super) fn run(
     let (before, after, result, popup) = with_engine(session, |engine| {
         let before = engine.look(&tab, None, None, deadline)?;
         let cursor_before = engine.events_since(&tab, 0).map_or(0, |slice| slice.cursor);
-        let mut result = engine.act(&tab, target, action.clone(), options, deadline);
+        let mut result = if matches!(action, Action::Scroll(scroll) if !matches!(scroll, ScrollTo::Into(_)))
+        {
+            scroll_action(
+                engine,
+                &tab,
+                Call {
+                    command,
+                    target,
+                    action,
+                    options,
+                },
+                deadline,
+            )
+        } else {
+            engine.act(&tab, target, action.clone(), options, deadline)
+        };
         let since = cursor.map(|cursor| cursor.version);
         let after = engine.look(&tab, None, since, deadline);
         if let Ok(outcome) = &mut result
@@ -107,6 +123,7 @@ pub(super) fn run(
                 after.as_ref().unwrap_or(&before),
                 &caller,
                 &mut refs,
+                state.include_json,
             ));
         }
     };
@@ -155,13 +172,52 @@ pub(super) fn run(
         return Err(error);
     }
     let result = encoded(
+        state.include_json,
         reply.text.trim_end_matches('\n').to_owned(),
-        &action_json(command, &reply, &input, &refs),
+        || action_json(command, &reply, &input, &refs),
     )?;
     if let Some((tab, after)) = reply.cursor {
         state.commit(&tab, popup_caller.as_ref().unwrap_or(&caller), after)?;
     }
     Ok(result)
+}
+
+#[allow(clippy::result_large_err)]
+fn scroll_action(
+    engine: &mut dyn Engine,
+    tab: &TabId,
+    call: Call<'_>,
+    deadline: Deadline,
+) -> Result<tabref_core::contract::ActionOutcome, Refusal> {
+    let Call {
+        target,
+        action,
+        options,
+        ..
+    } = call;
+    let label = match &target {
+        Target::Block(label) => Some(label.as_str()),
+        Target::Locate(locator)
+            if locator.role.is_none() && locator.nth.is_none() && locator.scope.is_none() =>
+        {
+            locator.name.as_deref()
+        }
+        _ => None,
+    };
+    let Some(label) = label else {
+        return engine.act(tab, target, action.clone(), options, deadline);
+    };
+    let block = Target::Block(label.to_owned());
+    match engine.resolve(tab, &block, Some(action), deadline) {
+        Ok(_) => engine.act(tab, block, action.clone(), options, deadline),
+        Err(missing)
+            if missing.code == RefusalCode::LocateNotFound
+                && !matches!(target, Target::Block(_)) =>
+        {
+            engine.act(tab, target, action.clone(), options, deadline)
+        }
+        Err(refusal) => Err(refusal),
+    }
 }
 
 pub(super) fn target(
@@ -207,6 +263,7 @@ pub(super) fn refused(
     after: &Look,
     caller: &CallerState,
     refs: &mut RefBook,
+    include_json: bool,
 ) -> AppError {
     let code = serde_json::to_value(refusal.code).unwrap_or_default();
     let code = code.as_str().unwrap_or("action_failed");
@@ -240,12 +297,13 @@ pub(super) fn refused(
     let target_is_ref = target_id.is_some();
     let display =
         display_target_refusal(refusal, &mut context, target_is_ref).unwrap_or_else(|| {
-            let stale = refusal.code == tabref_core::contract::RefusalCode::StaleRef;
-            if stale {
+            if refusal.code == RefusalCode::StaleRef
+                || (target_is_ref && refusal.code == RefusalCode::CdpNodeGone)
+            {
                 let reference = target_id
                     .and_then(|id| context.refs.number(&context.model.tab, id))
                     .map_or_else(|| "the target".to_owned(), |number| format!("e{number}"));
-                return super::see::stale_display(&reference, context.refs)
+                return super::see::stale_display(code, &reference, context.refs)
                     .with_engine_details(refusal_details(refusal, &context, target_is_ref));
             }
             ErrorDisplay {
@@ -253,7 +311,7 @@ pub(super) fn refused(
                 text: refusal_text(refusal, &context, target_is_ref)
                     .unwrap_or_else(|| fallback.clone()),
                 details: serde_json::Value::Null,
-                show_update: stale,
+                show_update: false,
             }
             .with_engine_details(refusal_details(refusal, &context, target_is_ref))
         });
@@ -266,12 +324,13 @@ pub(super) fn refused(
         receipt_target: None,
     };
     let reply = render_error(&display, &caller.notes, Some(delta), refs);
-    let envelope = error_json(command, &reply, &display, action, target);
     let error = refusal
         .legacy
         .clone()
         .unwrap_or_else(|| AppError::new(ErrorCode::ActionFailed, &display.text.message));
-    carry_error(error, &display, &reply.text, &envelope)
+    carry_error(include_json, error, &display, &reply.text, || {
+        error_json(command, &reply, &display, action, target)
+    })
 }
 
 fn control(block: &Block, id: NodeId) -> Option<&Control> {

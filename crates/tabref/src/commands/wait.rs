@@ -3,17 +3,18 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tabref_cdp::{PageSession, is_timeout};
+use tabref_core::contract::{Engine, Target, WaitFor, WaitOutcome};
 use tabref_core::{AppError, Deadline, DeliverySemantics, ErrorCode};
-use tabref_page::{
-    ElementState, ElementToken, LocateIntent, wait_for_state, wait_for_text, wait_for_url,
-};
+use tabref_page::{ElementState, ElementToken, LocateIntent, wait_for_state, wait_for_text};
 
 use super::act_target::resolve_target;
 use super::download_lines::{download_json, download_line};
 use super::download_wait::wait_download;
+use super::legacy_engine_call::{BoundRef, on_current_page};
 use super::target_spec::TargetSpec;
 use super::wait_condition::Condition;
 use crate::output::outcome::Outcome;
+use crate::output::url_secrets::redact_url;
 use crate::session::Session;
 use crate::view::find_matches::find_matches;
 
@@ -50,13 +51,11 @@ pub(crate) fn wait_for(
     show: bool,
 ) -> Result<(String, Value), AppError> {
     match condition {
-        Condition::Text(text) | Condition::Gone(text) => {
-            let page = session.page()?;
-            let present = matches!(condition, Condition::Text(_));
-            if !wait_for_text(session.connection(), &page, text, present, deadline)? {
-                return Err(timed_out(condition, deadline));
-            }
-            if !present || !show {
+        Condition::Text(text) => {
+            on_current_page(session, |engine, tab| {
+                engine.wait(tab, WaitFor::Text(text.clone()), deadline)
+            })?;
+            if !show {
                 return Ok((String::new(), Value::Null));
             }
             let captured = session.capture()?;
@@ -68,18 +67,54 @@ pub(crate) fn wait_for(
                 .join("\n");
             Ok((shown, Value::Null))
         }
-        Condition::Url(part) => {
+        Condition::Gone(text) => {
             let page = session.page()?;
-            let reached = wait_for_url(session.connection(), &page, part, deadline)?
-                .ok_or_else(|| timed_out(condition, deadline))?;
-            Ok((reached, Value::Null))
+            if !wait_for_text(session.connection(), &page, text, false, deadline)? {
+                return Err(timed_out(condition, deadline));
+            }
+            Ok((String::new(), Value::Null))
+        }
+        Condition::Url(part) => {
+            let WaitOutcome::Url(Some(reached)) = on_current_page(session, |engine, tab| {
+                engine.wait(tab, WaitFor::Url(part.clone()), deadline)
+            })?
+            else {
+                return Err(AppError::internal("Legacy URL wait returned no address"));
+            };
+            Ok((redact_url(&reached).into_owned(), Value::Null))
         }
         Condition::Idle => {
             let page = session.page()?;
             wait_idle(session, &page, condition, deadline)?;
             Ok((String::new(), Value::Null))
         }
-        Condition::Element { target, state, .. } => {
+        Condition::Element {
+            target,
+            label,
+            state,
+        } => {
+            if deadline == session.deadline()
+                && !state.absent()
+                && let Some(bound) = BoundRef::lookup(session, target, |_| true)?
+                && bound.target().token.target_id == bound.target().tab_id
+            {
+                let waited = bound.call(session, |engine, tab, id| {
+                    engine
+                        .wait(
+                            tab,
+                            WaitFor::Element {
+                                target: Target::Id(id),
+                                state: state.clone(),
+                            },
+                            deadline,
+                        )
+                        .map_err(|error| relabel_ref_timeout(error, label))
+                })?;
+                let WaitOutcome::Element(waited) = waited else {
+                    return Err(AppError::internal("Legacy element wait returned no state"));
+                };
+                return Ok((String::new(), json!({ "now": waited.now })));
+            }
             let Some((page, token)) = element_target(session, target, state, deadline)? else {
                 return Ok((String::new(), json!({ "now": "gone" })));
             };
@@ -101,6 +136,16 @@ pub(crate) fn wait_for(
             ))
         }
     }
+}
+
+/// Keeps the caller's ref spelling in the 0.2 timeout receipt.
+fn relabel_ref_timeout(mut error: AppError, label: &str) -> AppError {
+    if error.kind() == Some("wait_timeout")
+        && let Some((prefix, suffix)) = error.message.split_once(" ms for {ref} to be ")
+    {
+        error.message = format!("{prefix} ms for {label} to be {suffix}");
+    }
+    error
 }
 
 fn wait_idle(

@@ -10,6 +10,11 @@ use super::LegacyEngine;
 use crate::CdpConnection;
 use crate::act::act_fixture::{deadline, laid_out, proven, resolved, session, token};
 
+#[path = "navigation_event_tests.rs"]
+mod navigation_event;
+#[path = "popup_handoff_tests.rs"]
+mod popup_handoff;
+
 pub(super) fn start_watch(transport: ScriptedTransport) -> ScriptedTransport {
     transport
         .expect("Browser.setDownloadBehavior", json!({}))
@@ -118,7 +123,7 @@ fn page_focus_probe_failure_refuses_before_dispatch_on_an_attached_browser() {
 }
 
 #[test]
-fn focus_reads_its_watch_after_the_new_tab_load_wait() {
+fn focus_reads_its_watch_when_a_popup_opens() {
     let transport = proven(start_watch(focus_ready()))
         .expect("DOM.focus", json!({}))
         .expect("Runtime.releaseObjectGroup", json!({}))
@@ -140,11 +145,6 @@ fn focus_reads_its_watch_after_the_new_tab_load_wait() {
         )
         .expect("Network.disable", json!({}))
         .expect("Runtime.evaluate", json!({"result":{"value":{}}}))
-        .expect("Target.attachToTarget", json!({"sessionId":"new-session"}))
-        .expect("Runtime.runIfWaitingForDebugger", json!({}))
-        .expect("Page.enable", json!({}))
-        .expect("Page.setLifecycleEventsEnabled", json!({}))
-        .expect("Runtime.evaluate", json!({"result":{"value":"complete"}}))
         .expect("Runtime.awaitPromise", json!({"result":{"value":true}}))
         .expect("Runtime.releaseObjectGroup", json!({}));
     let mut connection = CdpConnection::new(transport.boxed());
@@ -280,8 +280,12 @@ fn act_on_ref(transport: ScriptedTransport, action: Action) -> Delivery {
 }
 
 pub(super) fn click_ready() -> ScriptedTransport {
+    click_after(ScriptedTransport::new())
+}
+
+fn click_after(transport: ScriptedTransport) -> ScriptedTransport {
     laid_out(
-        proven(start_watch(ready(proven(ScriptedTransport::new()))))
+        proven(start_watch(ready(proven(transport))))
             .expect("DOM.scrollIntoViewIfNeeded", json!({})),
         json!([[0, 0, 100, 0, 100, 40, 0, 40]]),
     )

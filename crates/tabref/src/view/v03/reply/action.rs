@@ -5,8 +5,9 @@ use tabref_core::contract::{
 };
 use tabref_page::escape_line;
 
-use super::super::tokens::{quote_label, short_address};
-use super::super::{RefBook, redact_title};
+use super::super::RefBook;
+use super::super::metadata::shown_title;
+use super::super::tokens::short_address;
 use super::delta::full_view;
 use super::{Cursor, Delta, ErrorDisplay, FullReason, RenderedUpdate, notes_line, render_delta};
 
@@ -155,10 +156,8 @@ fn inputs_view(model: &PageModel, tab: &str) -> bool {
 }
 
 pub(crate) fn new_tab_line(index: usize, title: &str, url: &str) -> String {
-    format!(
-        "-> new tab {index} {}, now the current tab",
-        quote_label(&redact_title(title, url)).text
-    )
+    let title = shown_title(title, url);
+    format!("-> new tab {index} {title}, now the current tab")
 }
 
 fn popup_effect(input: &ActionReply<'_>, refs: &mut RefBook) -> Option<(RenderedUpdate, String)> {
@@ -197,15 +196,10 @@ fn effects(
     if navigated {
         let same = input.url_before == model.url;
         let short = short_address(input.url_before, &redact_url(&model.url)).text;
+        let title = shown_title(&model.title, &model.url);
         let suffix = if same { "; page reloaded" } else { "" };
         let mut full = full_view(model, Some(FullReason::PageChanged), refs);
-        full.lines.insert(
-            0,
-            format!(
-                "-> {short} {}{suffix}",
-                quote_label(&redact_title(&model.title, &model.url)).text
-            ),
-        );
+        full.lines.insert(0, format!("-> {short} {title}{suffix}"));
         return (full, model.tab.clone());
     }
     let delta = Delta {

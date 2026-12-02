@@ -122,27 +122,49 @@ pub(super) fn run(
         let outcome = match engine.wait(&tab, request, wait_deadline) {
             Ok(outcome) => Some(outcome),
             Err(error) if error.kind() == Some("wait_timeout") => None,
-            Err(error) if error.code == ErrorCode::StaleRef && target_id.is_some() => {
+            Err(error)
+                if target_id.is_some()
+                    && (error.code == ErrorCode::StaleRef
+                        || error.kind() == Some("cdp_node_gone")) =>
+            {
+                let (code, name) = if error.code == ErrorCode::StaleRef {
+                    (RefusalCode::StaleRef, "stale_ref")
+                } else {
+                    (RefusalCode::CdpNodeGone, "cdp_node_gone")
+                };
                 if let (Some(before), Ok(after)) =
                     (before, engine.look(&tab, None, since, deadline))
                 {
                     let refusal = Refusal {
-                        code: RefusalCode::StaleRef,
+                        code,
                         details: error.details.clone().unwrap_or_default(),
                         candidates: Vec::new(),
                         legacy: Some(error),
                     };
                     return Err(action::refused(
-                        &refusal, &command, None, target_id, &before, &after, &caller, &mut refs,
+                        &refusal,
+                        &command,
+                        None,
+                        target_id,
+                        &before,
+                        &after,
+                        &caller,
+                        &mut refs,
+                        state.include_json,
                     ));
                 }
                 let reference = target_id
                     .and_then(|id| refs.number(&tab, id))
                     .map_or_else(|| "the target".to_owned(), |number| format!("e{number}"));
-                let display = super::see::stale_display(&reference, &refs);
+                let display = super::see::stale_display(name, &reference, &refs);
                 let reply = render_error(&display, &caller.notes, None, &mut refs);
-                let envelope = error_json(&command, &reply, &display, None, None);
-                return Err(carry_error(error, &display, &reply.text, &envelope));
+                return Err(carry_error(
+                    state.include_json,
+                    error,
+                    &display,
+                    &reply.text,
+                    || error_json(&command, &reply, &display, None, None),
+                ));
             }
             Err(error) => return Err(error),
         };
@@ -156,12 +178,15 @@ pub(super) fn run(
     if let Some(outcome) = outcome.filter(held) {
         let reply = render_wait_satisfied(args, &caller.notes);
         return success(
+            state.include_json,
             &command,
             reply.text.trim_end_matches('\n').to_owned(),
             Some(&reply.digest),
-            json!({
-                "outcome": outcome, "notes": caller.notes,
-            }),
+            move || {
+                json!({
+                    "outcome": outcome, "notes": caller.notes,
+                })
+            },
         );
     }
     let error = error(
@@ -190,8 +215,13 @@ pub(super) fn run(
         receipt_target: None,
     });
     let reply = render_error(&display, &caller.notes, update, &mut refs);
-    let envelope = error_json(&command, &reply, &display, None, None);
-    Err(carry_error(error, &display, &reply.text, &envelope))
+    Err(carry_error(
+        state.include_json,
+        error,
+        &display,
+        &reply.text,
+        || error_json(&command, &reply, &display, None, None),
+    ))
 }
 
 fn held(outcome: &WaitOutcome) -> bool {

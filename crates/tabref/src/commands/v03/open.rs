@@ -79,19 +79,22 @@ pub(super) fn run(
             crate::view::v03::reply::new_tab_line(index, &opened.title, &opened.url),
         );
     }
-    refs.remember_printed(&look.model, &update.cursor.shown.ids, false);
+    refs.remember_printed(&look.model, &update.cursor.shown.ids);
     if let Some(error) = refs.take_error() {
         return Err(error);
     }
     let result = success(
+        state.include_json,
         command,
         update.lines.join("\n"),
         None,
-        json!({
-            "view": view_data(&look.model, &update.cursor.shown.ids, &refs),
-            "events": opened.events,
-            "notes": before.notes,
-        }),
+        || {
+            json!({
+                "view": view_data(&look.model, &update.cursor.shown.ids, &refs),
+                "events": &opened.events,
+                "notes": &before.notes,
+            })
+        },
     )?;
     state.commit(&opened.tab, &before, update.cursor)?;
     Ok(result)

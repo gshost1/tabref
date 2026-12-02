@@ -36,18 +36,23 @@ impl LegacyEngine<'_> {
     }
 
     pub(super) fn capture_target_events(&mut self, opener: &TabId) -> Option<TabId> {
-        let mut opened = None;
+        let mut opened = Vec::new();
         for event in self.connection.drain_events(is_target_event) {
+            if event.method == "Target.targetDestroyed"
+                && let Some(destroyed) = event.params["targetId"].as_str()
+            {
+                opened.retain(|tab| tab != destroyed);
+            }
             if let Some((owner, event)) = popup(&event) {
                 if &owner == opener
                     && let Event::TabOpened { tab, .. } = &event
                 {
-                    opened = Some(tab.clone());
+                    opened.push(tab.clone());
                 }
                 self.record_event(&owner, event);
             }
         }
-        opened
+        opened.pop()
     }
 
     pub(super) fn event_cursor(&self, tab: &TabId) -> EventCursor {
@@ -68,7 +73,7 @@ fn is_target_event(event: &CdpEvent) -> bool {
     event.session_id.is_none() && event.method.starts_with("Target.target")
 }
 
-fn popup(event: &CdpEvent) -> Option<(TabId, Event)> {
+pub(in crate::engine) fn popup(event: &CdpEvent) -> Option<(TabId, Event)> {
     let info = event.params.get("targetInfo")?;
     let field = |key| info.get(key).and_then(serde_json::Value::as_str);
     if event.method != "Target.targetCreated" || field("type")? != "page" {
@@ -93,7 +98,7 @@ pub(super) fn dialog_event(dialog: &serde_json::Value) -> Event {
     }
 }
 
-pub(super) fn download_event(record: &DownloadRecord) -> Event {
+pub(in crate::engine) fn download_event(record: &DownloadRecord) -> Event {
     Event::Download {
         id: record.guid.clone(),
         state: match record.state {

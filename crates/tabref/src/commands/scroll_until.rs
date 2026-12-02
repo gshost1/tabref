@@ -2,11 +2,15 @@ use std::time::Duration;
 
 use serde_json::json;
 use tabref_cdp::is_timeout;
+use tabref_core::contract::legacy::{LegacyReadback, LegacyReport, LegacyScrollHead};
+use tabref_core::contract::{ScrollTo, Target};
 use tabref_core::{AppError, Deadline};
 use tabref_page::{LocateIntent, ScrollOutcome, ScrollSite};
 
-use super::{PAGE_STEP, report};
+use super::{PAGE_STEP, bound_scroll, engine_scroll, report};
 use crate::commands::act_target::{ActTarget, resolve_target};
+use crate::commands::legacy_engine_call::on_current_page;
+use crate::commands::legacy_receipt::scroll_loop_data;
 use crate::commands::{find, scroll, target_spec::TargetSpec};
 use crate::output::outcome::Outcome;
 use crate::session::Session;
@@ -57,20 +61,85 @@ pub(super) fn scroll_loop(
     if until.is_none() && !to_end {
         return scroll::scroll(session, direction, container, px, deadline);
     }
-    let direction = direction.trim().to_ascii_lowercase();
-    let step = f64::from(px.unwrap_or(PAGE_STEP));
-    let delta = match direction.as_str() {
-        "down" => (0.0, step),
-        "up" => (0.0, -step),
-        "right" => (step, 0.0),
-        "left" => (-step, 0.0),
-        _ => {
-            return Err(AppError::invalid_args(
-                "--until and --to-end require a scroll direction, not a REF",
-            ));
-        }
-    };
+    let loop_ = ScrollLoop::new(direction, px, until)?;
     let deadline = deadline.capped(MAX_TIME);
+    let scroll = loop_.action();
+    let legacy = if deadline.is_expired() {
+        None
+    } else if let Some(spec) = container {
+        bound_scroll(session, spec, |_| scroll, deadline)?.map(|(_, receipt)| receipt)
+    } else {
+        Some(on_current_page(session, |engine, tab| {
+            engine_scroll(engine, tab, Target::Page, scroll, deadline)
+        })?)
+    };
+    let (total, head) = match legacy {
+        Some(report) => loop_readback(report)?,
+        None => direct_loop(session, container, &loop_, deadline)?,
+    };
+    loop_.render(session, container.is_some(), total, head)
+}
+
+struct ScrollLoop<'a> {
+    direction: String,
+    step: f64,
+    delta: (f64, f64),
+    until: Option<&'a str>,
+}
+
+impl<'a> ScrollLoop<'a> {
+    fn new(direction: &str, px: Option<u32>, until: Option<&'a str>) -> Result<Self, AppError> {
+        let direction = direction.trim().to_ascii_lowercase();
+        let step = f64::from(px.unwrap_or(PAGE_STEP));
+        let delta = match direction.as_str() {
+            "down" => (0.0, step),
+            "up" => (0.0, -step),
+            "right" => (step, 0.0),
+            "left" => (-step, 0.0),
+            _ => {
+                return Err(AppError::invalid_args(
+                    "--until and --to-end require a scroll direction, not a REF",
+                ));
+            }
+        };
+        Ok(Self {
+            direction,
+            step,
+            delta,
+            until,
+        })
+    }
+
+    fn action(&self) -> ScrollTo {
+        let (dx, dy) = self.delta;
+        match self.until {
+            Some(text) => ScrollTo::Until {
+                text: text.to_owned(),
+                dx,
+                dy,
+            },
+            None => ScrollTo::End { dx, dy },
+        }
+    }
+}
+
+fn loop_readback(report: LegacyReport) -> Result<(ScrollOutcome, LegacyScrollHead), AppError> {
+    if let (Some(LegacyReadback::Scroll(total)), Some(head)) = (report.readback, report.scroll_head)
+    {
+        Ok((total, head))
+    } else {
+        Err(AppError::internal(
+            "Legacy scroll loop returned no readback",
+        ))
+    }
+}
+
+fn direct_loop(
+    session: &mut Session,
+    container: Option<&TargetSpec>,
+    loop_: &ScrollLoop<'_>,
+    deadline: Deadline,
+) -> Result<(ScrollOutcome, LegacyScrollHead), AppError> {
     let container = container
         .map(|spec| resolve_target(session, spec, LocateIntent::Click, deadline))
         .transpose()?;
@@ -79,82 +148,105 @@ pub(super) fn scroll_loop(
         None => (session.page()?, ScrollSite::Page),
     };
     let mut total = ScrollOutcome::default();
-    let mut steps = 0;
-    let mut found = probe_until(session, container.as_ref(), until, deadline)?;
-    let mut cap = None;
-    let mut confirmed = false;
-    while !found {
-        if let Some(reason) = cap_reason(steps, deadline.is_expired()) {
-            cap = Some(reason);
+    let mut head = LegacyScrollHead {
+        found: probe_until(session, container.as_ref(), loop_.until, deadline)?,
+        ..LegacyScrollHead::default()
+    };
+    while !head.found {
+        if cap_reason(u64::from(head.steps), deadline.is_expired()).is_some() {
+            head.capped = true;
             break;
         }
-        let next = match site.scroll_loop_step(session.connection(), &page, delta, deadline) {
+        let next = match site.scroll_loop_step(session.connection(), &page, loop_.delta, deadline) {
             Ok(next) => next,
             Err(error) if is_timeout(&error) && deadline.is_expired() => {
-                cap = Some("time cap (8 s or session deadline)");
+                head.capped = true;
                 break;
             }
             Err(error) => return Err(error),
         };
-        steps += 1;
+        head.steps += 1;
         let ended = stopped(&next);
-        confirmed = ended && next.watched && next.aged_out_requests == 0;
+        head.end_confirmed = ended && next.watched && next.aged_out_requests == 0;
         accumulate(&mut total, next);
         if !deadline.is_expired() {
-            found = probe_until(session, container.as_ref(), until, deadline)?;
+            head.found = probe_until(session, container.as_ref(), loop_.until, deadline)?;
         }
         if ended {
             break;
         }
     }
-    let reason = match cap {
-        Some(reason) => reason.to_owned(),
-        None if confirmed => format!(
-            "stopped at {}",
-            match direction.as_str() {
-                "up" => "the top",
-                "left" => "the left end",
-                "right" => "the right end",
-                _ => "the bottom",
+    Ok((total, head))
+}
+
+impl ScrollLoop<'_> {
+    fn render(
+        &self,
+        session: &mut Session,
+        in_container: bool,
+        total: ScrollOutcome,
+        head: LegacyScrollHead,
+    ) -> Result<Outcome, AppError> {
+        let Self {
+            ref direction,
+            step,
+            until,
+            ..
+        } = *self;
+        let steps = u64::from(head.steps);
+        let cap = if head.capped {
+            cap_reason(steps, true)
+        } else {
+            None
+        };
+        let reason = match cap {
+            Some(reason) => reason.to_owned(),
+            None if head.end_confirmed => format!(
+                "stopped at {}",
+                match direction.as_str() {
+                    "up" => "the top",
+                    "left" => "the left end",
+                    "right" => "the right end",
+                    _ => "the bottom",
+                }
+            ),
+            None => quiet_reason(Duration::from_millis(total.quiet_ms)),
+        };
+        let mut output = report(direction, step, &total);
+        if let serde_json::Value::Object(fields) = scroll_loop_data(&head, step, cap)
+            && let Some(data) = output.data.as_object_mut()
+        {
+            data.extend(fields);
+        }
+        output.data["until"] = json!(until);
+        output.data["aged_out_requests"] = json!(total.aged_out_requests);
+        output.data["quiet_ms"] = json!(total.quiet_ms);
+        output.data["first_item"] = json!(total.first);
+        output.data["last_item"] = json!(total.last);
+        output.text = match until {
+            Some(text) if head.found => found_head(text, steps, true),
+            Some(text) => not_found_head(text, steps, &reason, cap.is_some()),
+            None => end_summary(direction, step, steps, &total, (&reason, cap.is_some())),
+        };
+        if head.found
+            && let Some(text) = until
+        {
+            let matches = find::search(session, text, None, 20, false)?;
+            output.text = found_head(text, steps, !matches.lines.is_empty());
+            if in_container {
+                output.push_line(
+                    "text matched inside the scroll container; find matches below are page-wide",
+                );
             }
-        ),
-        None => quiet_reason(Duration::from_millis(total.quiet_ms)),
-    };
-    let mut output = report(&direction, step, &total);
-    output.data["steps"] = json!(steps);
-    output.data["until"] = json!(until);
-    output.data["found"] = json!(found);
-    output.data["cap"] = json!(cap);
-    output.data["aged_out_requests"] = json!(total.aged_out_requests);
-    output.data["quiet_ms"] = json!(total.quiet_ms);
-    output.data["end_confirmed"] = json!(confirmed && cap.is_none());
-    if !found && cap.is_none() {
-        output.data["stop_reason"] = json!(if confirmed { "end" } else { "no_growth" });
-    }
-    output.data["total_px"] = json!(step * steps as f64);
-    output.data["first_item"] = json!(total.first);
-    output.data["last_item"] = json!(total.last);
-    output.text = match until {
-        Some(text) if found => found_head(text, steps, true),
-        Some(text) => not_found_head(text, steps, &reason, cap.is_some()),
-        None => end_summary(&direction, step, steps, &total, (&reason, cap.is_some())),
-    };
-    if found && let Some(text) = until {
-        let matches = find::search(session, text, None, 20, false)?;
-        output.text = found_head(text, steps, !matches.lines.is_empty());
-        if container.is_some() {
-            output.push_line(
-                "text matched inside the scroll container; find matches below are page-wide",
-            );
+            output.data["matches_scope"] = json!("page");
+            output.data["count"] = json!(matches.count);
+            output.data["matches"] = json!(matches.lines);
+            for line in matches.lines.into_iter().chain(matches.more) {
+                output.push_line(&line);
+            }
         }
-        output.data["matches_scope"] = json!("page");
-        output.data["count"] = json!(matches.count);
-        output.data["matches"] = json!(matches.lines);
-        for line in matches.lines.into_iter().chain(matches.more) {
-            output.push_line(&line);
-        }
+        Ok(output)
     }
-    Ok(output)
 }
 
 fn cap_reason(steps: u64, expired: bool) -> Option<&'static str> {
@@ -280,3 +372,7 @@ fn probe_until(
 #[cfg(test)]
 #[path = "scroll_until_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "scroll_loop_parity_tests.rs"]
+mod parity_tests;

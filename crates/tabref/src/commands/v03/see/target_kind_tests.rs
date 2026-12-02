@@ -25,6 +25,7 @@ fn target_kind_uses_see_for_a_resolution_refusal() {
         &look,
         &crate::daemon::caller_state::CallerState::default(),
         &mut refs,
+        true,
     );
     let details = error.details.unwrap();
     let json: serde_json::Value =
