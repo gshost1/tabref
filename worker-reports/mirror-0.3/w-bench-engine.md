@@ -59,3 +59,24 @@ Still open:
 - Final review of grouping/report compatibility and diff.
 - Final gate run, report update, commit and push.
 - No Chrome is installed here, so no `--smoke --taskset dev`; no model pass will be run.
+
+## Final verification pass
+
+Additional integration coverage now exercises `Runner.run_one` with Chrome and the model process mocked: the actual written JSONL row keeps `arm: "tabref"` and carries the chosen `tabref_engine`/`tabref_format`, while the exact environment passed to the model process contains `TABREF_ENGINE=mirror` and `HO_TABREF_FORMAT=0.3`.
+
+Final local gates run on this VM:
+
+- `python3 -m pytest bench/tests -q` -> `81 passed, 2 skipped in 14.89s`
+- `python3 -m py_compile bench/harness/run_web.py bench/report.py bench/tests/test_engine_arms.py` -> passed
+- `bash -n bench/harness/bin/tabref/tabref bench/vm/boxd.sh` -> passed
+- `git diff --check` -> passed
+
+Not run:
+
+- `run_web.py --smoke --taskset dev`: per the task, this VM has no Chrome and the coordinator runs smoke plus the free replay on its own boxd VM.
+- Any model pass or model benchmark: no key exists here and model benchmarks are forbidden for this worker.
+- Rust gates: no Rust files were touched.
+
+Prompt and warm-up compatibility: neither the prompt paragraph nor warm-up code was edited. The engine/format variables are added only after warm-up and immediately before the model process is started. The only intentional output-surface differences are the extra row fields and, when `--tabref-format 0.3` is selected, the real tabref binary receiving the global `--format 0.3` flag (which changes its guide/output by design).
+
+Base note: `origin/feat/mirror-0.3` advanced from `9440f6b` to `1247a79` during the work. That one commit touches only `crates/tabref/src/daemon/engine_state_slicing.rs`, outside this task and non-overlapping, so no local base merge was needed.

@@ -8,8 +8,10 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 BENCH = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BENCH / "harness"))
@@ -61,6 +63,20 @@ class ArgumentTests(unittest.TestCase):
     def test_legacy_engine_is_explicit_in_env_but_format_02_injects_nothing(self):
         a = run_web.parse_args(["--tabref-engine", "legacy", "--tabref-format", "0.2"])
         self.assertEqual(run_web.tabref_arm_env(a), {"TABREF_ENGINE": "legacy"})
+
+    def test_clean_base_env_does_not_inherit_engine_or_format_settings(self):
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.dict(os.environ, {"TABREF_ENGINE": "mirror", "HO_TABREF_FORMAT": "0.3"}):
+            env = core.base_env(home)
+        self.assertNotIn("TABREF_ENGINE", env)
+        self.assertNotIn("HO_TABREF_FORMAT", env)
+
+    def test_tabref_env_is_added_after_warmup_and_before_the_model_process(self):
+        import inspect
+        source = inspect.getsource(run_web.Runner.run_one)
+        self.assertLess(source.index("warmup.warm_up"), source.index("apply_tabref_arm_env"))
+        self.assertLess(source.index("apply_tabref_arm_env"), source.index("subprocess.Popen"))
+        self.assertIn("base_row.update(tabref_row_fields(a))", source)
 
 
 class WrapperTests(unittest.TestCase):
@@ -121,6 +137,78 @@ class WrapperTests(unittest.TestCase):
                 p = self.invoke(*args, ho_format="0.3")
                 self.assertEqual(p.returncode, 64)
                 self.assertIn("connect is disabled", p.stderr)
+
+
+class RunOneIntegrationTests(unittest.TestCase):
+    def test_tabref_run_row_and_model_environment_carry_the_chosen_arm_config(self):
+        class Mod:
+            @staticmethod
+            def web_seed(tid, rnd):
+                return 7
+
+            @staticmethod
+            def web_expectations(tid):
+                return {"expected": tid}
+
+            @staticmethod
+            def verify_web(task, ctx, answer, state):
+                return True, "ok"
+
+        class FakeProc:
+            def communicate(self, timeout=None):
+                final = {"type": "result", "result": "answer", "num_turns": 1, "total_cost_usd": 0.01,
+                         "usage": {"input_tokens": 3, "output_tokens": 2}}
+                return json.dumps(final) + "\n", ""
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            a = argparse.Namespace(tabref_engine="mirror", tabref_format="0.3", model="m", host="testhost",
+                                   base="http://127.0.0.1:8794", timeout=5, budget=5.0, spent_rerun=None,
+                                   fresh_pass_id=None, chrome="chrome-test-bin")
+            ts = types.SimpleNamespace(name="dev", sealed=False, tasks={"dw1": {"prompt": "prompt {base}"}}, mod=Mod)
+            runner = run_web.Runner.__new__(run_web.Runner)
+            runner.a, runner.ts, runner.key, runner.vault = a, ts, "key", None
+            runner.site = types.SimpleNamespace(reset=mock.Mock(return_value={}), state=mock.Mock(return_value={}))
+            runner.display = types.SimpleNamespace(mode="headless", env={})
+            runner.runs, runner.web = root, root / "web-dev"
+            runner.home = runner.web / "home"
+            runner.home.mkdir(parents=True)
+            runner.spent, runner.max_cost = 0.0, 0.0
+            runner.versions = {"claude": "claude-test", "chrome": "chrome-test", "tabref": "tabref-test"}
+            runner.tabref = root / "tabref"
+            runner.say = lambda *args, **kwargs: None
+            arm_env = {"AGENT_DESKTOP_HOME": str(root / "ad-home"), "HO_ARM_HOME": str(root / "arm-home"),
+                       "HO_CDP_PORT": "", "TABREF_BIN": str(root / "tabref"), "PATH": "/usr/bin:/bin"}
+            captured = {}
+
+            def popen(cmd, **kwargs):
+                captured["cmd"] = cmd
+                captured["env"] = kwargs["env"]
+                return FakeProc()
+
+            warm = {"warmup": "test", "warmup_s": 0.01, "warmup_reached": True, "warmup_tab_left": False}
+            patches = (mock.patch.object(run_web.core, "arm_env", return_value=arm_env),
+                       mock.patch.object(run_web.core, "launch_chrome", return_value=mock.Mock(pid=123)),
+                       mock.patch.object(run_web.core, "stop_chrome", return_value=True),
+                       mock.patch.object(run_web.core, "stop_arm_daemons"),
+                       mock.patch.object(run_web.core, "profile_processes", return_value=[]),
+                       mock.patch.object(run_web.core, "claude_bin", return_value=root / "claude"),
+                       mock.patch.object(run_web.core, "ad_bin", return_value=root / "agent-desktop"),
+                       mock.patch.object(run_web.core, "tool_log_totals", return_value=(2, 1.5)),
+                       mock.patch.object(run_web.core, "host_label", return_value="vm"),
+                       mock.patch.object(run_web, "bench_dialogs", return_value=[]),
+                       mock.patch.object(run_web.warmup, "warm_up", return_value=warm),
+                       mock.patch.object(run_web.subprocess, "Popen", side_effect=popen))
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], \
+                    patches[8], patches[9], patches[10], patches[11]:
+                runner.run_one("tabref", "dw1", 0)
+            self.assertEqual(captured["env"]["TABREF_ENGINE"], "mirror")
+            self.assertEqual(captured["env"]["HO_TABREF_FORMAT"], "0.3")
+            row = json.loads((root / "results-web.jsonl").read_text().splitlines()[0])
+            self.assertEqual(row["arm"], "tabref")
+            self.assertEqual(row["tabref_engine"], "mirror")
+            self.assertEqual(row["tabref_format"], "0.3")
+            self.assertTrue(row["success"])
 
 
 class ReportGroupingTests(unittest.TestCase):
