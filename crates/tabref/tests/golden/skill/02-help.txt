@@ -1,0 +1,38 @@
+Read and drive Chrome from the shell. Start in one call: `tabref skill && tabref open <url>`.
+
+`tabref skill` prints the short guide. `tabref open` prints the page with a ref (e4) on each control; actions take a ref or a name the page shows ("Save"). Commands talk to Chrome over the DevTools protocol.
+
+Usage: tabref [OPTIONS] <COMMAND>
+
+Commands:
+  open  Navigate the current tab and print a snapshot of the loaded page
+  see   Inspect the page, find text, or save a screenshot
+  do    Run one action or a batch of steps
+  js    Evaluate a JavaScript expression in the page and print its value
+  tabs  List, switch, or close tabs, or quit the browser
+
+Options:
+      --cdp <ENDPOINT>
+          DevTools endpoint: a port, http://127.0.0.1:PORT or the browser's ws:// URL
+          
+          [env: TABREF_CDP=]
+
+      --tab <TAB>
+          Tab to act in: its index in 'tabs' or its target id
+
+      --json
+          Print the JSON envelope {version, ok, command, data|error}
+
+      --timeout <MS>
+          Deadline for the whole command, in milliseconds (default 10000, and 120000 for a `do` batch)
+
+      --dialog <ANSWER>
+          How to answer the first confirm, prompt or leave-page dialog of the whole command, a `do` batch included: accept, dismiss, or accept=TEXT (for the first prompt). Alerts, and every other dialog, are accepted, as without it; so is a dialog that opens after a command ends, which the next command reports. Without the daemon (always on Windows) such a dialog blocks the page until it is answered in the browser
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Setup: tabref connect --user-chrome | tabref skill | tabref daemon status

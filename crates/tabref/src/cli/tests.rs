@@ -1,11 +1,76 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 
-use super::{Cli, command::Command};
+use super::{
+    Cli, DEFAULT_FORMAT, OutputFormat, ParsedCli, command::Command, command_with_format_help,
+};
 
 fn parse(args: &[&str]) -> Cli {
     Cli::try_parse_from(std::iter::once("tabref").chain(args.iter().copied())).unwrap()
+}
+
+#[test]
+fn format_help_is_visible_only_for_the_03_default() {
+    for args in [&["tabref", "--help"][..], &["tabref", "open", "--help"]] {
+        let help = |default| {
+            command_with_format_help(ParsedCli::command(), default)
+                .try_get_matches_from(args)
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(!help(OutputFormat::V02).contains("--format"));
+        let shown = help(OutputFormat::V03);
+        assert!(
+            shown
+                .split_once("--format <0.2|0.3>")
+                .is_some_and(|(_, description)| description
+                    .trim_start()
+                    .starts_with("Output format")),
+            "{shown}"
+        );
+    }
+}
+
+#[test]
+fn json_help_describes_the_03_envelope_only_for_the_03_default() {
+    let help = |default| {
+        command_with_format_help(ParsedCli::command(), default)
+            .try_get_matches_from(["tabref", "--help"])
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(
+        help(OutputFormat::V02)
+            .contains("Print the JSON envelope {version, ok, command, data|error}")
+    );
+    let shown = help(OutputFormat::V03)
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(shown.contains("Print JSON as version, ok, command, text, then data or error"));
+    assert!(shown.contains("action replies add digest"));
+    assert!(!shown.contains("{version, ok, command, data|error}"));
+}
+
+#[test]
+fn the_02_help_matches_the_independent_base_golden() {
+    let error = command_with_format_help(ParsedCli::command(), OutputFormat::V02)
+        .try_get_matches_from(["tabref", "--help"])
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        include_str!("../../tests/golden/skill/02-help.txt")
+    );
+}
+
+#[test]
+fn parsing_uses_the_default_format_and_accepts_an_override() {
+    assert_eq!(parse(&["skill"]).format, DEFAULT_FORMAT);
+    assert_eq!(OutputFormat::default(), DEFAULT_FORMAT);
+    assert_eq!(parse(&["skill", "--format=0.2"]).format, OutputFormat::V02);
+    assert_eq!(parse(&["--format=0.3", "skill"]).format, OutputFormat::V03);
 }
 
 #[test]

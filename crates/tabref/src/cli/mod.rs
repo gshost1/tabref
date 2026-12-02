@@ -65,21 +65,28 @@ pub(crate) struct Globals {
     #[arg(
         long,
         global = true,
+        value_enum,
         value_name = "FORMAT",
-        default_value = "0.2",
-        hide = true,
+        default_value_t = DEFAULT_FORMAT,
         allow_hyphen_values = true
     )]
     pub(crate) format: OutputFormat,
 }
 
-#[derive(Debug, Clone, Copy, Default, clap::ValueEnum)]
+pub(crate) const DEFAULT_FORMAT: OutputFormat = OutputFormat::V02;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum OutputFormat {
-    #[default]
     #[value(name = "0.2")]
     V02,
     #[value(name = "0.3")]
     V03,
+}
+
+impl Default for OutputFormat {
+    fn default() -> Self {
+        DEFAULT_FORMAT
+    }
 }
 
 pub(crate) fn is_format_error(error: &clap::Error) -> bool {
@@ -88,7 +95,7 @@ pub(crate) fn is_format_error(error: &clap::Error) -> bool {
     error.kind() == ErrorKind::InvalidValue
         && matches!(
             error.get(ContextKind::InvalidArg),
-            Some(ContextValue::String(arg)) if arg == "--format <FORMAT>"
+            Some(ContextValue::String(arg)) if arg.starts_with("--format <")
         )
 }
 
@@ -138,12 +145,30 @@ impl std::ops::DerefMut for Cli {
 
 impl clap::CommandFactory for Cli {
     fn command() -> clap::Command {
-        five::command(qualifiers::command(ParsedCli::command()))
+        command_with_format_help(ParsedCli::command(), DEFAULT_FORMAT)
     }
 
     fn command_for_update() -> clap::Command {
-        five::command(qualifiers::command(ParsedCli::command_for_update()))
+        command_with_format_help(ParsedCli::command_for_update(), DEFAULT_FORMAT)
     }
+}
+
+fn command_with_format_help(command: clap::Command, default: OutputFormat) -> clap::Command {
+    let command = command
+        .mut_arg("json", |arg| match default {
+            OutputFormat::V02 => arg,
+            OutputFormat::V03 => arg.help(
+                "Print JSON as version, ok, command, text, then data or error; action replies add digest",
+            ),
+        })
+        .mut_arg("format", |arg| match default {
+            OutputFormat::V02 => arg.hide(true),
+            OutputFormat::V03 => arg
+                .value_name("0.2|0.3")
+                .hide_possible_values(true)
+                .hide_default_value(true),
+        });
+    five::command(qualifiers::command(command))
 }
 
 impl clap::FromArgMatches for Cli {
@@ -228,7 +253,7 @@ fn without_format_suggestion(error: clap::Error, args: &[OsString]) -> clap::Err
     }
     const DIAGNOSTIC_FLAG: &str = "-F";
     let mut command = five::command(qualifiers::command(
-        ParsedCli::command().mut_arg("format", |arg| arg.long(None::<&str>).short('F')),
+        ParsedCli::command().mut_arg("format", |arg| arg.long(None::<&str>).short('F').hide(true)),
     ));
     let mut trailing = false;
     let diagnostic_args: Vec<_> = args
