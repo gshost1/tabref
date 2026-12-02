@@ -87,3 +87,9 @@ After `feat/mirror-0.3` advanced to `a699d6c`, the base was merged locally with 
 ## Deviations from the design
 
 - To satisfy the hard 400-line-per-file gate without suppressing rustfmt, the generic ref state-file IO helpers (`read_book_state`, `write_book_state`, their `BOOK_IO` test instrumentation) and the small `tab_key` filename encoder are physically in `counter.rs` and re-exported through `counter::book`. The `counter::book` API and all design behavior are unchanged. `counter.rs` is 123 lines and `ref_book_counter.rs` is 392 lines; the tiny `parse_number` decoder is grouped with `tab_key` in the same re-exported codec/IO block.
+
+## Round 2
+
+- Started round 2 from reviewed head `7558636c`; workspace was clean and `TMPDIR=/home/boxd/tmp` is in use.
+- Confirmed the three review findings by static inspection: legacy allocation has no exhaustion gate, `stored_next_number` rejects the terminal watermark `MAX_REF_NUMBER + 1`, and `TabRefs::from_rows` uses the book's mutable `next` as the entry-validity upper bound.
+- Next step: add focused regression tests, invert-check them against `7558636c`, then implement the fixes.
