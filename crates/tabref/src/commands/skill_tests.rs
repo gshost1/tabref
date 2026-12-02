@@ -2,7 +2,7 @@
 
 use clap::{CommandFactory, Parser};
 
-use super::run_for;
+use super::run as run_for;
 use crate::cli::five::note_step;
 use crate::cli::{Cli, OutputFormat};
 use crate::commands::do_expand::expand;
