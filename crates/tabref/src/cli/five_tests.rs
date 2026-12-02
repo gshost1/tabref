@@ -7,7 +7,9 @@ use super::Cli;
 use super::five::{STEP_VERBS, see_step_command};
 
 fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
-    Cli::try_parse_from(std::iter::once("tabref").chain(args.iter().copied()))
+    let legacy = (args.contains(&"--from") || args.contains(&"--to")).then_some("--format=0.2");
+    let with_format = legacy.into_iter().chain(args.iter().copied());
+    Cli::try_parse_from(std::iter::once("tabref").chain(with_format))
 }
 
 #[test]
