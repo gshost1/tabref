@@ -8,6 +8,8 @@ use tabref_page::shown_value;
 use super::super::{
     RefBook,
     json::{replace_node_ids, view_data},
+    json_title,
+    metadata::title_urls,
 };
 use super::page_text::secure;
 use super::{ActionReply, ErrorDisplay, Reply};
@@ -101,9 +103,10 @@ pub(crate) fn action_json<'a>(
             _ => {}
         }
     }
-    mask_changes(&mut outcome.changes, mask_node);
+    let url = &input.look.model.url;
+    mask_changes(&mut outcome.changes, mask_node, url);
     let mut changes = input.changes().clone();
-    mask_changes(&mut changes, mask_node);
+    mask_changes(&mut changes, mask_node, url);
     let mut model_data = model.clone();
     for root in [&mut model_data.body, &mut model_data.dialogs] {
         mask_block(root, |id| secured.contains(&id));
@@ -157,10 +160,20 @@ fn visit_item_controls(item: &Item, visit: &mut impl FnMut(&tabref_core::contrac
     }
 }
 
-fn mask_changes(since: &mut Since, mask_node: impl Fn(NodeId) -> bool + Copy) {
+fn mask_changes(since: &mut Since, mask_node: impl Fn(NodeId) -> bool + Copy, url: &str) {
     if let Since::Changes(changes) = since {
+        let (old_url, new_url) = title_urls(&changes.records, url);
+        let (old_url, new_url) = (old_url.to_owned(), new_url.to_owned());
         for record in &mut changes.records {
             match record {
+                Change::Title { old, new } => {
+                    if json_title(old, &old_url).is_empty() {
+                        old.clear();
+                    }
+                    if json_title(new, &new_url).is_empty() {
+                        new.clear();
+                    }
+                }
                 Change::Value { id, old, new } if mask_node(*id) => {
                     mask(old);
                     mask(new);
