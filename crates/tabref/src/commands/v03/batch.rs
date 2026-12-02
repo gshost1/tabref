@@ -68,7 +68,11 @@ pub(super) fn run(
         match session.with_step_deadline(deadline, |session| {
             run_step(session, state, step, last, step_timeout_ms)
         }) {
-            Ok(report) => reports.push(StepReport::read(&report)?),
+            Ok(report) => reports.push(if state.include_json {
+                StepReport::read(&report)?
+            } else {
+                StepReport::plain(report.text)
+            }),
             Err(error) => {
                 let error = super::see::ref_failure(session, state, &step_command(step), &error)
                     .unwrap_or(error);
@@ -84,12 +88,16 @@ pub(super) fn run(
             text.push(line);
         }
     }
-    let digest = reports.last().and_then(|report| report.digest.as_deref());
+    let digest = reports
+        .last()
+        .and_then(|report| report.digest.as_deref())
+        .map(str::to_owned);
     success(
+        state.include_json,
         "tabref do",
         text.join("\n"),
-        digest,
-        json!({"steps": reports}),
+        digest.as_deref(),
+        move || json!({"steps": reports}),
     )
 }
 
@@ -116,10 +124,11 @@ fn run_step(
             .flatten()
             .collect::<Vec<_>>();
         return success(
+            state.include_json,
             "tabref do note",
             text.join("\n"),
             Some(&receipt),
-            json!({"notes": notes}),
+            move || json!({"notes": notes}),
         );
     }
     let verb = step.verb();
@@ -149,7 +158,7 @@ fn run_step(
                 .source
                 .split_once(char::is_whitespace)
                 .map_or("", |(_, expr)| expr.trim());
-            eval(session, expression, true)
+            eval(session, state, expression, true)
         }
         _ => {
             let (target, action) = action_step(session, state, step, &verb)?;
@@ -185,11 +194,20 @@ fn step_command(step: &BatchStep) -> String {
     }
 }
 
-pub(super) fn js(session: &mut Session, expression: &str) -> Result<Outcome, AppError> {
-    eval(session, expression, false)
+pub(super) fn js(
+    session: &mut Session,
+    state: &State,
+    expression: &str,
+) -> Result<Outcome, AppError> {
+    eval(session, state, expression, false)
 }
 
-fn eval(session: &mut Session, expression: &str, batch: bool) -> Result<Outcome, AppError> {
+fn eval(
+    session: &mut Session,
+    state: &State,
+    expression: &str,
+    batch: bool,
+) -> Result<Outcome, AppError> {
     let tab = session.tab_id()?;
     let deadline = session.deadline();
     if batch {
@@ -227,7 +245,13 @@ fn eval(session: &mut Session, expression: &str, batch: bool) -> Result<Outcome,
     let text = value
         .as_str()
         .map_or_else(|| value.to_string(), str::to_owned);
-    success("tabref js", text, None, json!({"value": value}))
+    success(
+        state.include_json,
+        "tabref js",
+        text,
+        None,
+        move || json!({"value": value}),
+    )
 }
 
 fn action_step(

@@ -15,9 +15,13 @@ use super::report::success;
 use super::see::{self, Scope};
 use super::state::State;
 
-pub(super) fn list(session: &mut Session, command: &str) -> Result<Outcome, AppError> {
+pub(super) fn list(
+    session: &mut Session,
+    include_json: bool,
+    command: &str,
+) -> Result<Outcome, AppError> {
     let current = session.current_tab_unclaimed()?.map(|tab| tab.target_id);
-    listed(command, &tabs(session)?, current.as_deref())
+    listed(include_json, command, &tabs(session)?, current.as_deref())
 }
 
 pub(super) fn switch(
@@ -41,6 +45,7 @@ pub(super) fn switch(
 
 pub(super) fn close(
     session: &mut Session,
+    include_json: bool,
     command: &str,
     hint: Option<&str>,
     list: bool,
@@ -75,7 +80,7 @@ pub(super) fn close(
         }
         data["tabs"] = tabs;
     }
-    success(command, text, None, data)
+    success(include_json, command, text, None, move || data)
 }
 
 pub(super) fn tabs(session: &mut Session) -> Result<Vec<TabInfo>, AppError> {
@@ -124,9 +129,20 @@ fn remaining(count: usize) -> String {
     format!("{count} {noun} left")
 }
 
-fn listed(command: &str, tabs: &[TabInfo], current: Option<&str>) -> Result<Outcome, AppError> {
+fn listed(
+    include_json: bool,
+    command: &str,
+    tabs: &[TabInfo],
+    current: Option<&str>,
+) -> Result<Outcome, AppError> {
     let (text, values) = listing(tabs, current);
-    success(command, text, None, json!({"tabs": values}))
+    success(
+        include_json,
+        command,
+        text,
+        None,
+        move || json!({"tabs": values}),
+    )
 }
 
 fn listing(tabs: &[TabInfo], current: Option<&str>) -> (String, serde_json::Value) {

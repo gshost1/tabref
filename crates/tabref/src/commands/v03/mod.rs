@@ -30,11 +30,7 @@ pub(crate) fn dispatch(
     caller: Option<CallerId>,
     include_json: bool,
 ) -> Result<Outcome, AppError> {
-    let state = State::open(
-        session,
-        caller,
-        include_json || matches!(command, Command::Do { .. }),
-    )?;
+    let state = State::open(session, caller, include_json)?;
     let mut dispatch = || {
         run(session, &state, command).map_err(|error| {
             if report::is_formatted(&error) {
@@ -166,14 +162,20 @@ fn run(session: &mut Session, state: &State, command: &Command) -> Result<Outcom
             let args = wait_args(&flags);
             wait::run(session, state, &args, condition, None)
         }
-        Command::Tabs => tabs::list(session, "tabref tabs"),
+        Command::Tabs => tabs::list(session, state.include_json, "tabref tabs"),
         Command::Tab { tab } => tabs::switch(session, state, &format!("tabref tabs {tab}"), tab),
         Command::Close {
             tab,
             list,
             browser: false,
-        } => tabs::close(session, &command_line(command), tab.as_deref(), *list),
-        Command::Js { expression } => batch::js(session, expression),
+        } => tabs::close(
+            session,
+            state.include_json,
+            &command_line(command),
+            tab.as_deref(),
+            *list,
+        ),
+        Command::Js { expression } => batch::js(session, state, expression),
         _ => direct_action(session, state, command),
     }
 }
