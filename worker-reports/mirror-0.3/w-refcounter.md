@@ -114,3 +114,14 @@ After `feat/mirror-0.3` advanced to `a699d6c`, the base was merged locally with 
      right: Ok(NodeId(42))
     ```
 - Next step: implement terminal-watermark validation, legacy exhaustion errors, and fixed-domain entry filtering/repair.
+- Implemented the round-2 fixes:
+  - legacy `counter::allocate` returns a `ref_counter_exhausted` error before invoking `reserve` at an exhausted watermark, and returns the same error without writing `refs-next` when a multi-control reservation crosses `MAX_REF_NUMBER`;
+  - positive stored watermarks are monotonic: `MAX_REF_NUMBER + 1` is the valid terminal watermark, and pre-existing values above it are treated as exhausted rather than corrupt, so they are never reset downward and refs are not reused;
+  - terminal watermarks use the validated-index fast path, while v0.3 allocation still returns `None` at exhaustion;
+  - book entries are filtered only by the fixed domain `1..=MAX_REF_NUMBER`; a valid low `next` is repaired to at least the entry floor and invalid `next` metadata is repaired to that floor, with the book marked dirty;
+  - legacy leading-array books now use the fixed domain bound rather than the session counter.
+- Updated older tests that had encoded downward reset of a huge counter or session-counter filtering of legacy arrays. Focused result after the fix: `cargo test --locked -p tabref --bin tabref ref_book -q` passed 33/33.
+
+### Known limit
+
+A low counter together with a stale but structurally clean index remains a known two-fault limit: the validated-index fast path cannot prove that the index still matches every book without scanning all books on each allocation, so a live ref can still be reissued in that combined corruption scenario. This is outside round-2 scope by coordinator decision; no code change was made for it.

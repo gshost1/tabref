@@ -255,17 +255,12 @@ impl TabRefs {
 
     fn from_rows(rows: BookRows) -> Self {
         let valid_next = (1..=MAX_REF_NUMBER + 1).contains(&rows.next);
-        let upper = if valid_next {
-            rows.next
-        } else {
-            MAX_REF_NUMBER + 1
-        };
         let mut refs = Self {
             next: rows.next,
             ..Self::default()
         };
         for (number, entry) in rows.entries {
-            if let Some(number) = valid_ref_below(number, upper)
+            if let Some(number) = valid_ref(number)
                 && !refs.entries.contains_key(&number)
                 && !refs.by_node.contains_key(&entry.0)
             {
@@ -282,8 +277,14 @@ impl TabRefs {
             refs.added = true;
             refs.evict();
         }
-        if !valid_next {
-            refs.next = refs.entry_floor();
+        let floor = refs.entry_floor();
+        let repaired = if valid_next {
+            rows.next.max(floor)
+        } else {
+            floor
+        };
+        if refs.next != repaired {
+            refs.next = repaired;
             refs.changed = true;
             refs.added = true;
         }
@@ -383,7 +384,7 @@ fn load_tab_rows(store: &RefStore, key: &str) -> Result<Option<BookRows>, AppErr
     let rows = if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'[') {
         BookRows {
             entries: serde_json::from_slice(&bytes)?,
-            next: stored_next_number(store).unwrap_or(MAX_REF_NUMBER + 1),
+            next: MAX_REF_NUMBER + 1,
         }
     } else {
         serde_json::from_slice(&bytes)?

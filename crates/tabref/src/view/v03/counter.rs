@@ -3,7 +3,9 @@ use std::fs::{File, OpenOptions};
 use std::io;
 
 use serde::{Serialize, de::DeserializeOwned};
-use tabref_core::{AppError, RefStore, create_private_dir, read_bounded, write_atomic};
+use tabref_core::{
+    AppError, DeliverySemantics, RefStore, create_private_dir, read_bounded, write_atomic,
+};
 
 const NEXT_NUMBER: &str = "refs-next";
 const NEXT_NUMBER_LOCK: &str = "refs-next.lock";
@@ -16,10 +18,24 @@ pub(crate) fn allocate<T>(
 ) -> Result<T, AppError> {
     let _lock = lock_numbering(store).ok();
     let stored = book::prepare_allocation(store, 1)?;
+    if stored > MAX_REF_NUMBER {
+        return Err(counter_exhausted());
+    }
     let mut next = stored;
     let result = reserve(&mut next);
+    if next > MAX_REF_NUMBER + 1 {
+        return Err(counter_exhausted());
+    }
     write_next_number(store, stored.max(next))?;
     Ok(result)
+}
+
+fn counter_exhausted() -> AppError {
+    AppError::internal(format!(
+        "ref counter exhausted: all {MAX_REF_NUMBER} refs have been allocated"
+    ))
+    .with_details(serde_json::json!({ "kind": "ref_counter_exhausted" }))
+    .with_disposition(DeliverySemantics::not_delivered())
 }
 
 pub(super) fn lock_numbering(store: &RefStore) -> Result<File, AppError> {
@@ -44,7 +60,7 @@ pub(crate) fn stored_next_number(store: &RefStore) -> Option<u32> {
     store
         .read_state(NEXT_NUMBER)
         .and_then(|text| text.trim().parse().ok())
-        .filter(|next| (1..=MAX_REF_NUMBER).contains(next))
+        .filter(|next| *next > 0)
 }
 
 pub(crate) fn next_number(store: &RefStore) -> u32 {

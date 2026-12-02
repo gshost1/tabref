@@ -101,19 +101,21 @@ fn legacy_allocate_stops_at_the_domain_cap() {
         fs::read_to_string(state.0.join("refs-next")).unwrap(),
         "10000000"
     );
-    store.write_state("refs-next", "10000001").unwrap();
-    let mut called = false;
-    let terminal = allocate(&store, |next| {
-        called = true;
-        *next += 1;
-        *next
-    });
-    assert_eq!(terminal.unwrap_err().kind(), Some("ref_counter_exhausted"));
-    assert!(!called);
-    assert_eq!(
-        fs::read_to_string(state.0.join("refs-next")).unwrap(),
-        "10000001"
-    );
+    for terminal_next in ["10000001", "10000002", "4294967295"] {
+        store.write_state("refs-next", terminal_next).unwrap();
+        let mut called = false;
+        let terminal = allocate(&store, |next| {
+            called = true;
+            *next += 1;
+            *next
+        });
+        assert_eq!(terminal.unwrap_err().kind(), Some("ref_counter_exhausted"));
+        assert!(!called);
+        assert_eq!(
+            fs::read_to_string(state.0.join("refs-next")).unwrap(),
+            terminal_next
+        );
+    }
 }
 
 #[test]
@@ -346,7 +348,8 @@ fn malformed_entries_and_duplicate_numbers_past_the_cap_are_discarded() {
     print(&mut book, &[control(77_000)]);
     let book = RefBook::open(store.clone(), "a");
     assert_eq!(book.resolve("a", "e6001"), Ok(NodeId(6_001)));
-    assert_eq!(book.resolve("a", "e6003"), Ok(NodeId(77_000)));
+    assert_eq!(book.resolve("a", "e6003"), Ok(NodeId(77_002)));
+    assert_eq!(book.resolve("a", "e6004"), Ok(NodeId(77_000)));
     for reference in ["e1", "e6002", "e4294967295"] {
         assert_eq!(book.resolve("a", reference), Err(RefError::StaleRef));
     }
