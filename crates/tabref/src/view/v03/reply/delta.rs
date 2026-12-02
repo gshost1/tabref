@@ -149,6 +149,7 @@ const KINDS: [(Kind, &str); 5] = [
 
 struct Line {
     uncapped: bool,
+    has_header_row: bool,
     text: String,
     ids: Vec<NodeId>,
     row_ids: Vec<Vec<NodeId>>,
@@ -161,6 +162,7 @@ impl Line {
         counts[kind as usize] = count;
         Self {
             uncapped: false,
+            has_header_row: false,
             text,
             ids,
             row_ids: vec![],
@@ -171,6 +173,7 @@ impl Line {
     fn marker(text: String) -> Self {
         Self {
             uncapped: false,
+            has_header_row: false,
             text,
             ids: vec![],
             row_ids: vec![],
@@ -344,10 +347,7 @@ fn cap(lines: Vec<Line>) -> Vec<Line> {
             bytes += row.len() + 1;
             kept += 1;
         }
-        let lone_header = capped
-            && kept == 1
-            && line.row_ids.len() > 1
-            && line.row_ids.first().is_some_and(|ids| ids.len() == 1);
+        let lone_header = capped && kept == 1 && line.has_header_row;
         if capped {
             for (count, added) in omitted.iter_mut().zip(line.counts) {
                 *count += added;

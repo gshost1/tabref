@@ -2,7 +2,7 @@ use tabref_core::contract::{Block, BlockKind, Control, PageModel, StableKey};
 
 use super::*;
 
-fn button(id: u64, name: impl Into<String>) -> Item {
+pub(super) fn button(id: u64, name: impl Into<String>) -> Item {
     Item::Control(Control {
         id: NodeId(id),
         stable: StableKey {
@@ -20,7 +20,7 @@ fn button(id: u64, name: impl Into<String>) -> Item {
     })
 }
 
-fn block(id: u64, kind: BlockKind, label: Option<&str>, items: Vec<Item>) -> Block {
+pub(super) fn block(id: u64, kind: BlockKind, label: Option<&str>, items: Vec<Item>) -> Block {
     Block {
         id: NodeId(id),
         kind,
@@ -32,7 +32,7 @@ fn block(id: u64, kind: BlockKind, label: Option<&str>, items: Vec<Item>) -> Blo
     }
 }
 
-fn look(items: Vec<Item>, records: Vec<Change>) -> Look {
+pub(super) fn look(items: Vec<Item>, records: Vec<Change>) -> Look {
     Look {
         model: PageModel {
             tab: "tab".into(),
@@ -57,7 +57,7 @@ fn look(items: Vec<Item>, records: Vec<Change>) -> Look {
     }
 }
 
-fn render(look: &Look) -> (Vec<String>, RefBook) {
+pub(super) fn render(look: &Look) -> (Vec<String>, RefBook) {
     let Some(Since::Changes(changes)) = &look.since else {
         panic!("expected a delta");
     };

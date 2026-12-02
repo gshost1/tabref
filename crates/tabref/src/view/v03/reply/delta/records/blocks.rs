@@ -74,13 +74,15 @@ impl RecordContext<'_> {
         if first.is_empty() {
             return None;
         }
-        Some(if modal {
+        let mut line = if modal {
             Line::uncapped(first, row_ids.into_iter().flatten().collect())
         } else {
             Line {
                 row_ids,
                 ..Line::change(first, vec![], 1, Kind::Added)
             }
-        })
+        };
+        line.has_header_row = !anonymous && !inline;
+        Some(line)
     }
 }

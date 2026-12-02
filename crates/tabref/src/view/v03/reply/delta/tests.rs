@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use tabref_core::contract::{Change, Item, Look, NodeId, Since};
+use tabref_core::contract::{BlockKind, Change, Item, Look, NodeId, Since};
 
 use super::super::{Cursor, CutRegion, Shown};
 use super::{Delta, Kind, Line, RefBook, cap, render_delta, render_view_reply};
@@ -326,4 +326,45 @@ fn unrendered_meta_is_not_a_capped_change() {
     let summary = update.lines.iter().rev().nth(1).unwrap();
     assert!(summary.starts_with("… ") && summary.contains("more changes"));
     assert!(!summary.contains("changed"));
+}
+
+#[test]
+fn an_anonymous_added_block_keeps_a_first_item_row_that_fits() {
+    let texts: Vec<_> = (1..=11)
+        .map(|n| Item::Text {
+            id: NodeId(500 + n),
+            text: format!("new {n}"),
+        })
+        .collect();
+    let anonymous = cap_tests::block(
+        600,
+        BlockKind::Generic,
+        None,
+        vec![
+            cap_tests::button(601, "First action with a long descriptive name"),
+            cap_tests::button(602, "Second action with a long descriptive name"),
+        ],
+    );
+    let mut items = texts;
+    items.push(Item::Block(anonymous.clone()));
+    let mut records: Vec<_> = (1..=11)
+        .map(|n| Change::Text {
+            id: NodeId(500 + n),
+            old: format!("old {n}"),
+            new: format!("new {n}"),
+        })
+        .collect();
+    records.push(Change::Added {
+        parent: NodeId(1),
+        after: None,
+        item: Item::Block(anonymous),
+    });
+    let look = cap_tests::look(items, records);
+    let (lines, _) = cap_tests::render(&look);
+    let row = lines
+        .iter()
+        .position(|line| line.contains("First action with a long descriptive name"));
+    let summary = lines.iter().position(|line| line.contains("1 added"));
+    assert!(row.is_some(), "{lines:?}");
+    assert!(row < summary, "{lines:?}");
 }
