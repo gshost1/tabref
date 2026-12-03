@@ -221,3 +221,12 @@ Round-3 current policy: only `1..=MAX_REF_NUMBER + 1` is valid stored counter st
 - Started round 4 after merging `origin/feat/mirror-0.3` (now including #241, base head `d110c29`) into `fix/ref-counter-invariant`; the merge was clean and produced local merge commit `0609b11`. No live Chrome will be installed or run on this VM.
 - Scope is exactly the two r3 MUST-FIX items: recovery must include readable legacy snapshot refmaps in its floor and fail closed when legacy state cannot be read, and corrupt-counter preview numbering must never collide with refs already present in the book/delta. The accepted two-fault stale-index limit remains documented and unfixed for 0.3.
 - Next step: inspect `counter.rs`, `ref_book.rs`, and `reply/delta.rs`; add the two regression contracts; invert-check them on `600a7b32`; then implement only the scoped recovery-path and preview-numbering changes.
+- Added round-4 regression coverage in `ref_book_legacy_recovery_tests.rs` and delta `collision_tests.rs`. On the pre-fix branch the three recovery tests fail with allocation `1` rather than floor `3`/fail-closed, and the delta regression reproduces the review exactly: `~ [e2 button Save (focused)]` and `+ [e2 button New]` instead of `~ [e1 ...]`/`+ [e2 ...]`.
+- Formal invert check in a scratch worktree detached at `600a7b32` failed as required. `legacy_recovery`: exit 101, all 3 tests failed; key verbatim failures were `left: 1` / `right: 3` for both floor tests and `called Result::unwrap_err() on an Ok value: 1` for the unreadable-refmap test. `collision_tests`: exit 101; verbatim failure:
+  ```text
+  assertion `left == right` failed
+    left: ["~ [e2 button Save (focused)]", "+ [e2 button New]"]
+   right: ["~ [e1 button Save (focused)]", "+ [e2 button New]"]
+  ```
+  The scratch worktree was removed after the check.
+- Next step: implement only the recovery-floor scan and the safe preview seeding/collision guard.
