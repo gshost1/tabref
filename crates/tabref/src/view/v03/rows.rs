@@ -12,6 +12,13 @@ enum Omitted {
     After(usize),
 }
 
+struct Below<'a> {
+    kind: WindowKind,
+    start: usize,
+    total: usize,
+    range: &'a std::ops::Range<usize>,
+}
+
 impl<'a> Layout<'a> {
     pub(super) fn list(&mut self, block: &'a Block, depth: usize) {
         let start = self.lines.len();
@@ -20,7 +27,17 @@ impl<'a> Layout<'a> {
             .count();
         if count == 0 && !block.items.is_empty() && block_label(block).is_none() {
             self.children(block, depth);
-            self.unloaded(block, depth, WindowKind::Items, start, count, &(0..0));
+            let range = 0..0;
+            self.unloaded(
+                block,
+                depth,
+                Below {
+                    kind: WindowKind::Items,
+                    start,
+                    total: count,
+                    range: &range,
+                },
+            );
             return;
         }
         let count_label = quantity(count, "item");
@@ -76,7 +93,16 @@ impl<'a> Layout<'a> {
             }
         }
         self.items(&block.items[pending..], depth);
-        self.unloaded(block, depth, WindowKind::Items, start, count, &range);
+        self.unloaded(
+            block,
+            depth,
+            Below {
+                kind: WindowKind::Items,
+                start,
+                total: count,
+                range: &range,
+            },
+        );
     }
 
     pub(super) fn table(&mut self, block: &'a Block, depth: usize) {
@@ -85,7 +111,17 @@ impl<'a> Layout<'a> {
         collect_rows(block, &mut rows);
         if rows.is_empty() && !block.items.is_empty() && block_label(block).is_none() {
             self.children(block, depth);
-            self.unloaded(block, depth, WindowKind::Rows, start, 0, &(0..0));
+            let range = 0..0;
+            self.unloaded(
+                block,
+                depth,
+                Below {
+                    kind: WindowKind::Rows,
+                    start,
+                    total: 0,
+                    range: &range,
+                },
+            );
             return;
         }
         let headers = rows
@@ -135,30 +171,31 @@ impl<'a> Layout<'a> {
                 Omitted::After(count - range.end),
             );
         }
-        self.unloaded(block, depth + 1, WindowKind::Rows, start, count, &range);
+        self.unloaded(
+            block,
+            depth + 1,
+            Below {
+                kind: WindowKind::Rows,
+                start,
+                total: count,
+                range: &range,
+            },
+        );
     }
 
-    fn unloaded(
-        &mut self,
-        block: &Block,
-        depth: usize,
-        kind: WindowKind,
-        start: usize,
-        total: usize,
-        range: &std::ops::Range<usize>,
-    ) {
+    fn unloaded(&mut self, block: &Block, depth: usize, below: Below<'_>) {
         if let Some(count) = block
             .rows_below
             .filter(|&count| count > 0)
-            .map(|count| unprinted_below(total, range, count))
+            .map(|count| unprinted_below(below.total, below.range, count))
             .filter(|&count| count > 0)
         {
             self.lines.push(Line {
                 depth,
                 unloaded: Some(Unloaded {
-                    kind,
+                    kind: below.kind,
                     count,
-                    start,
+                    start: below.start,
                     label: block_label(block).map(str::to_owned),
                 }),
                 ..Line::default()
