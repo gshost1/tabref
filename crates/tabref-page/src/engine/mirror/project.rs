@@ -354,5 +354,9 @@ fn single(item: Item) -> Fragment {
 }
 
 #[cfg(test)]
+#[path = "project_group_tests.rs"]
+mod group_tests;
+
+#[cfg(test)]
 #[path = "project_tests.rs"]
 mod tests;
