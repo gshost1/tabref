@@ -215,3 +215,9 @@ Round-3 current policy: only `1..=MAX_REF_NUMBER + 1` is valid stored counter st
     test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 503 filtered out; finished in 0.18s
     ```
 - No live Chrome was installed or run on this VM. The coordinator still needs to run the CI live suites listed in `.github/workflows/ci.yml` on the laptop.
+
+## Round 4
+
+- Started round 4 after merging `origin/feat/mirror-0.3` (now including #241, base head `d110c29`) into `fix/ref-counter-invariant`; the merge was clean and produced local merge commit `0609b11`. No live Chrome will be installed or run on this VM.
+- Scope is exactly the two r3 MUST-FIX items: recovery must include readable legacy snapshot refmaps in its floor and fail closed when legacy state cannot be read, and corrupt-counter preview numbering must never collide with refs already present in the book/delta. The accepted two-fault stale-index limit remains documented and unfixed for 0.3.
+- Next step: inspect `counter.rs`, `ref_book.rs`, and `reply/delta.rs`; add the two regression contracts; invert-check them on `600a7b32`; then implement only the scoped recovery-path and preview-numbering changes.
