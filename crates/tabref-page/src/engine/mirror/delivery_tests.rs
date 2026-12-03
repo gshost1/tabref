@@ -17,6 +17,7 @@ fn only_known_transient_read_errors_keep_delivery() {
         protocol("No node with given id found"),
         protocol("Cannot find context with specified id"),
         protocol("Execution context was destroyed."),
+        protocol("Inspected target navigated or closed"),
     ] {
         assert!(read_can_keep_delivery(&error, false, false), "{error:?}");
         assert!(!read_can_keep_delivery(&error, true, true), "{error:?}");

@@ -101,10 +101,15 @@ impl Mirror {
     }
 }
 
+/// A read whose document was replaced while it ran. Chrome reports a commit
+/// that lands during an in-flight `Runtime.evaluate` as "Inspected target
+/// navigated or closed"; a real close shows up on the next read as a detached
+/// session, so the next sync still fails then.
 pub(crate) fn missing_context(error: &AppError) -> bool {
     is_protocol_error(error)
         && error.platform_detail.as_deref().is_some_and(|detail| {
             detail.starts_with("Cannot find context")
                 || detail.starts_with("Execution context was destroyed")
+                || detail.starts_with("Inspected target navigated or closed")
         })
 }
