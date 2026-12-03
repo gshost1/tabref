@@ -215,7 +215,9 @@ impl Projection {
             }));
         }
         let kind = block_kind(node, facts);
-        let control = if let Some(ax) = input.ax.controls.get(&dom).filter(|ax| ax.role != "cell") {
+        let mut control = if let Some(ax) =
+            input.ax.controls.get(&dom).filter(|ax| ax.role != "cell")
+        {
             let id = self.id(dom, Kind::Control, input, ids)?;
             let name = super::block_kind::control_name(node, input, ax);
             let options = if tag == "select" {
@@ -264,10 +266,14 @@ impl Projection {
         } else {
             None
         };
-        if let Some(control) = control.as_ref()
-            && !matches!(kind, Some(BlockKind::Cell | BlockKind::HeaderCell))
-        {
-            return Ok(single(control.clone()));
+        let container = control.is_some() && super::container::is_container(node, input);
+        if container && let Some(Item::Control(control)) = control.as_mut() {
+            control.name.clear();
+        }
+        if !container && !matches!(kind, Some(BlockKind::Cell | BlockKind::HeaderCell)) {
+            if let Some(control) = control {
+                return Ok(single(control));
+            }
         }
         let closed_details = tag == "details" && node.properties.open != Some(true);
         let children = flat_children(node);
@@ -346,3 +352,7 @@ fn single(item: Item) -> Fragment {
         dialogs: vec![],
     }
 }
+
+#[cfg(test)]
+#[path = "project_tests.rs"]
+mod tests;
