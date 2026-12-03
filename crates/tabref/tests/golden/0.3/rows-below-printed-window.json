@@ -1,0 +1,382 @@
+{
+  "command": "see",
+  "session": {
+    "next": 1,
+    "refs": {},
+    "tab": "tab-1"
+  },
+  "model": {
+    "tab": "tab-1",
+    "version": 1,
+    "url": "https://fixture.test/cms/posts/1/edit",
+    "title": "Edit post",
+    "body": {
+      "id": 1,
+      "kind": "generic",
+      "items": [
+        {
+          "block": {
+            "id": 900,
+            "kind": "list",
+            "items": [
+              {
+                "block": {
+                  "id": 1001,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11001,
+                        "text": "Category 1"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1002,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11002,
+                        "text": "Category 2"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1003,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11003,
+                        "text": "Category 3"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1004,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11004,
+                        "text": "Category 4"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1005,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11005,
+                        "text": "Category 5"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1006,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11006,
+                        "text": "Category 6"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1007,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11007,
+                        "text": "Category 7"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1008,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11008,
+                        "text": "Category 8"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1009,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11009,
+                        "text": "Category 9"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1010,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11010,
+                        "text": "Category 10"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1011,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11011,
+                        "text": "Category 11"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1012,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11012,
+                        "text": "Category 12"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1013,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11013,
+                        "text": "Category 13"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1014,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11014,
+                        "text": "Category 14"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1015,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11015,
+                        "text": "Category 15"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1016,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11016,
+                        "text": "Category 16"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1017,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11017,
+                        "text": "Category 17"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              },
+              {
+                "block": {
+                  "id": 1018,
+                  "kind": "list_item",
+                  "items": [
+                    {
+                      "text": {
+                        "id": 11018,
+                        "text": "Category 18"
+                      }
+                    }
+                  ],
+                  "key": null,
+                  "label": null,
+                  "stable": null,
+                  "rows_below": null
+                }
+              }
+            ],
+            "key": null,
+            "label": "Categories",
+            "stable": null,
+            "rows_below": 11
+          }
+        }
+      ],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "dialogs": {
+      "id": 2,
+      "kind": "dialogs",
+      "items": [],
+      "key": null,
+      "label": null,
+      "stable": null,
+      "rows_below": null
+    },
+    "ref_order": [],
+    "frames": {
+      "stats": {
+        "shown": 0,
+        "tiny": 0,
+        "cross_origin": 0,
+        "empty": 0,
+        "unread": 0
+      },
+      "skipped": []
+    },
+    "truncated": null
+  },
+  "options": {}
+}
