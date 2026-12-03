@@ -14,6 +14,7 @@ use super::{Delta, Kind, Line};
 
 mod blocks;
 mod format;
+mod insert;
 mod moves;
 
 use format::{block_name, block_type, item_text, label, modal, quoted_label, text};
@@ -143,6 +144,17 @@ impl<'a> RecordContext<'a> {
                 return None;
             }
             return self.cut_for(id, Some(parent));
+        }
+        match record {
+            Change::Added {
+                parent,
+                after,
+                item,
+            } => return self.insertion_cut(*parent, *after, item.id()),
+            Change::Moved { id, parent, after } => {
+                return self.insertion_cut(*parent, *after, *id);
+            }
+            _ => {}
         }
         let (id, parent) = self.record_ids(record)?;
         self.cut_for(id, parent)
