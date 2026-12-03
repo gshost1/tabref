@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, OpenOptions, TryLockError};
 use std::path::PathBuf;
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,15 +9,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tabref_core::RefStore;
 use tabref_core::contract::{Control, Item, NodeId, PageModel};
 
-use super::counter::book::{BOOK_IO, MAX_BOOK_BYTES, read_book_state, tab_key};
+use super::counter::book::{BOOK_IO, read_book_state, tab_key};
 use super::counter::{allocate, next_number, write_next_number};
 use super::{RefBook, RefError, ViewOptions, render_view};
 
+#[path = "ref_book_concurrency_tests.rs"]
+mod concurrency;
+#[path = "ref_book_legacy_recovery_tests.rs"]
+mod legacy_recovery;
+#[path = "ref_book_recovery_tests.rs"]
+mod recovery;
+
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-struct State(PathBuf);
+pub(super) struct State(PathBuf);
 
 impl State {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let suffix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -26,7 +33,7 @@ impl State {
         Self(std::env::temp_dir().join(format!("tabref-v03-{}-{suffix}-{n}", std::process::id())))
     }
 
-    fn store(&self) -> RefStore {
+    pub(super) fn store(&self) -> RefStore {
         RefStore::new(&self.0)
     }
 }
@@ -75,6 +82,44 @@ fn ref_book_and_legacy_allocator_share_the_counter_lock() {
     assert_eq!(book.number("a", NodeId(42)), Some(1));
     assert_eq!(next_number(&store), 3);
     assert!(book.take_error().is_none());
+}
+
+#[test]
+fn legacy_allocate_stops_at_the_domain_cap_and_recovers_corrupt_counters() {
+    let state = State::new();
+    let store = state.store();
+    store.write_state("refs-next", "10000000").unwrap();
+    let crossing = allocate(&store, |next| {
+        let first = *next;
+        *next += 1;
+        let second = *next;
+        *next += 1;
+        (first, second)
+    });
+    let error = crossing.unwrap_err();
+    assert_eq!(error.kind(), Some("ref_counter_exhausted"));
+    assert!(error.message.contains("exhausted"));
+    assert_eq!(
+        fs::read_to_string(state.0.join("refs-next")).unwrap(),
+        "10000000"
+    );
+    store.write_state("refs-next", "10000001").unwrap();
+    let mut called = false;
+    let terminal = allocate(&store, |next| {
+        called = true;
+        *next += 1;
+        *next
+    });
+    assert_eq!(terminal.unwrap_err().kind(), Some("ref_counter_exhausted"));
+    assert!(!called);
+    assert_eq!(
+        fs::read_to_string(state.0.join("refs-next")).unwrap(),
+        "10000001"
+    );
+    store.write_state("refs-next", "4294967295").unwrap();
+    let recovered = allocate(&store, |next| std::mem::replace(next, *next + 1)).unwrap();
+    assert_eq!(recovered, 1);
+    assert_eq!(fs::read_to_string(state.0.join("refs-next")).unwrap(), "2");
 }
 
 #[test]
@@ -174,7 +219,7 @@ fn rendering_a_budget_cut_does_not_assign_the_control_it_hides() {
     assert_eq!(next_number(&store), 2);
 }
 
-fn control(id: u64) -> Control {
+pub(super) fn control(id: u64) -> Control {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../tests/golden/0.3/reply/a11-stale-fresh.json"
     ))
@@ -187,7 +232,7 @@ fn control(id: u64) -> Control {
     control
 }
 
-fn print(book: &mut RefBook, controls: &[Control]) {
+pub(super) fn print(book: &mut RefBook, controls: &[Control]) {
     let mut numbers = book.numbering();
     for control in controls {
         assert!(numbers.number(control.id).is_some());
@@ -213,7 +258,7 @@ fn storage_io_has_the_same_bound_for_one_or_many_printed_controls() {
             .collect();
         BOOK_IO.set((0, 0));
         print(&mut RefBook::open(store.clone(), "a"), &controls);
-        assert_eq!(BOOK_IO.get(), (2, 2));
+        assert_eq!(BOOK_IO.get(), (3, 2));
         let mut book = RefBook::open(store, "a");
         BOOK_IO.set((0, 0));
         print(&mut book, &controls);
@@ -283,54 +328,6 @@ fn old_ref_files_are_ignored_without_resetting_the_session_counter() {
     assert_eq!(fresh.resolve("a", "e1"), Ok(NodeId(42)));
 }
 
-fn damage(store: &RefStore, key: &str, oversized: bool) {
-    if oversized {
-        File::create(store.base_dir().join(key))
-            .unwrap()
-            .set_len(MAX_BOOK_BYTES + 1)
-            .unwrap();
-    } else {
-        store.write_state(key, "not JSON").unwrap();
-    }
-}
-
-#[test]
-fn garbage_and_oversized_books_recover_without_reusing_refs() {
-    for oversized in [false, true] {
-        let state = State::new();
-        let store = state.store();
-        print(&mut RefBook::open(store.clone(), "a"), &[control(42)]);
-        damage(&store, &tab_key("a"), oversized);
-        let mut book = RefBook::open(store.clone(), "a");
-        assert_eq!(book.resolve("a", "e1"), Err(RefError::StaleRef));
-        print(&mut book, &[control(42)]);
-        let book = RefBook::open(store, "a");
-        assert_eq!(book.resolve("a", "e2"), Ok(NodeId(42)));
-        assert_eq!(book.resolve("a", "e1"), Err(RefError::StaleRef));
-    }
-}
-
-#[test]
-fn garbage_and_oversized_indices_recover_on_the_next_book_save() {
-    for oversized in [false, true] {
-        let state = State::new();
-        let store = state.store();
-        let mut old = control(42);
-        print(&mut RefBook::open(store.clone(), "a"), &[old.clone()]);
-        damage(&store, "refs-v03-index", oversized);
-        assert_eq!(
-            RefBook::open(store.clone(), "b").owner("e1"),
-            Err(RefError::StaleRef)
-        );
-        old.name = "Updated name".to_owned();
-        print(&mut RefBook::open(store.clone(), "a"), &[old]);
-        assert_eq!(
-            RefBook::open(store, "b").owner("e1"),
-            Ok(("a".to_owned(), NodeId(42)))
-        );
-    }
-}
-
 #[test]
 fn malformed_entries_and_duplicate_numbers_past_the_cap_are_discarded() {
     let state = State::new();
@@ -355,7 +352,8 @@ fn malformed_entries_and_duplicate_numbers_past_the_cap_are_discarded() {
     print(&mut book, &[control(77_000)]);
     let book = RefBook::open(store.clone(), "a");
     assert_eq!(book.resolve("a", "e6001"), Ok(NodeId(6_001)));
-    assert_eq!(book.resolve("a", "e6003"), Ok(NodeId(77_000)));
+    assert_eq!(book.resolve("a", "e6003"), Ok(NodeId(77_002)));
+    assert_eq!(book.resolve("a", "e6004"), Ok(NodeId(77_000)));
     for reference in ["e1", "e6002", "e4294967295"] {
         assert_eq!(book.resolve("a", reference), Err(RefError::StaleRef));
     }
