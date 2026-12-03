@@ -233,3 +233,31 @@ Round-3 current policy: only `1..=MAX_REF_NUMBER + 1` is valid stored counter st
 - Implemented the round-4 fixes. Counter recovery still returns through the validated fast path without scanning legacy state; once recovery is required it floors the rebuilt watermark from readable v0.3 books, valid index entries (unbounded only when the stored counter is absent/invalid), and every legacy `snapshots/<id>/refmap.json` vector length. Missing, unreadable, oversized, or unparseable legacy refmap state returns the existing `ref_counter_exhausted`-style error before any counter write. Preview books are seeded above known delta refs, in-memory refs, and the current tab's book entries; absent/invalid counters are validated/recovered before preview allocation, memory collisions are skipped, and `MAX_REF_NUMBER + 1` prints no new ref. Rewinding now restores the actual assigned number so skipped non-contiguous preview numbers remain correct.
 - Validation so far: the three legacy recovery regressions pass, the delta collision regression passes, `cargo test --locked -p tabref --bin tabref ref_book -q` passes 37/37, `cargo test --locked -p tabref --bin tabref -q` passes 541/541, `cargo fmt --all -- --check` exits 0, and `bash scripts/check-rust-file-size.sh` exits 0. No live Chrome was installed or run.
 - Next step: run clippy, the full workspace tests, both golden suites, and the 50x `ref_book` gate.
+- Final round-4 no-live gate results after the clippy signature cleanup:
+  - `cargo fmt --all -- --check`: exit 0, empty output.
+  - `bash scripts/check-rust-file-size.sh`: exit 0, empty output.
+  - `cargo clippy --locked --workspace --all-targets -- -D warnings`: exit 0. Tail:
+    ```text
+        Checking tabref-page v0.2.1 (/home/boxd/work/repo/crates/tabref-page)
+        Checking tabref v0.2.1 (/home/boxd/work/repo/crates/tabref)
+        Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.58s
+    ```
+  - `env -u TABREF_LIVE cargo test --locked --workspace`: exit 0. Main binary passed 541/541; final tail:
+    ```text
+       Doc-tests tabref_page
+
+    running 0 tests
+
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    ```
+  - `env -u TABREF_LIVE cargo test --locked -p tabref --test golden_replay --test golden_reply`: exit 0. Result lines: golden_replay 92/92 passed; golden_reply 89/89 passed.
+  - `for i in $(seq 1 50); do cargo test --locked -p tabref --bin tabref ref_book -q || exit 1; done`: 50/50 iterations passed. Final tail:
+    ```text
+    iteration 50
+
+    running 37 tests
+    .....................................
+    test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 504 filtered out; finished in 0.21s
+    ```
+- No live Chrome was installed or run on this VM. The coordinator still needs to run the laptop live suites listed in `.github/workflows/ci.yml`.
+- Known limit accepted for 0.3 and intentionally unfixed: a low counter together with a stale-but-clean index remains a two-independent-fault case in which a live ref can still be reissued.

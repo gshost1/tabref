@@ -42,14 +42,12 @@ pub(super) fn validate_or_recover(
         }
         return Ok((next, RefIndex::default(), false));
     }
-    let (next, index) = rebuild_from_books(
-        store,
-        min_floor,
-        stored,
-        persist_index,
-        index_floor,
-        legacy_floor,
-    )?;
+    let floors = Floors {
+        minimum: min_floor,
+        index: index_floor,
+        legacy: legacy_floor,
+    };
+    let (next, index) = rebuild_from_books(store, stored, persist_index, floors)?;
     Ok((next, index, true))
 }
 
@@ -84,15 +82,19 @@ fn parse_clean_index(raw: RawIndex, next: u32) -> Option<RefIndex> {
     Some(RefIndex(output))
 }
 
+struct Floors {
+    minimum: u32,
+    index: u32,
+    legacy: u32,
+}
+
 fn rebuild_from_books(
     store: &RefStore,
-    min_floor: u32,
     stored: Option<u32>,
     persist_index: bool,
-    index_floor: u32,
-    legacy_floor: u32,
+    floors: Floors,
 ) -> Result<(u32, RefIndex), AppError> {
-    let mut floor = min_floor.max(1).max(index_floor).max(legacy_floor);
+    let mut floor = floors.minimum.max(1).max(floors.index).max(floors.legacy);
     let mut rebuilt = BTreeMap::new();
     let mut seen = HashSet::new();
     for (book, tab) in book_files(store)? {
