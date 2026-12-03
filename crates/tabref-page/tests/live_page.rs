@@ -33,6 +33,14 @@ const COVERED: &str = r#"<!doctype html><html><head><title>Covered</title></head
 const BELOW: &str = r#"<!doctype html><html><head><title>Below</title></head><body>
 <div style="height:2400px">Spacer</div><a href="/landed">Learn more</a></body></html>"#;
 
+const STICKY: &str = r#"<!doctype html><html><head><title>Sticky</title></head><body style="margin:0">
+<header style="position:fixed;top:0;left:0;right:0;height:80px;background:#222;color:#fff;z-index:10">Sticky bar</header>
+<div style="height:600px">Top spacer</div>
+<a id="target" href="/landed" style="display:inline-block;height:30px">Closed issues</a>
+<div style="height:2000px">Bottom spacer</div>
+<script>window.scrollTo(0, 585);</script>
+</body></html>"#;
+
 const LANDED: &str =
     "<!doctype html><html><head><title>Landed</title></head><body><h1>Landed</h1></body></html>";
 
@@ -148,6 +156,7 @@ fn a_covered_link_is_refused_and_a_link_below_the_fold_is_scrolled_to_and_follow
     let port = serve(&[
         ("/covered", COVERED),
         ("/below", BELOW),
+        ("/sticky", STICKY),
         ("/landed", LANDED),
     ]);
     let chrome = launch();
@@ -176,6 +185,19 @@ fn a_covered_link_is_refused_and_a_link_below_the_fold_is_scrolled_to_and_follow
 
     let stale = click(&mut connection, &below, &link, deadline()).unwrap_err();
     assert_eq!(stale.code, ErrorCode::StaleRef);
+
+    let sticky = open_tab(&mut connection, &format!("http://127.0.0.1:{port}/sticky"));
+    let snapshot = snapshot_page(&mut connection, &sticky, deadline()).unwrap();
+    let (_, closed) = find(&snapshot, "link", "Closed issues");
+    click(&mut connection, &sticky, &closed, deadline()).unwrap();
+    let started = std::time::Instant::now();
+    while location(&mut connection, &sticky) != "/landed" {
+        assert!(
+            started.elapsed().as_secs() < 10,
+            "the sticky-covered click never navigated"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
 }
 
 #[test]

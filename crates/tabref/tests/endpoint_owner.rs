@@ -123,7 +123,12 @@ fn a_named_port_another_program_holds_works_but_warns() {
         "{warnings}"
     );
     assert!(
-        text.stdout.starts_with(&format!("warning: port {proxy}")),
+        text.stderr.starts_with(&format!("warning: port {proxy}")),
+        "{}",
+        text.stderr
+    );
+    assert!(
+        !text.stdout.contains(&format!("warning: port {proxy}")),
         "{}",
         text.stdout
     );

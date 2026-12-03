@@ -1,7 +1,7 @@
 use serde_json::json;
 use tabref_core::{AppError, Deadline, Point};
 
-use super::press_point::press_point;
+use super::press_point::press_point_cleared;
 use super::remote_element::prove_document;
 use super::scroll::scroll_node;
 use crate::{CdpConnection, ElementToken, PageSession};
@@ -19,7 +19,7 @@ pub fn hover(
 ) -> Result<Point, AppError> {
     prove_document(connection, session, token, deadline)?;
     scroll_node(connection, session, token, deadline)?;
-    let point = press_point(connection, session, token, deadline)?;
+    let point = press_point_cleared(connection, session, token, deadline)?;
     connection.call(
         "Input.dispatchMouseEvent",
         json!({
