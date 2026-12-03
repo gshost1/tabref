@@ -1,30 +1,18 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::fmt;
 use std::fs::File;
 
 use tabref_core::contract::{Block, Control, Item, NodeId, PageModel};
 use tabref_core::{AppError, RefStore};
 
 use super::counter::book::{Entry, RefIndex, TabRefs, parse_number, prepare_allocation, tab_key};
-use super::counter::{MAX_REF_NUMBER, lock_numbering, lock_state, next_number, write_next_number};
+use super::counter::{
+    MAX_REF_NUMBER, lock_numbering, lock_state, stored_next_number, write_next_number,
+};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RefError {
-    Malformed,
-    StaleRef,
-    RefOtherTab,
-}
-
-impl fmt::Display for RefError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Malformed => "ref_malformed",
-            Self::StaleRef => "stale_ref",
-            Self::RefOtherTab => "ref_other_tab",
-        })
-    }
-}
+#[path = "ref_error.rs"]
+mod error;
+pub(crate) use error::RefError;
 
 struct Storage {
     store: RefStore,
@@ -116,7 +104,26 @@ impl RefBook {
     }
 
     pub(super) fn preview(&self, tab: &str, known: HashMap<NodeId, u32>) -> Self {
-        let mut book = Self::memory(tab, self.next, [(tab.to_owned(), known)].into());
+        let known_floor = known
+            .values()
+            .max()
+            .map_or(1, |number| number.saturating_add(1));
+        let memory_floor = self
+            .memory
+            .values()
+            .flat_map(|refs| refs.values().copied())
+            .max()
+            .map_or(1, |number| number.saturating_add(1));
+        let storage_floor = self
+            .storage
+            .as_ref()
+            .map_or(1, |storage| storage.tab(tab, TabRefs::entry_floor));
+        let next = self
+            .next
+            .max(known_floor)
+            .max(memory_floor)
+            .max(storage_floor);
+        let mut book = Self::memory(tab, next, [(tab.to_owned(), known)].into());
         book.preview_store = self.storage.as_ref().map(|storage| storage.store.clone());
         book
     }
@@ -278,7 +285,7 @@ pub(super) struct Numbering<'a> {
     reserved: bool,
     next: u32,
     pending: HashMap<NodeId, u32>,
-    ordered: Vec<NodeId>,
+    ordered: Vec<(NodeId, u32)>,
 }
 
 impl Numbering<'_> {
@@ -301,18 +308,44 @@ impl Numbering<'_> {
                     }
                 }
             } else if let Some(store) = self.book.preview_store.take() {
-                self.next = self.next.max(next_number(&store));
-                self.book.next = self.next;
+                let recovered = match stored_next_number(&store) {
+                    Some(next) => Ok(next),
+                    None => prepare_allocation(&store, 1),
+                };
+                match recovered {
+                    Ok(next) => {
+                        self.next = self.next.max(next);
+                        self.book.next = self.next;
+                    }
+                    Err(_) => {
+                        self.next = MAX_REF_NUMBER + 1;
+                        self.book.next = self.next;
+                        self.reserved = true;
+                        return None;
+                    }
+                }
             }
             self.reserved = true;
         }
-        let number = self.next;
-        if number == 0 || number > MAX_REF_NUMBER {
-            return None;
+        loop {
+            let number = self.next;
+            if number == 0 || number > MAX_REF_NUMBER {
+                return None;
+            }
+            let collision = self
+                .book
+                .memory
+                .values()
+                .any(|refs| refs.values().any(|known| *known == number));
+            if !collision {
+                break;
+            }
+            self.next = number.checked_add(1)?;
         }
+        let number = self.next;
         self.next = number.checked_add(1)?;
         self.pending.insert(id, number);
-        self.ordered.push(id);
+        self.ordered.push((id, number));
         Some(number)
     }
 
@@ -322,9 +355,9 @@ impl Numbering<'_> {
 
     pub(super) fn rewind(&mut self, mark: u32) {
         while self.mark() > mark {
-            self.next -= 1;
-            if let Some(id) = self.ordered.pop() {
+            if let Some((id, number)) = self.ordered.pop() {
                 self.pending.remove(&id);
+                self.next = number;
             }
         }
     }
@@ -344,8 +377,8 @@ impl Numbering<'_> {
                 return;
             }
             if let Some(refs) = storage.tabs.borrow_mut().get_mut(tab) {
-                for id in self.ordered {
-                    refs.insert(id, self.pending[&id]);
+                for (id, number) in self.ordered {
+                    refs.insert(id, number);
                 }
             }
         } else {

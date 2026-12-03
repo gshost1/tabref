@@ -131,6 +131,9 @@ pub(crate) fn write_book_state(
     Ok(())
 }
 
+#[path = "ref_book_legacy.rs"]
+pub(super) mod legacy;
+
 #[cfg_attr(
     test,
     allow(
