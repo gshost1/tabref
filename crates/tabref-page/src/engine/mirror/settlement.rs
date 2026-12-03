@@ -9,7 +9,7 @@ use tabref_core::{
     contract::{Event, Settle, SettleEnd, TabId},
 };
 
-use crate::mirror::missing_context;
+use crate::mirror::{missing_context, navigated_or_closed};
 use crate::settle::{
     page_barrier::page_turn, settle_tracker::SettleTracker, settle_wait::SettleWait,
 };
@@ -126,7 +126,6 @@ impl MirrorEngine {
             })
             .ok_or_else(|| AppError::stale_ref(tab))?;
         if let Err(error) = turn {
-            self.collect_observations(tab);
             if missing_context(&error)
                 && let Some(settlement) = self
                     .tabs
@@ -135,9 +134,12 @@ impl MirrorEngine {
             {
                 settlement.tracker.expect_navigation();
             }
+            self.collect_observations(tab);
             if is_timeout(&error) {
                 self.probe_after_timeout(deadline)?;
-            } else if !read_can_keep_delivery(&error, self.connection.is_closed(), false) {
+            } else if !navigated_or_closed(&error)
+                && !read_can_keep_delivery(&error, self.connection.is_closed(), false)
+            {
                 return Err(error);
             }
         }
@@ -171,9 +173,15 @@ impl MirrorEngine {
             let child_transition = sync.as_ref().is_err_and(|error| {
                 settlement.child_transition(error, retrying_child_sync.as_ref())
             });
+            let ambiguous = sync.as_ref().is_err_and(navigated_or_closed);
             if sync.as_ref().is_err_and(|error| {
                 is_timeout(error)
-                    || !read_can_keep_delivery(error, self.connection.is_closed(), child_transition)
+                    || !(ambiguous
+                        || read_can_keep_delivery(
+                            error,
+                            self.connection.is_closed(),
+                            child_transition,
+                        ))
             }) {
                 return sync.map(|()| SettleEnd::Capped);
             }
@@ -187,6 +195,9 @@ impl MirrorEngine {
                 SettleWait::Navigation
             };
             if limit.is_expired() {
+                if ambiguous {
+                    return sync.map(|()| SettleEnd::Capped);
+                }
                 if sync.is_err() || retrying_child_sync.is_some() || state.process_dirty {
                     return Ok(SettleEnd::Capped);
                 }
@@ -204,6 +215,10 @@ impl MirrorEngine {
                 continue;
             }
             retrying_child_sync = None;
+            if ambiguous {
+                std::thread::sleep(limit.remaining().min(SAMPLE));
+                continue;
+            }
             sync?;
             if state.process_dirty {
                 std::thread::sleep(limit.remaining().min(SAMPLE));

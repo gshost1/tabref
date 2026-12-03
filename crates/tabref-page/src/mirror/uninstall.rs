@@ -110,6 +110,20 @@ pub(crate) fn missing_context(error: &AppError) -> bool {
         && error.platform_detail.as_deref().is_some_and(|detail| {
             detail.starts_with("Cannot find context")
                 || detail.starts_with("Execution context was destroyed")
-                || detail.starts_with("Inspected target navigated or closed")
+                || navigated_or_closed_detail(detail)
         })
+}
+
+/// Chrome's answer to a read whose target either committed a navigation or
+/// closed. It can't tell the two apart, so it never proves delivery alone.
+pub(crate) fn navigated_or_closed(error: &AppError) -> bool {
+    is_protocol_error(error)
+        && error
+            .platform_detail
+            .as_deref()
+            .is_some_and(navigated_or_closed_detail)
+}
+
+fn navigated_or_closed_detail(detail: &str) -> bool {
+    detail.starts_with("Inspected target navigated or closed")
 }
