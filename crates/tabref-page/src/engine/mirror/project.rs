@@ -266,8 +266,17 @@ impl Projection {
         } else {
             None
         };
+        let fallback_group = node.tag.as_deref() == Some("label")
+            && input
+                .ax
+                .controls
+                .get(&dom)
+                .is_some_and(|ax| ax.role == "group" && ax.name.is_none());
         let container = control.is_some() && super::container::is_container(node, input);
-        if container && let Some(Item::Control(control)) = control.as_mut() {
+        if container
+            && !fallback_group
+            && let Some(Item::Control(control)) = control.as_mut()
+        {
             control.name.clear();
         }
         if !container && !matches!(kind, Some(BlockKind::Cell | BlockKind::HeaderCell)) {
