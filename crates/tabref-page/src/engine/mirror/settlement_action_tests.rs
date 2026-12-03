@@ -155,3 +155,29 @@ fn a_navigation_arriving_inside_the_late_window_is_still_followed() {
         start.elapsed()
     );
 }
+
+#[test]
+fn a_page_turn_cut_off_by_a_commit_waits_for_the_navigation() {
+    let transport = LateNavigation {
+        inner: install_script().expect_error(
+            "Runtime.evaluate",
+            -32000,
+            "Inspected target navigated or closed",
+        ),
+        page_turn: None,
+        injected: false,
+    };
+    let mut mirror = engine(Box::new(transport));
+    let tab = "T".to_owned();
+    mirror.hold(&tab, deadline()).unwrap();
+    let start = Instant::now();
+    let settle = mirror
+        .settle_action(&tab, start, false, deadline())
+        .unwrap();
+    assert_eq!(settle.end, SettleEnd::Quiet);
+    assert!(
+        start.elapsed() >= Duration::from_millis(15),
+        "settle ended before the navigation committed: {:?}",
+        start.elapsed()
+    );
+}

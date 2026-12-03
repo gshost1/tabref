@@ -10,8 +10,8 @@ mod wire;
 
 pub(crate) use injection::OBSERVER;
 pub use lookup::NodeObject;
-pub(crate) use observer::missing_context;
 pub use observer::{FrameWorld, Mirror};
+pub(crate) use observer::{missing_context, navigated_or_closed};
 pub use wire::{
     Batch, Dump, Facts, Hello, Message, MirrorEvent, MirrorEventKind, Node, NodeId, NodeKind,
     Properties, Record, Rect, Resync, Subtree, VisibilityFact,

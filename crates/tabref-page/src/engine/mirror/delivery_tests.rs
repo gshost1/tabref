@@ -36,6 +36,7 @@ fn lost_and_unclassified_reads_make_delivery_uncertain_even_during_child_navigat
         tabref_cdp::transport_failed("receive", "connection failed"),
         AppError::internal("cannot resolve the result token"),
         protocol("Object couldn't be returned by value"),
+        protocol("Inspected target navigated or closed"),
         AppError::internal("Frame is detached."),
     ] {
         assert!(!read_can_keep_delivery(&error, false, false), "{error:?}");

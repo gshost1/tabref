@@ -4,7 +4,7 @@ use serde_json::json;
 use tabref_cdp::{is_node_gone, is_protocol_error, is_target_gone, is_timeout, transport_failed};
 use tabref_core::{AppError, Deadline, ErrorCode};
 
-use crate::mirror::missing_context;
+use crate::mirror::{missing_context, navigated_or_closed};
 
 use super::MirrorEngine;
 
@@ -56,7 +56,7 @@ pub(super) fn read_can_keep_delivery(
     }
     error.code == ErrorCode::StaleRef
         || is_node_gone(error)
-        || missing_context(error)
+        || (missing_context(error) && !navigated_or_closed(error))
         || is_timeout(error)
         || (child_transition && frame_detached(error))
 }
