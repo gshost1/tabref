@@ -148,6 +148,7 @@ impl MirrorEngine {
         let mut last_change = Instant::now();
         let mut version = self.tabs[tab].history.current().map(|model| model.version);
         let mut retrying_child_sync = None;
+        let mut retrying_ambiguous = None;
         loop {
             if let Some(settlement) = self
                 .tabs
@@ -157,8 +158,9 @@ impl MirrorEngine {
                 settlement.ended_children.clear();
             }
             let sync = if limit.is_expired() {
-                Ok(())
+                retrying_ambiguous.take().map_or(Ok(()), Err)
             } else {
+                retrying_ambiguous = None;
                 self.sync(tab, limit)
             };
             if sync.is_err() {
@@ -185,6 +187,9 @@ impl MirrorEngine {
             }) {
                 return sync.map(|()| SettleEnd::Capped);
             }
+            if ambiguous && (deadline.is_expired() || limit.is_expired()) {
+                return sync.map(|()| SettleEnd::Capped);
+            }
             if deadline.is_expired() {
                 return Ok(SettleEnd::Deadline);
             }
@@ -195,9 +200,6 @@ impl MirrorEngine {
                 SettleWait::Navigation
             };
             if limit.is_expired() {
-                if ambiguous {
-                    return sync.map(|()| SettleEnd::Capped);
-                }
                 if sync.is_err() || retrying_child_sync.is_some() || state.process_dirty {
                     return Ok(SettleEnd::Capped);
                 }
@@ -216,6 +218,7 @@ impl MirrorEngine {
             }
             retrying_child_sync = None;
             if ambiguous {
+                retrying_ambiguous = sync.err();
                 std::thread::sleep(limit.remaining().min(SAMPLE));
                 continue;
             }
