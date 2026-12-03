@@ -16,3 +16,11 @@
 - Fix direction applied in `project.rs`: keep walking/projecting container children unchanged, but skip the container name-clearing step only when the control is a `<label>` whose mirror AX role is `group` and whose AX name is absent, which is exactly the case where `block_kind::control_name` derives the mirror fallback group name.
 - Fixed-seam check: `cargo test --locked -p tabref-page container_group_label_keeps_its_fallback_name -- --nocapture` passes.
 - #241 offline projection seam check: `cargo test --locked -p tabref-page engine::mirror::project:: --lib` passes all 11 tests, including both listbox unhide regressions that require empty listbox names followed by projected options.
+
+## 2026-12-03 gates and exact-base inversion
+- Exact-base inversion: in a disposable `git archive d110c293` source copy plus only the new offline test/module hook, `CARGO_TARGET_DIR=~/tmp/invert-target timeout 20m cargo test --locked -p tabref-page container_group_label_keeps_its_fallback_name -- --nocapture` exited nonzero as required. Failure tail: assertion at `project_group_tests.rs:126`, `left: Some("")`, `right: Some("Category")`, `test result: FAILED. 0 passed; 1 failed`.
+- `cargo fmt --all -- --check`: pass, no output.
+- `bash scripts/check-rust-file-size.sh`: pass, no output.
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`: pass; tail ends `Checking tabref v0.2.1 (...)`, `Finished dev profile ... in 29.92s`.
+- `cargo test --locked --workspace`: pass. Relevant tail: `container_group_label_keeps_its_fallback_name ... ok`; both #241 offline tests `removing_hidden_reprojects_listbox_options ... ok` and `removing_a_display_none_class_reprojects_listbox_options ... ok`; tabref-page lib result `618 passed; 0 failed; 1 ignored`; conformance result `30 passed; 0 failed`; live-named harnesses pass through their non-live early-return paths on this VM, including `live_mirror_engine` `57 passed; 0 failed; 1 ignored`; doc-tests pass.
+- Coordinator laptop live checks still needed because live Chrome is forbidden here: `TABREF_LIVE=1 cargo test --locked -p tabref-page --test live_mirror_engine review::visibility::fallback_group_name_skips_control_contents_and_hidden_text -- --exact --nocapture` plus the mirror/legacy conformance commands already listed in the workflow.
