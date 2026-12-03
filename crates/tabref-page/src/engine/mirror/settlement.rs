@@ -127,6 +127,14 @@ impl MirrorEngine {
             .ok_or_else(|| AppError::stale_ref(tab))?;
         if let Err(error) = turn {
             self.collect_observations(tab);
+            if missing_context(&error)
+                && let Some(settlement) = self
+                    .tabs
+                    .get_mut(tab)
+                    .and_then(|state| state.settlement.as_mut())
+            {
+                settlement.tracker.expect_navigation();
+            }
             if is_timeout(&error) {
                 self.probe_after_timeout(deadline)?;
             } else if !read_can_keep_delivery(&error, self.connection.is_closed(), false) {
