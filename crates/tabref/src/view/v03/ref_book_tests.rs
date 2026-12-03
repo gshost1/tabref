@@ -15,6 +15,8 @@ use super::{RefBook, RefError, ViewOptions, render_view};
 
 #[path = "ref_book_concurrency_tests.rs"]
 mod concurrency;
+#[path = "ref_book_legacy_recovery_tests.rs"]
+mod legacy_recovery;
 #[path = "ref_book_recovery_tests.rs"]
 mod recovery;
 
