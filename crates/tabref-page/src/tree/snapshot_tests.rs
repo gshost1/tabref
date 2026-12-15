@@ -14,6 +14,49 @@ fn deadline() -> Deadline {
 }
 
 #[test]
+fn a_control_less_snapshot_keeps_the_main_frame_reply_without_a_dom_capture() {
+    let transport = ScriptedTransport::new()
+        .expect("Target.setAutoAttach", json!({}))
+        .expect(
+            "Page.getFrameTree",
+            json!({ "frameTree": { "frame": {
+                "id": "MAIN", "loaderId": "LM", "url": "https://example.test/"
+            } } }),
+        )
+        .expect_error("DOMSnapshot.captureSnapshot", -32601, "Not supported")
+        .expect(
+            "Accessibility.getFullAXTree",
+            json!({ "nodes": [{
+                "nodeId": "1", "role": { "type": "role", "value": "RootWebArea" }
+            }] }),
+        );
+    let mut connection = CdpConnection::new(release(transport, 1).boxed());
+    let snapshot = snapshot_page(&mut connection, &session(), deadline()).unwrap();
+    assert!(snapshot.tree.children.is_empty());
+    let main = snapshot.main_frame.unwrap();
+    assert_eq!(main.frame_id, "MAIN");
+    assert_eq!(main.loader_id, "LM");
+    assert_eq!(main.url, "https://example.test/");
+}
+
+#[test]
+fn a_snapshot_does_not_take_a_child_loader_when_the_main_frame_has_none() {
+    let mut frames = frame_tree();
+    frames["frameTree"]["frame"]
+        .as_object_mut()
+        .unwrap()
+        .remove("loaderId");
+    let transport = page_reads(Vec::new(), frames, capture())
+        .expect("Accessibility.getFullAXTree", child_tree())
+        .expect("DOM.getFrameOwner", json!({ "backendNodeId": 30 }))
+        .expect("Accessibility.getFullAXTree", child_tree())
+        .expect("DOM.getFrameOwner", json!({}));
+    let mut connection = CdpConnection::new(release(transport, 1).boxed());
+    let snapshot = snapshot_page(&mut connection, &session(), deadline()).unwrap();
+    assert!(snapshot.main_frame.is_none());
+}
+
+#[test]
 fn frames_are_grafted_under_their_owner_and_origins_follow_preorder() {
     let transport = page_reads(Vec::new(), frame_tree(), capture())
         .expect("Accessibility.getFullAXTree", child_tree())

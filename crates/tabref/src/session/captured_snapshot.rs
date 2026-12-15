@@ -17,10 +17,19 @@ pub(crate) struct CapturedSnapshot {
     pub(crate) snapshot_id: String,
     pub(crate) tree: AccessibilityNode,
     pub(crate) info: PageInfo,
+    pub(crate) origin: Option<SnapshotOrigin>,
     pub(crate) ref_count: usize,
     pub(crate) unreadable_frames: usize,
     pub(crate) skipped_frames: Vec<SkippedFrame>,
     pub(super) dom_captures: HashMap<String, CapturedDom>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct SnapshotOrigin {
+    pub(crate) target_id: String,
+    pub(crate) frame_id: String,
+    pub(crate) loader_id: String,
+    pub(crate) url: String,
 }
 
 #[derive(Debug, Clone)]
@@ -56,6 +65,22 @@ impl CapturedSnapshot {
 }
 
 #[cfg(test)]
+impl CapturedSnapshot {
+    pub(crate) fn empty_fixture() -> Self {
+        Self {
+            snapshot_id: String::new(),
+            tree: AccessibilityNode::default(),
+            info: PageInfo::default(),
+            origin: None,
+            ref_count: 0,
+            unreadable_frames: 0,
+            skipped_frames: Vec::new(),
+            dom_captures: HashMap::new(),
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use serde_json::json;
 
@@ -73,6 +98,7 @@ mod tests {
             snapshot_id: String::new(),
             tree: AccessibilityNode::default(),
             info: PageInfo::default(),
+            origin: None,
             ref_count: 0,
             unreadable_frames: 0,
             skipped_frames: Vec::new(),

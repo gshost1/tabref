@@ -33,6 +33,44 @@ fn shop() -> (common::Harness, String) {
 }
 
 #[test]
+fn snapshot_origin_tracks_documents_even_without_refs_or_a_full_view() {
+    if !live() {
+        return;
+    }
+    const TEXT_ONLY: &str = "<!doctype html><title>Text</title><main><h1>First</h1><p>Second paragraph.</p><p>Third paragraph.</p></main>";
+    let port = serve(&[("/", TEXT_ONLY), ("/other", OTHER)]);
+    let url = format!("http://127.0.0.1:{port}/");
+    let tabref = harness("snap-origin");
+    let opened = tabref.ok(&["--json", "open", &url]).json();
+    let initial = &opened["data"]["origin"];
+    assert_eq!(opened["data"]["ref_count"], 0);
+    assert_eq!(initial["url"], url);
+    for key in ["target_id", "frame_id", "loader_id"] {
+        assert!(initial[key].as_str().is_some_and(|id| !id.is_empty()));
+    }
+
+    let cut = tabref.ok(&["--json", "snap", "--to", "1"]).json();
+    assert_eq!(cut["data"]["complete"], false);
+    assert_eq!(&cut["data"]["origin"], initial);
+    println!("snap --json data.origin: {}", cut["data"]["origin"]);
+
+    tabref.ok(&["js", "history.pushState({}, '', '?entry=2')"]);
+    let pushed = tabref.ok(&["--json", "snap"]).json();
+    assert_eq!(pushed["data"]["origin"]["loader_id"], initial["loader_id"]);
+    assert_eq!(pushed["data"]["origin"]["url"], format!("{url}?entry=2"));
+
+    tabref.ok(&["open", &format!("{url}other")]);
+    tabref.ok(&["open", &url]);
+    let returned = tabref.ok(&["--json", "snap"]).json();
+    let new = &returned["data"]["origin"];
+    assert_eq!(new["target_id"], initial["target_id"]);
+    assert_eq!(new["frame_id"], initial["frame_id"]);
+    assert_eq!(new["url"], initial["url"]);
+    assert!(new["loader_id"].as_str().is_some_and(|id| !id.is_empty()));
+    assert_ne!(new["loader_id"], initial["loader_id"]);
+}
+
+#[test]
 fn open_prints_a_snapshot_and_actions_read_back() {
     if !live() {
         return;

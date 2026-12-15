@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use serde_json::Value;
+use tabref_cdp::FrameEntry;
 use tabref_core::AccessibilityNode;
 
 use super::skipped_frame::SkippedFrame;
@@ -16,6 +17,8 @@ use crate::NodeOrigin;
 #[derive(Debug, Clone)]
 pub struct WebSnapshot {
     pub tree: AccessibilityNode,
+    /// The page's main frame from the snapshot's frame-tree reply, if it has a loader.
+    pub main_frame: Option<FrameEntry>,
     pub origins: Vec<Option<NodeOrigin>>,
     pub unreadable_frames: Vec<String>,
     pub skipped_frames: Vec<SkippedFrame>,
