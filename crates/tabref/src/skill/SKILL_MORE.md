@@ -35,6 +35,10 @@ Waits: `tabref wait --text X`, `--gone X`, `--url TEXT` (the address contains it
 `--ref T --state enabled|visible|hidden|gone|value=X`. Every command takes `--timeout MS`
 and `--json` (the `{version, ok, command, data|error}` envelope). Each command's options: `--help` after it.
 
+`tabref snap --json` and `open --json` when it returns a snapshot include `data.origin`:
+compare its `target_id`, `frame_id`, and `loader_id` to identify the captured document.
+The URL can change without replacing the document, and is redacted. `origin` is `null` without a loader ID.
+
 Tabs: `tabref tabs`, `tabref tab N`, `tabref open --new-tab URL`, `tabref close [N]` (prints the count left; `--list` lists them). `tabref js "EXPR"` returns a page value as JSON.
 
 More actions: `focus T`, `double-click T`, `press KEY [T]` (the key in T). `tabref read` prints the main text.

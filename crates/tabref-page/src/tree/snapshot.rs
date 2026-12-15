@@ -59,8 +59,15 @@ fn snapshot_with(
     let mut origins = Vec::new();
     let tree = flatten(root, &mut origins);
     let skipped_frames: Vec<SkippedFrame> = reader.left_out;
+    let main_frame = reader.targets[0]
+        .frames
+        .as_deref()
+        .and_then(|frames| frames.first())
+        .filter(|frame| frame.parent_id.is_none() && !frame.loader_id.is_empty())
+        .cloned();
     Ok(WebSnapshot {
         tree,
+        main_frame,
         origins,
         unreadable_frames: skipped_frames
             .iter()

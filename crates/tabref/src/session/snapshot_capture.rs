@@ -4,7 +4,7 @@ use tabref_core::{AppError, new_snapshot_id};
 use tabref_page::{PageInfo, snapshot_page_within_budget};
 
 use super::Session;
-use super::captured_snapshot::CapturedSnapshot;
+use super::captured_snapshot::{CapturedSnapshot, SnapshotOrigin};
 
 impl Session {
     /// Reads the current tab, gives every actionable node a ref (keeping
@@ -34,6 +34,12 @@ impl Session {
             snapshot_id,
             tree,
             info,
+            origin: snapshot.main_frame.map(|frame| SnapshotOrigin {
+                target_id: page.target_id.clone(),
+                frame_id: frame.frame_id,
+                loader_id: frame.loader_id,
+                url: frame.url,
+            }),
             ref_count,
             unreadable_frames: snapshot.unreadable_frames.len(),
             skipped_frames: snapshot.skipped_frames,

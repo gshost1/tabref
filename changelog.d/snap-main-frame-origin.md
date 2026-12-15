@@ -1,0 +1,1 @@
+- Snapshot JSON gains `data.origin`, with the captured main frame's target, frame, and loader IDs and redacted URL. Compare the IDs to tell when navigation replaced the document, even if the URL did not change.
