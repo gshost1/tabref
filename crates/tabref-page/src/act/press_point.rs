@@ -3,11 +3,33 @@ use tabref_core::{AppError, Deadline, DeliverySemantics, ErrorCode, Point};
 
 use super::drawn_element::drawn_child;
 use super::hit_test::{confirm_hit, is_intercepted};
-use super::scroll::{NOT_RENDERED, not_rendered, not_rendered_error, quad_center};
+use super::scroll::{NOT_RENDERED, not_rendered, not_rendered_error, quad_center, scroll_clear};
 use super::viewport_metrics::ViewportMetrics;
 use crate::{CdpConnection, ElementToken, PageSession};
 
 const MAX_FRAGMENTS: usize = 4;
+
+/// Finds a visible, unobstructed viewport point for `token`, retrying once
+/// after scrolling the element clear of fixed or sticky chrome when the first
+/// hit test reports `cdp_click_intercepted`.
+pub(crate) fn press_point_cleared(
+    connection: &mut CdpConnection,
+    session: &PageSession,
+    token: &ElementToken,
+    deadline: Deadline,
+) -> Result<Point, AppError> {
+    match press_point(connection, session, token, deadline) {
+        Ok(point) => Ok(point),
+        Err(error) if is_intercepted(&error) => {
+            if scroll_clear(connection, session, token, deadline)? {
+                press_point(connection, session, token, deadline)
+            } else {
+                Err(error)
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
 
 /// Finds the viewport point a press on the node would land on: the centre
 /// of the visible part of each box `DOM.getContentQuads` reports, one per

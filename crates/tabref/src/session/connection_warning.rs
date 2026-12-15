@@ -1,8 +1,9 @@
 //! The warning a connection tabref could not vouch for carries to every
-//! command that uses it, success or error: a `warning:` line before the
-//! command's text (or its error), and `warnings` in the JSON envelope's
-//! `data` (or the error's `details`). A kept daemon connection stays
-//! unverified, so it warns on each command, not only the first.
+//! command that uses it, success or error: `warnings` in the JSON envelope's
+//! `data` (or the error's `details`), printed to stderr in text mode so
+//! stdout stays clean for model-facing page output and errors still lead with
+//! the `error ...` line. A kept daemon connection stays unverified, so it
+//! warns on each command, not only the first.
 
 use serde_json::{Map, Value, json};
 use tabref_core::AppError;
@@ -45,11 +46,6 @@ pub(crate) fn warned(
 }
 
 pub(crate) fn add_warning(outcome: &mut Outcome, warning: &str) {
-    outcome.text = if outcome.text.is_empty() {
-        format!("warning: {warning}")
-    } else {
-        format!("warning: {warning}\n{}", outcome.text)
-    };
     if let Value::Object(data) = &mut outcome.data {
         push_warning(data, warning);
     }

@@ -1,0 +1,1 @@
+- Clicks and hovers retry once after scrolling a target clear of fixed or sticky page chrome. Connection warnings go to stderr in text mode; JSON warning fields are unchanged.

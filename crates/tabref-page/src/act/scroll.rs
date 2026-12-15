@@ -7,6 +7,70 @@ use super::remote_element::prove_document;
 use crate::{CdpConnection, ElementToken, PageSession};
 use tabref_cdp::{is_node_gone, is_protocol_error};
 
+const SCROLL_CLEAR_OBJECT_GROUP: &str = "tabref-scroll-clear";
+
+const SCROLL_CLEAR_SCRIPT: &str = r"function() {
+  const doc = this.ownerDocument;
+  const win = doc && doc.defaultView;
+  if (!win) return false;
+  const target = this.getClientRects().length
+    ? this
+    : (this.firstElementChild || (this.shadowRoot && this.shadowRoot.firstElementChild) || this);
+  const before = target.getBoundingClientRect();
+  target.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  const after = target.getBoundingClientRect();
+  const cx = after.left + after.width / 2;
+  const cy = after.top + after.height / 2;
+  const hit = doc.elementFromPoint(cx, cy);
+  const within = (root, node) => {
+    for (let n = node; n; n = n.parentNode || n.host) {
+      if (n === root) return true;
+    }
+    return false;
+  };
+  if (hit && !within(this, hit)) {
+    let bar = null;
+    for (let n = hit; n && n.nodeType === 1; n = n.parentElement) {
+      const pos = win.getComputedStyle(n).position;
+      if (pos === 'fixed' || pos === 'sticky') {
+        const br = n.getBoundingClientRect();
+        if (br.height > 0 && br.height < win.innerHeight * 0.6) {
+          bar = br;
+          break;
+        }
+      }
+    }
+    if (bar) {
+      const margin = 16;
+      let dy = 0;
+      if (bar.top <= 4 && bar.bottom > after.top) {
+        dy = -(bar.bottom - after.top + margin);
+      } else if (bar.bottom >= win.innerHeight - 4 && bar.top < after.bottom) {
+        dy = after.bottom - bar.top + margin;
+      }
+      if (dy !== 0) {
+        let scrolled = false;
+        for (let p = target.parentElement; p; p = p.parentElement) {
+          const s = win.getComputedStyle(p);
+          if ((s.overflowY === 'auto' || s.overflowY === 'scroll') && p.scrollHeight > p.clientHeight) {
+            const prev = p.scrollTop;
+            p.scrollTop += dy;
+            if (p.scrollTop !== prev) {
+              scrolled = true;
+              break;
+            }
+          }
+        }
+        if (!scrolled) {
+          win.scrollBy({ top: dy, behavior: 'instant' });
+        }
+      }
+    }
+  }
+  const finalRect = target.getBoundingClientRect();
+  return Math.abs(finalRect.top - before.top) > 1 || Math.abs(finalRect.left - before.left) > 1;
+}";
+
 /// Scrolls the node into the viewport if it is not already visible.
 pub fn scroll_into_view(
     connection: &mut CdpConnection,
@@ -49,6 +113,64 @@ pub(crate) fn scroll_node(
         return Err(error);
     };
     scroll_backend(connection, session, child.backend_node_id, deadline).map_err(|_| error)
+}
+
+/// Centers `token` in the viewport and nudges past any fixed or sticky header
+/// or footer bar still covering it. Returns `true` when the element's
+/// viewport position moved, so the caller can retry hit-testing.
+pub(crate) fn scroll_clear(
+    connection: &mut CdpConnection,
+    session: &PageSession,
+    token: &ElementToken,
+    deadline: Deadline,
+) -> Result<bool, AppError> {
+    let resolved = connection.call(
+        "DOM.resolveNode",
+        json!({
+            "backendNodeId": token.backend_node_id,
+            "objectGroup": SCROLL_CLEAR_OBJECT_GROUP,
+        }),
+        Some(&session.session_id),
+        deadline,
+    );
+    let reply = match resolved {
+        Ok(reply) => reply,
+        Err(error) if is_protocol_error(&error) => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    let Some(object_id) = reply
+        .pointer("/object/objectId")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+    else {
+        return Ok(false);
+    };
+    let outcome = connection.call(
+        "Runtime.callFunctionOn",
+        json!({
+            "objectId": object_id,
+            "functionDeclaration": SCROLL_CLEAR_SCRIPT,
+            "arguments": [],
+            "returnByValue": true,
+            "awaitPromise": false,
+        }),
+        Some(&session.session_id),
+        deadline,
+    );
+    let _ = connection.call(
+        "Runtime.releaseObject",
+        json!({ "objectId": object_id }),
+        Some(&session.session_id),
+        deadline,
+    );
+    match outcome {
+        Ok(reply) if reply.get("exceptionDetails").is_none() => {
+            Ok(reply.pointer("/result/value").and_then(Value::as_bool) == Some(true))
+        }
+        Ok(_) => Ok(false),
+        Err(error) if is_protocol_error(&error) => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 fn scroll_backend(

@@ -19,7 +19,12 @@ fn an_error_on_an_unverified_connection_carries_the_warning() {
         json!(["port 9333 is held by \"socat\" (pid 7)"])
     );
     assert!(
-        error_text(&error).starts_with("warning: port 9333"),
+        error_text(&error).starts_with("error STALE_REF (cdp_node_drift): gone"),
+        "{}",
+        error_text(&error)
+    );
+    assert!(
+        error_text(&error).ends_with("warning: port 9333 is held by \"socat\" (pid 7)"),
         "{}",
         error_text(&error)
     );
@@ -30,20 +35,18 @@ fn every_command_on_an_unverified_connection_is_warned() {
     for _ in 0..2 {
         let outcome = warned(Ok(Outcome::new("tabs", json!({}))), Some("unverified")).unwrap();
         assert_eq!(outcome.data["warnings"], json!(["unverified"]));
+        assert_eq!(outcome.text, "tabs");
     }
     let plain = warned(Ok(Outcome::new("tabs", json!({}))), None).unwrap();
     assert!(plain.data.get("warnings").is_none());
 }
 
 #[test]
-fn the_warning_leads_the_text_and_joins_the_json_data() {
+fn the_warning_stays_out_of_outcome_text_and_joins_the_json_data() {
     let mut outcome = Outcome::new("page Example", json!({ "url": "https://a.test/" }));
     add_warning(&mut outcome, "port 9333 is held by socat (pid 7)");
 
-    assert_eq!(
-        outcome.text,
-        "warning: port 9333 is held by socat (pid 7)\npage Example"
-    );
+    assert_eq!(outcome.text, "page Example");
     assert_eq!(
         outcome.data["warnings"],
         json!(["port 9333 is held by socat (pid 7)"])

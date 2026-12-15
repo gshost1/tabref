@@ -4,14 +4,20 @@ use tabref_core::{AppError, ErrorPayload, Response};
 
 use super::outcome::Outcome;
 
-/// Prints a successful command: its text, or the JSON envelope.
+/// Prints a successful command: its text on stdout (with any connection
+/// warnings separated onto stderr), or the JSON envelope on stdout.
 pub(crate) fn emit_ok(command: &str, outcome: Outcome, json: bool) {
-    let mut stdout = std::io::stdout().lock();
     if json {
         let envelope = Response::ok(command, outcome.data);
-        let _ = writeln!(stdout, "{}", to_json(&envelope));
-    } else if !outcome.text.is_empty() {
-        let _ = writeln!(stdout, "{}", outcome.text);
+        let _ = writeln!(std::io::stdout().lock(), "{}", to_json(&envelope));
+        return;
+    }
+    let warnings = warnings_text(Some(&outcome.data));
+    if !warnings.is_empty() {
+        let _ = write!(std::io::stderr().lock(), "{warnings}");
+    }
+    if !outcome.text.is_empty() {
+        let _ = writeln!(std::io::stdout().lock(), "{}", outcome.text);
     }
 }
 
@@ -28,18 +34,6 @@ pub(crate) fn emit_error(command: &str, error: &AppError, json: bool) {
 
 pub(crate) fn error_text(error: &AppError) -> String {
     let mut text = String::new();
-    let warnings = error
-        .details
-        .as_ref()
-        .and_then(|details| details.get("warnings"))
-        .and_then(serde_json::Value::as_array);
-    for warning in warnings
-        .into_iter()
-        .flatten()
-        .filter_map(serde_json::Value::as_str)
-    {
-        text.push_str(&format!("warning: {warning}\n"));
-    }
     text.push_str(&format!("error {}", error.code.as_str()));
     if let Some(kind) = error.kind() {
         text.push_str(&format!(" ({kind})"));
@@ -52,7 +46,27 @@ pub(crate) fn error_text(error: &AppError) -> String {
     if let Some(suggestion) = &error.suggestion {
         text.push_str(&format!("\nhint: {suggestion}"));
     }
+    for warning in warning_lines(error.details.as_ref()) {
+        text.push_str(&format!("\nwarning: {warning}"));
+    }
     text
+}
+
+pub(crate) fn warnings_text(value: Option<&serde_json::Value>) -> String {
+    let mut text = String::new();
+    for warning in warning_lines(value) {
+        text.push_str(&format!("warning: {warning}\n"));
+    }
+    text
+}
+
+fn warning_lines(value: Option<&serde_json::Value>) -> impl Iterator<Item = &str> {
+    value
+        .and_then(|details| details.get("warnings"))
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
 }
 
 fn to_json(envelope: &Response) -> String {
