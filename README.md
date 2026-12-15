@@ -78,6 +78,32 @@ tabref close --browser
 
 Run `tabref --help` or `tabref skill more` for multi-step `do` batches, waits, downloads, tabs, and `connect --user-chrome`.
 
+### Snapshot JSON
+
+`tabref snap --json` and `tabref open --json` when it returns a snapshot include
+`data.origin` with the captured main frame's document identity:
+
+```json
+{
+  "target_id": "target-id",
+  "frame_id": "frame-id",
+  "loader_id": "loader-id",
+  "url": "https://example.com/"
+}
+```
+
+All four fields are strings. The loader ID and URL come from the same CDP
+frame-tree reply used for the snapshot, not from the separate tab metadata
+read. The URL follows tabref's usual redaction rules. The field is present
+even when there are no controls, the view is truncated, or tabref falls back
+to the accessibility view. If the main frame has no loader ID, `origin` is
+`null`.
+
+A cross-document navigation gets a new loader ID even when it returns to the
+same URL. A same-document `history.pushState` can change the URL but keeps
+the loader ID. Compare the target, frame, and loader IDs to check document
+identity; neither the URL nor an element ref is a substitute.
+
 ## Limits
 
 - **Chromium-based browsers only:** Works with Chrome, Chromium, and Edge over CDP. Does not drive Firefox, Safari, or native desktop UI.
