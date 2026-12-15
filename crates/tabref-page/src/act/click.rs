@@ -1,7 +1,7 @@
 use serde_json::json;
 use tabref_core::{AppError, Deadline, Point};
 
-use super::press_point::press_point;
+use super::press_point::press_point_cleared;
 use super::remote_element::prove_document;
 use super::scroll::scroll_node;
 use crate::{CdpConnection, ElementToken, PageSession};
@@ -58,7 +58,7 @@ fn press_node(
     deadline: Deadline,
 ) -> Result<Point, AppError> {
     scroll_node(connection, session, token, deadline)?;
-    let point = press_point(connection, session, token, deadline)?;
+    let point = press_point_cleared(connection, session, token, deadline)?;
     for click_count in 1..=count.max(1) {
         press_once(connection, session, &point, click_count, deadline)?;
     }

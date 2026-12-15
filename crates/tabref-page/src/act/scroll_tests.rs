@@ -53,6 +53,15 @@ fn a_click_whose_point_another_element_covers_sends_no_input() {
             json!({ "result": { "type": "object", "value": { "inside": false, "steer": false } } }),
         )
         .expect("Runtime.releaseObject", json!({}))
+        .expect("Runtime.releaseObject", json!({}))
+        .expect(
+            "DOM.resolveNode",
+            json!({ "object": { "objectId": "scroll-target" } }),
+        )
+        .expect(
+            "Runtime.callFunctionOn",
+            json!({ "result": { "type": "boolean", "value": false } }),
+        )
         .expect("Runtime.releaseObject", json!({}));
     let sent = transport.sent_log();
     let mut connection = CdpConnection::new(transport.boxed());
@@ -70,6 +79,48 @@ fn a_click_whose_point_another_element_covers_sends_no_input() {
             .iter()
             .all(|request| request["method"] != "Input.dispatchMouseEvent")
     );
+}
+
+#[test]
+fn a_click_covered_by_sticky_chrome_scrolls_clear_and_retries() {
+    let transport = boxed_node()
+        .expect("DOM.getNodeForLocation", json!({ "backendNodeId": 31 }))
+        .expect(
+            "DOM.resolveNode",
+            json!({ "object": { "objectId": "target" } }),
+        )
+        .expect(
+            "DOM.resolveNode",
+            json!({ "object": { "objectId": "hit" } }),
+        )
+        .expect(
+            "Runtime.callFunctionOn",
+            json!({ "result": { "type": "object", "value": { "inside": false, "steer": false } } }),
+        )
+        .expect("Runtime.releaseObject", json!({}))
+        .expect("Runtime.releaseObject", json!({}))
+        .expect(
+            "DOM.resolveNode",
+            json!({ "object": { "objectId": "scroll-target" } }),
+        )
+        .expect(
+            "Runtime.callFunctionOn",
+            json!({ "result": { "type": "boolean", "value": true } }),
+        )
+        .expect("Runtime.releaseObject", json!({}))
+        .expect("Page.getLayoutMetrics", metrics(0.0))
+        .expect(
+            "DOM.getContentQuads",
+            json!({ "quads": [[0, 200, 100, 200, 100, 240, 0, 240]] }),
+        )
+        .expect("DOM.getNodeForLocation", json!({ "backendNodeId": 9 }))
+        .expect("Input.dispatchMouseEvent", json!({}))
+        .expect("Input.dispatchMouseEvent", json!({}));
+    let mut connection = CdpConnection::new(transport.boxed());
+
+    let point = click(&mut connection, &session(), &token(9), deadline()).unwrap();
+
+    assert_eq!(point, Point { x: 50.0, y: 220.0 });
 }
 
 fn boxed_node() -> ScriptedTransport {

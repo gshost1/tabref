@@ -21,6 +21,7 @@ logged-in Chrome and its sessions); `tabref connect --off` stops. Their browser 
 debugging?" for tabref's connection; until it is answered commands fail with `cdp_approval_pending`. Do not
 retry in a loop: have the prompt answered (the user, or a desktop tool), then run one command; tabref keeps
 that one connection, so later commands ask nothing (and run one at a time there).
+Connection warnings go to stderr in text mode; in JSON they stay in `data.warnings` or `error.details.warnings`.
 
 Apps built on Chrome (Electron, reached with `--cdp PORT`): `open URL`, `open --new-tab URL` and `close` are refused,
 as the windows are the app; read and act with snap, click and fill (js to read).
@@ -37,5 +38,6 @@ and `--json` (the `{version, ok, command, data|error}` envelope). Each command's
 Tabs: `tabref tabs`, `tabref tab N`, `tabref open --new-tab URL`, `tabref close [N]` (prints the count left; `--list` lists them). `tabref js "EXPR"` returns a page value as JSON.
 
 More actions: `focus T`, `double-click T`, `press KEY [T]` (the key in T). `tabref read` prints the main text.
+If fixed or sticky page elements block a click or hover, tabref tries to scroll clear and checks the target again before sending input.
 Dates and times take plain values (`2027-07-31`, `14:30`). Single commands take the same target words, value last:
 `tabref fill "Email" in "Billing" a@b.c`.

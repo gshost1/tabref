@@ -111,8 +111,13 @@ fn the_users_browser_is_used_only_between_connect_and_off() {
     assert!(opened.ok, "{}{}", opened.stdout, opened.stderr);
     let warning = "your logged-in Google Chrome";
     assert_eq!(
-        opened.stdout.lines().next(),
+        opened.stderr.lines().next(),
         Some("warning: your logged-in Google Chrome")
+    );
+    assert!(
+        !opened.stdout.contains("warning: your logged-in"),
+        "{}",
+        opened.stdout
     );
     assert!(listed.ok, "{}", listed.stdout);
     assert_eq!(
@@ -167,9 +172,11 @@ fn open_launch_while_opted_in_uses_tabrefs_own_browser() {
         launched.stdout
     );
     assert!(
-        !launched.stdout.contains("warning: your logged-in"),
-        "{}",
-        launched.stdout
+        !launched.stdout.contains("warning: your logged-in")
+            && !launched.stderr.contains("warning: your logged-in"),
+        "{}{}",
+        launched.stdout,
+        launched.stderr
     );
     assert!(
         !pages.contains("Launched here"),
